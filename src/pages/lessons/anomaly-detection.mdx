@@ -1,0 +1,271 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Anomaly detection
+module: l16
+meta: About 55 minutes · Finding the few that don't fit · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'Fraudulent payments, failing machines, intrusions and data-entry errors have one thing in common: they are rare and they look unusual. Anomaly detection scores how unusual each example is, usually without labels, because labelled examples of the rare thing are scarce. This lesson covers robust statistics, density, isolation forests, local outlier factors and one-class SVMs, then builds a card-fraud detector and chooses its alert threshold.'
+next: { href: 'lessons/tuning-hyperparameters/', label: 'Next lesson: Tuning hyperparameters' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>What counts as unusual depends on the method
+
+<Fig name="l16-methods" wide caption="<b>Three anomaly scores on the same data</b>: a large, tilted cloud, a small tight cluster, and six planted outliers (pink crosses). Shading shows how normal each place looks to the method; the orange contour encloses all but the 12 most unusual points, which are circled. One Gaussian fitted to everything treats the small cluster as part of one big ellipse and misses the planted point just outside it. The isolation forest misses it too. The local outlier factor compares each point with its own neighbourhood, so a point just outside a tight cluster stands out, and it finds all six." />
+
+There is no single definition of an anomaly. "Far from the bulk of the data", "in a low-density region" and "less dense than its neighbours" are different ideas, and each method encodes one. Choosing a method means choosing which kind of unusual you care about.
+
+## <span class="sec-tag">The theory</span>Four ways to score unusualness
+
+### 1. The setting
+
+Most anomaly detection is **unsupervised** or **semi-supervised**: you have plenty of normal data and few or no labelled anomalies, and new kinds of anomaly appear that no label has seen. Each method gives every example an **anomaly score**; you then pick a threshold. When some labels exist, use them to **evaluate** the scores, and consider a supervised model as well (cell 5).
+
+### 2. Robust statistics
+
+In one dimension, the simplest score is the z-score $|x - \bar x| / s$. But the mean and standard deviation are themselves pulled by the outliers you're looking for, which can hide them (**masking**). Robust versions replace them with the median and the **median absolute deviation** (MAD):
+
+$$
+z_i^{\text{robust}} = \frac{|x_i - \operatorname{median}(x)|}{1.4826 \cdot \operatorname{MAD}}, \qquad \operatorname{MAD} = \operatorname{median}\big(|x_i - \operatorname{median}(x)|\big).
+$$
+
+The factor 1.4826 makes the MAD estimate the standard deviation for normally distributed data. A box plot's rule, flagging values beyond 1.5 interquartile ranges from the quartiles, is another robust choice.
+
+### 3. Density: how likely is this point?
+
+Fit a probability density $p(x)$ to the normal data and score each point by $-\log p(x)$. For a multivariate normal (M7), that score is, up to constants, the squared **Mahalanobis distance**
+
+$$
+d_M(x)^2 = (x - \mu)^\top \Sigma^{-1} (x - \mu),
+$$
+
+a distance that accounts for the spread and correlation of the features: a point one standard deviation away along a long axis of the cloud counts the same as one standard deviation along a short axis. For more complex shapes, use a Gaussian mixture (L14) or a kernel density estimate. Densities get unreliable in many dimensions (the curse of dimensionality, L8).
+
+### 4. Isolation forests
+
+An **isolation forest** never estimates a density. It builds random trees: at each node, pick a random feature and a random threshold between that feature's minimum and maximum in the node, and split, until each point is alone. Anomalies are few and different, so they are **isolated after few cuts**; typical points sit among many others and take many cuts.
+
+<Fig name="l16-isolation" wide caption="<b>Isolation by random cuts.</b> Left: a point far from the cloud is isolated after 4 random cuts. Right: a point in the middle of the cloud needs 13. An isolation forest averages this path length over many random trees, each built on a small sample of the data, and turns short average paths into high anomaly scores." />
+
+The score is based on the average path length $E[h(x)]$ across trees, normalised by the average path length $c(n)$ of an unsuccessful search in a binary tree of $n$ points: $s(x) = 2^{-E[h(x)]/c(n)}$, close to 1 for anomalies and well below 0.5 for normal points. Isolation forests are fast, need no scaling, and work well in moderately many dimensions, which makes them a common first choice.
+
+### 5. Local outlier factor and one-class SVM
+
+The **local outlier factor** (LOF) compares the density around a point (estimated from its $k$ nearest neighbours) with the density around those neighbours. A ratio well above 1 means the point is in a sparser place than its neighbours are, which catches points near a tight cluster that global methods miss (the figure).
+
+A **one-class SVM** (L13) learns a boundary that encloses most of the normal data in a kernel feature space, with a parameter $\nu$ that bounds the share of training points left outside.
+
+<Callout kind="core">
+
+**Choosing the threshold is a business decision.** An anomaly score ranks; it doesn't decide. A fraud team that can review 100 cases a day needs the 100 highest scores, whatever their values. Evaluate with metrics that fit rare classes: **precision at k** (of the top $k$ alerts, how many are real), recall at that budget, and **average precision** (the area under the precision–recall curve, L4). Accuracy is useless here: flagging nothing is 99% accurate when 1% are anomalies.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>From robust z-scores to a fraud detector
+
+<Run title="1. Masking, and the robust fix">
+
+```python
+import numpy as np
+rng = np.random.default_rng(0)
+x = np.r_[rng.normal(50, 5, 200), [95, 98, 102, 105, 110, 120, 130, 140, 150, 160]]   # 10 outliers
+z = np.abs(x - x.mean()) / x.std()
+med = np.median(x); mad = np.median(np.abs(x - med))
+zr = np.abs(x - med) / (1.4826 * mad)
+print(f"mean {x.mean():.1f}, standard deviation {x.std():.1f}   median {med:.1f}, robust spread {1.4826 * mad:.1f}")
+print("flagged by z > 3:        ", np.sort(x[z > 3]).round(0))
+print("flagged by robust z > 3: ", np.sort(x[zr > 3]).round(0))
+```
+
+</Run>
+
+The ten outliers inflate the standard deviation to 16.5, about three times the normal spread of 5, so the ordinary z-score flags only 7 of them and misses the three closest: the outliers have partly hidden each other. The median and MAD hardly notice them, so the robust z-score finds all ten.
+
+<Run title="2. Mahalanobis distance from scratch">
+
+```python
+rng = np.random.default_rng(0)
+A = rng.multivariate_normal([0, 0], [[1, 0.6], [0.6, 1]], 300)
+B = rng.normal([4, 3.5], 0.25, (60, 2))
+O = np.array([[-3.2, 2.5], [3.5, -2.5], [3.0, 3.0], [5.6, 1.4], [-1.0, -3.4], [1.8, 4.6]])
+X = np.vstack([A, B, O]); planted = np.arange(len(X) - 6, len(X))
+mu = X.mean(axis=0); Sinv = np.linalg.inv(np.cov(X.T))
+d2 = np.einsum("ij,jk,ik->i", X - mu, Sinv, X - mu)          # (x - mu)^T S^-1 (x - mu) for every row
+euclid = np.linalg.norm(X - mu, axis=1)
+rank = lambda s: np.argsort(np.argsort(-s))                   # 0 = most unusual
+print("ranks of the planted points by Euclidean distance:  ", rank(euclid)[planted])
+print("ranks of the planted points by Mahalanobis distance:", rank(d2)[planted])
+```
+
+</Run>
+
+This is the data from the first figure, 366 points in all. Plain Euclidean distance from the mean ignores the cloud's tilt, so a point at $(3.5, -2.5)$, across the cloud's short axis, ranks only 45th: plenty of points along the long axis are as far from the mean. Mahalanobis distance accounts for the tilt and ranks that point first. Both miss the point at $(3.0, 3.0)$, which sits inside the one big ellipse that a single Gaussian fits to two clusters.
+
+<Run title="3. Isolation forest, local outlier factor, one-class SVM">
+
+```python
+from sklearn.ensemble import IsolationForest
+from sklearn.neighbors import LocalOutlierFactor
+from sklearn.svm import OneClassSVM
+from sklearn.preprocessing import StandardScaler
+scores = {
+    "isolation forest": -IsolationForest(n_estimators=300, random_state=0).fit(X).score_samples(X),
+    "local outlier factor": -LocalOutlierFactor(n_neighbors=20).fit(X).negative_outlier_factor_,
+    "one-class SVM": -OneClassSVM(nu=0.03, gamma=0.5).fit(StandardScaler().fit_transform(X)).score_samples(StandardScaler().fit_transform(X)),
+    "Mahalanobis": d2,
+}
+for name, s in scores.items():
+    top12 = np.argsort(-s)[:12]
+    print(f"{name:21s} planted points among its 12 most unusual: {np.isin(planted, top12).sum()} of 6   ranks {rank(s)[planted]}")
+```
+
+</Run>
+
+All four methods put the five far-flung points near the top. The point just outside the small cluster is the test: only the local outlier factor, which judges each point against its own neighbourhood, ranks it among the 12 most unusual. The isolation forest ranks it 16th, just outside the cut. The one-class SVM, with these settings, draws its boundary loosely enough around the small cluster to include the point, ranking it almost last; a larger $\gamma$ would wrap the cluster more tightly, at the risk of flagging its edges.
+
+<Run title="4. Card transactions">
+
+```python
+import pandas as pd
+r = np.random.default_rng(42); n, n_fraud = 30000, 300
+def make(m, fraud):
+    hour = (r.normal(5, 5, m) if fraud else r.normal(14, 4, m)) % 24
+    amount = r.lognormal(4.1, 1.0, m) if fraud else r.lognormal(3.4, 0.9, m)
+    distance = r.lognormal(2.8, 1.4, m) if fraud else r.lognormal(1.5, 1.0, m)
+    risk = r.beta(3, 6, m) if fraud else r.beta(2, 8, m)
+    recent = r.poisson(1.2, m) if fraud else r.poisson(0.3, m)
+    return np.c_[amount, hour, distance, risk, recent]
+tx = pd.DataFrame(np.vstack([make(n - n_fraud, False), make(n_fraud, True)]),
+                  columns=["amount", "hour", "distance_km", "merchant_risk", "txns_last_hour"])
+is_fraud = np.r_[np.zeros(n - n_fraud), np.ones(n_fraud)].astype(int)
+print(f"{n:,} transactions, {is_fraud.mean():.1%} fraudulent")
+print(tx.groupby(is_fraud).median().round(2).rename(index={0: "normal (median)", 1: "fraud (median)"}))
+
+# features: log for skewed amounts and distances, the hour as a point on a circle (23:00 is next to 01:00)
+F = np.c_[np.log1p(tx.amount), np.cos(2 * np.pi * tx.hour / 24), np.sin(2 * np.pi * tx.hour / 24),
+          np.log1p(tx.distance_km), tx.merchant_risk, tx.txns_last_hour]
+Fs = StandardScaler().fit_transform(F)
+```
+
+</Run>
+
+These transactions are simulated, with 1% fraud. Fraudulent payments here tend to be larger, at night, further from home, at riskier merchants and in bursts, but every feature overlaps heavily with normal behaviour, as in real data. Two transformations matter: logarithms tame the skewed amounts and distances (M8), and the hour becomes a point on a circle, so that 23:00 and 01:00 are neighbours rather than 22 hours apart.
+
+<Run title="5. Scoring without labels, checking with them">
+
+```python
+from sklearn.metrics import average_precision_score, roc_auc_score
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import HistGradientBoostingClassifier
+iso = IsolationForest(n_estimators=200, random_state=0).fit(Fs)       # never sees is_fraud
+score = -iso.score_samples(Fs)
+print(f"isolation forest:  average precision {average_precision_score(is_fraud, score):.3f}, AUC {roc_auc_score(is_fraud, score):.3f}")
+print(f"random scores:     average precision about {is_fraud.mean():.3f} (the fraud rate)")
+for k in (50, 100, 200, 500):
+    top = np.argsort(-score)[:k]
+    print(f"top {k:3d} alerts: {is_fraud[top].sum():3d} frauds  (precision {is_fraud[top].mean():.2f}, recall {is_fraud[top].sum() / n_fraud:.2f})")
+
+Ftr, Fte, ytr, yte = train_test_split(F, is_fraud, test_size=0.5, random_state=0, stratify=is_fraud)
+sup = HistGradientBoostingClassifier(random_state=0).fit(Ftr, ytr)
+print(f"\nsupervised boosting, trained on {ytr.sum()} labelled frauds: average precision {average_precision_score(yte, sup.predict_proba(Fte)[:, 1]):.3f}")
+print(f"isolation forest on the same test half:              average precision {average_precision_score(yte, -iso.score_samples(StandardScaler().fit(F).transform(Fte))):.3f}")
+```
+
+</Run>
+
+The isolation forest never saw a label, yet its top 50 alerts are mostly fraud, against a base rate of 1%. Its AUC is high, but the average precision, which focuses on the top of the ranking where alerts are reviewed, is the honest summary for a rare class. The supervised model, trained on half the data with its 150 labelled frauds, scores 0.436 on the other half, against 0.387 for the isolation forest on the same half: better, but not by much. With many labels, supervised learning usually wins clearly. But labels for new kinds of fraud don't exist yet, so real systems often run both: a supervised model for known patterns and an anomaly score for new ones.
+
+<Run title="6. Choosing the threshold from an alert budget">
+
+```python
+import matplotlib.pyplot as plt
+from sklearn.metrics import precision_recall_curve
+prec, rec, thr = precision_recall_curve(is_fraud, score)
+plt.figure(figsize=(6, 3.3)); plt.plot(rec, prec)
+plt.xlabel("recall (share of frauds caught)"); plt.ylabel("precision (share of alerts that are fraud)"); plt.show()
+for budget in (5, 10, 25):                                    # say the 30,000 transactions span 30 days
+    k = int(budget * 30); t = np.sort(score)[::-1][k - 1]
+    flagged = score >= t
+    print(f"{budget:2d} alerts a day: threshold {t:.3f}, precision {is_fraud[flagged].mean():.2f}, recall {is_fraud[flagged].mean() * flagged.sum() / n_fraud:.2f}")
+```
+
+</Run>
+
+The precision–recall curve shows the whole trade-off: catching more fraud means reviewing more false alarms. If analysts can check 5 alerts a day, set the threshold at the 150th highest score: about 6 in 10 alerts are real fraud, but 71% of frauds slip through. At 25 alerts a day, 62% of frauds are caught, but only 1 alert in 4 is real. The right point depends on what a missed fraud costs against what a review costs, which is a question for the business, not for the model.
+
+## Check yourself
+
+<div class="quiz" data-q="anomaly"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Which features drive an alert?
+
+For the 10 highest-scoring transactions in cell 5, print their raw features next to the median normal transaction. What makes them stand out?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+top10 = np.argsort(-score)[:10]
+show = tx.iloc[top10].assign(fraud=is_fraud[top10], score=score[top10].round(3))
+print(show.round(1).to_string())
+print("\nmedian normal transaction:", tx[is_fraud == 0].median().round(1).to_dict())
+```
+
+All ten are real frauds, and each combines several unusual values: night-time hours, long distances, several transactions in the last hour, riskier merchants. Some are small amounts, so a rule on amount alone would miss them. Any one of these values is common on its own; the combination is rare, which is what an isolation forest notices. An analyst needs this kind of explanation for each alert (L21 covers general tools).
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Train on clean data
+
+Semi-supervised detection fits the model to normal data only. Refit the isolation forest on the normal transactions alone and score everything. Does average precision change?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+iso_clean = IsolationForest(n_estimators=200, random_state=0).fit(Fs[is_fraud == 0])
+s_clean = -iso_clean.score_samples(Fs)
+print(f"fitted on everything:  {average_precision_score(is_fraud, score):.3f}")
+print(f"fitted on normal only: {average_precision_score(is_fraud, s_clean):.3f}")
+```
+
+With only 1% contamination, the difference is small: isolation forests are fairly robust to a few anomalies in their training data. With heavier contamination, a clean training set helps more, because otherwise clusters of anomalies start to look like a normal pattern.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>The hour as a circle
+
+Replace the cosine and sine of the hour with the raw hour, refit the isolation forest, and compare average precision.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+F_raw = np.c_[np.log1p(tx.amount), tx.hour, np.log1p(tx.distance_km), tx.merchant_risk, tx.txns_last_hour]
+s_raw = -IsolationForest(n_estimators=200, random_state=0).fit(F_raw).score_samples(F_raw)
+print(f"hour as a circle: {average_precision_score(is_fraud, score):.3f}   raw hour: {average_precision_score(is_fraud, s_raw):.3f}")
+```
+
+With the raw hour, 23:00 and 01:00 are 22 apart and fraud's night-time hours are split between both ends of the range, so the forest sees them as less unusual. Here the circle gives a small improvement, 0.418 against 0.400. Encoding cyclical features as points on a circle is cheap feature engineering (L7) and usually worth doing.
+
+</details>
+</div>
+
+## Summary
+
+- Anomaly detection gives every example an **anomaly score**, usually without labels; a threshold turns scores into alerts.
+- **Robust statistics** (median and MAD) avoid **masking**, where outliers inflate the mean and spread and hide each other.
+- **Mahalanobis distance** scores distance from a Gaussian, allowing for correlation; mixtures and kernel densities handle richer shapes.
+- **Isolation forests** isolate points with random cuts: anomalies need few. **LOF** compares a point's density with its neighbours'. **One-class SVMs** draw a boundary around normal data.
+- Evaluate with **precision at k** and **average precision**, and set the threshold from the **alert budget** and the costs of misses and false alarms.

@@ -1,0 +1,314 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Imbalanced data and calibration
+module: l18
+meta: About 55 minutes · When the thing you care about is rare · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'A disease that affects 2 in 100 people, a fraud in 1 in 1,000 payments, a machine that fails once a year: the cases that matter are rare, and the usual tools mislead. Accuracy rewards ignoring them, the default threshold of 0.5 almost never fires, and rebalancing tricks quietly break the probabilities. This lesson builds a screening model for a rare disease and does it properly: the right metrics, a threshold chosen from real costs, and probabilities you can read as risks.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Two curves for the same model
+
+<Fig name="l18-pr" wide caption="<b>One screening model, two ways to draw it.</b> The disease affects 2.3% of people. Left: the ROC curve has an area of 0.86 and looks reassuring. Right: the precision–recall curve shows the cost of finding cases. At the default threshold of 0.5 (circle) the model finds only 5% of the sick. At a threshold of 0.02 (square) it finds 79%, but only 7% of the people it flags are actually ill." />
+
+Both curves come from the same predictions. The ROC curve's horizontal axis is the false positive *rate*, a share of the 9,768 healthy people in the test set, so a few hundred false alarms barely move it. Precision counts those false alarms against the true cases found, and with only 232 true cases they dominate. When the positive class is rare, the precision–recall view is the one that matches what you'll live with.
+
+## <span class="sec-tag">The theory</span>Metrics, rebalancing, thresholds and calibration
+
+### 1. Why accuracy fails
+
+With a prevalence of 2.3%, a "model" that says *healthy* to everyone is 97.7% accurate and useless. Accuracy is dominated by the majority class. The numbers that matter come from the confusion matrix (L6):
+
+- **Recall** (sensitivity) $= \dfrac{TP}{TP + FN}$: the share of the sick that are flagged.
+- **Precision** (positive predictive value) $= \dfrac{TP}{TP + FP}$: the share of flags that are real.
+- **Specificity** $= \dfrac{TN}{TN + FP}$: the share of the healthy left alone.
+
+**Average precision** (AP) summarises the precision–recall curve. Guessing gives an AP equal to the prevalence, so 0.19 here is eight times better than chance even though it looks small. Unlike ROC AUC, AP depends on the prevalence, so compare APs only on data with the same class balance.
+
+### 2. Rebalancing: what it does and doesn't do
+
+Three common tricks make the classes look balanced during training:
+
+- **Class weights** multiply each example's loss by a weight, often $\frac{n}{2 n_c}$ for class $c$, so both classes count equally in total.
+- **Undersampling** throws away majority examples; **oversampling** repeats minority ones.
+- **SMOTE** creates new minority examples by interpolating between a minority point and one of its $k$ nearest minority neighbours: $x_\text{new} = x_i + u\,(x_j - x_i)$ with $u \sim \text{Uniform}(0, 1)$.
+
+For a model that learns probabilities, such as logistic regression, all of these mostly do one thing: they make the model believe the disease is far more common than it is. Its *ranking* of people barely changes, so ROC AUC and AP stay about the same; its probabilities all move up, so more people cross 0.5. That is the same effect you can get, more honestly, by keeping the model as it is and lowering the threshold. Cell 3 shows this.
+
+Rebalancing can help when a model's training otherwise ignores the minority class altogether, for instance some tree ensembles with very few positives, or neural networks where most batches contain no positives. Even then, the probabilities afterwards are wrong and need correcting (section 5).
+
+### 3. Choosing the threshold from costs
+
+The threshold is a decision, not a property of the model. Suppose a missed case (false negative) costs $c_\text{FN}$ and a false alarm costs $c_\text{FP}$. For a person with true probability $p$ of being ill, flagging them costs $c_\text{FP}(1 - p)$ on average and not flagging them costs $c_\text{FN}\,p$. Flag them when the second is larger:
+
+$$
+c_\text{FN}\,p > c_\text{FP}(1 - p) \quad\Longleftrightarrow\quad p > t^* = \frac{c_\text{FP}}{c_\text{FP} + c_\text{FN}}.
+$$
+
+If missing a case is 50 times as costly as a false alarm (a follow-up test), $t^* = 1/51 \approx 0.0196$. This rule needs **calibrated** probabilities: if $p$ is not a real probability, $t^*$ is meaningless, and you have to pick the threshold by trying values on validation data.
+
+### 4. Calibration
+
+A model is **calibrated** if, among all the people it gives a probability of 0.1, about 10% have the disease. Check it with a **reliability diagram**: sort the predictions, cut them into groups, and plot each group's average prediction against the share of positives in it. A calibrated model's points lie on the diagonal.
+
+<Fig name="l18-calibration" wide caption="<b>Reliability diagrams for the riskiest 10% of the test set</b>, in 10 groups of 100 people. Left: plain logistic regression sits close to the diagonal; with balanced class weights, its riskiest tenth get probabilities of 0.7 to 0.97 when only 2% to 32% of them are ill. Right: naive Bayes ranks people reasonably, but its top group gets an average probability of 0.95 when 24% are ill. Its assumption of independent features double-counts evidence." />
+
+Two scores summarise calibration. The **Brier score** is the mean squared error of the probabilities, $\frac{1}{n}\sum (p_i - y_i)^2$; lower is better and it rewards both ranking and calibration. The **expected calibration error** (ECE) is the average gap between predicted and actual rates over the groups, weighted by group size. With a rare outcome, ECE over everyone is dominated by the many people near zero, so also look at the high-risk groups, where decisions are made.
+
+Logistic regression trained on the true class balance is usually well calibrated, because its loss is the log-likelihood. Naive Bayes, SVMs (which give no probabilities at all), boosted trees and random forests often are not.
+
+### 5. Fixing calibration
+
+- **Platt scaling** fits a logistic regression from the model's score to the label: $p = \sigma(a s + b)$. It fixes a consistent S-shaped distortion and needs little data.
+- **Isotonic regression** fits any non-decreasing step function from score to probability. It is more flexible and needs more data.
+- In scikit-learn, `CalibratedClassifierCV` fits either one on out-of-fold predictions, so the calibrator isn't trained on data the model memorised.
+- **Prior correction.** If a model was trained with class weights or on a resampled set where the positive share was $\pi_s$, but the real share is $\pi$, correct each probability through the odds:
+
+$$
+\text{odds}_\text{true} = \text{odds}_\text{model} \times \frac{\pi / (1 - \pi)}{\pi_s / (1 - \pi_s)}.
+$$
+
+The same formula moves a calibrated model to a population with a different prevalence, such as a specialist clinic where the disease is common.
+
+<Callout kind="core">
+
+**A recipe for rare outcomes.** Measure with precision, recall and the precision–recall curve, not accuracy. Train on the real class balance if your model can learn from it. Check calibration with a reliability diagram, and fix it with prior correction, Platt scaling or isotonic regression if needed. Then choose the threshold from the costs of each kind of mistake, using calibrated probabilities or validation data, never the test set.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>A rare-disease screening model
+
+<Run title="1. The data, and the accuracy trap">
+
+```python
+import numpy as np
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import confusion_matrix
+
+r = np.random.default_rng(0); m = 20000
+age = r.uniform(20, 85, m)
+marker_a = r.lognormal(0, 0.5, m)              # a blood marker; higher is worse
+marker_b = r.normal(50, 10, m)                 # a second, weaker marker
+smoker = r.random(m) < 0.25; fatigue = r.random(m) < 0.3
+z = -5.4 + 0.04 * (age - 50) + 2.6 * np.log(marker_a) + 0.06 * (marker_b - 50) + 0.7 * smoker + 0.5 * fatigue
+y = (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)
+X = np.column_stack([age, marker_a, marker_b, smoker, fatigue]).astype(float)
+Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=0, stratify=y)
+sc = StandardScaler().fit(Xtr); Ztr, Zte = sc.transform(Xtr), sc.transform(Xte)
+print(f"{m} people, {y.mean():.1%} have the disease; test set: {yte.sum()} cases among {len(yte)}")
+
+print(f"\nsay 'healthy' to everyone: accuracy {(yte == 0).mean():.3f}, recall 0")
+model = LogisticRegression().fit(Ztr, ytr)
+p = model.predict_proba(Zte)[:, 1]
+flag = p >= 0.5
+tn, fp, fn, tp = confusion_matrix(yte, flag).ravel()
+print(f"logistic regression at 0.5: accuracy {(flag == yte).mean():.3f}, recall {tp / (tp + fn):.3f}, precision {tp / (tp + fp):.3f}")
+print(f"confusion matrix: {tp} cases found, {fn} missed, {fp} false alarms, {tn} healthy left alone")
+```
+
+</Run>
+
+The model is exactly as accurate as saying "healthy" to everyone, 0.977, and at the default threshold it finds 11 of the 232 cases. Nothing is wrong with the model; 0.5 is simply the wrong threshold for a disease this rare, because almost nobody has a 50% chance of having it.
+
+<Run title="2. ROC and precision–recall">
+
+```python
+from sklearn.metrics import roc_auc_score, average_precision_score, precision_recall_curve
+import matplotlib.pyplot as plt
+print(f"ROC AUC {roc_auc_score(yte, p):.3f}, average precision {average_precision_score(yte, p):.3f} (guessing: {yte.mean():.3f})")
+prec, rec, thr = precision_recall_curve(yte, p)
+print("\nto find this share of cases | precision | flagged | threshold")
+for target in (0.25, 0.5, 0.8, 0.95):
+    i = np.where(rec >= target)[0][-1]
+    t = thr[min(i, len(thr) - 1)]
+    print(f"{target:27.0%} | {prec[i]:9.3f} | {(p >= t).mean():7.1%} | {t:.4f}")
+plt.figure(figsize=(5, 3.3)); plt.plot(rec, prec); plt.axhline(yte.mean(), ls="--", c="grey")
+plt.xlabel("recall"); plt.ylabel("precision"); plt.ylim(0, 1); plt.show()
+```
+
+</Run>
+
+The table is the real trade-off. To find half the cases you flag about 8% of people and 15% of flags are real; to find 95% of cases you flag more than half the population and fewer than 4% of flags are real. No metric picks a row for you. That depends on what a missed case and a false alarm cost, which cell 5 uses.
+
+<Run title="3. Rebalancing changes the probabilities, not the ranking">
+
+```python
+def smote(X, y, k=5, rng=np.random.default_rng(0)):
+    Xm = X[y == 1]; n_new = (y == 0).sum() - len(Xm)
+    d = ((Xm[:, None, :] - Xm[None, :, :]) ** 2).sum(-1); np.fill_diagonal(d, np.inf)
+    nn = np.argsort(d, axis=1)[:, :k]                         # each case's k nearest cases
+    i = rng.integers(0, len(Xm), n_new); j = nn[i, rng.integers(0, k, n_new)]
+    new = Xm[i] + rng.random((n_new, 1)) * (Xm[j] - Xm[i])    # a point on the line between them
+    return np.vstack([X, new]), np.concatenate([y, np.ones(n_new, int)])
+
+rr = np.random.default_rng(1)
+pos, neg = np.where(ytr == 1)[0], np.where(ytr == 0)[0]
+under = np.concatenate([pos, rr.choice(neg, len(pos), replace=False)])
+over = np.concatenate([neg, rr.choice(pos, len(neg), replace=True)])
+variants = {"none": (Ztr, ytr, None), "class weights": (Ztr, ytr, "balanced"),
+            "undersample": (Ztr[under], ytr[under], None), "oversample": (Ztr[over], ytr[over], None),
+            "SMOTE": (*smote(Ztr, ytr), None)}
+print("method         |  rows | ROC AUC |  AP   | mean prob | recall at 0.5 | flagged at 0.5")
+for name, (Xa, ya, cw) in variants.items():
+    q = LogisticRegression(class_weight=cw).fit(Xa, ya).predict_proba(Zte)[:, 1]
+    print(f"{name:14s} | {len(ya):5d} |  {roc_auc_score(yte, q):.3f}  | {average_precision_score(yte, q):.3f} |   {q.mean():.3f}   |     {(q[yte == 1] >= 0.5).mean():.2f}      |     {(q >= 0.5).mean():.1%}")
+```
+
+</Run>
+
+Every rebalancing method leaves ROC AUC and AP within about 0.01 of the plain model: they rank people almost the same way. What changes is the average probability, from 0.022 (close to the true prevalence) to about 0.3, so that at 0.5 they flag around a fifth of people and find three quarters of the cases. Undersampling gets there using 464 rows instead of 10,000. All of this is what lowering the plain model's threshold does, except that the plain model's probabilities still mean something.
+
+<Run title="4. Checking and fixing calibration">
+
+```python
+from sklearn.naive_bayes import GaussianNB
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.metrics import brier_score_loss
+
+def reliability(q, y, groups=10):
+    order = np.argsort(q); parts = np.array_split(order, groups)
+    return np.array([q[g].mean() for g in parts]), np.array([y[g].mean() for g in parts]), np.array([len(g) for g in parts])
+def ece(q, y, groups=10):
+    pred, real, size = reliability(q, y, groups)
+    return np.sum(np.abs(pred - real) * size) / len(y)
+def top_check(q, y):
+    top = q >= np.quantile(q, 0.99)                           # the riskiest 1%
+    return q[top].mean(), y[top].mean()
+
+pi = ytr.mean()
+bal = LogisticRegression(class_weight="balanced").fit(Ztr, ytr).predict_proba(Zte)[:, 1]
+odds = bal / (1 - bal) * (pi / (1 - pi)) / (0.5 / 0.5)        # prior correction: trained as if 50% were ill
+bal_fixed = odds / (1 + odds)
+nb = GaussianNB().fit(Xtr, ytr).predict_proba(Xte)[:, 1]
+nb_iso = CalibratedClassifierCV(GaussianNB(), method="isotonic", cv=5).fit(Xtr, ytr).predict_proba(Xte)[:, 1]
+print("model                     | Brier  |  ECE   | riskiest 1%: predicted, actual")
+for name, q in (("logistic regression", p), ("balanced class weights", bal), ("balanced, prior-corrected", bal_fixed),
+                ("naive Bayes", nb), ("naive Bayes + isotonic", nb_iso)):
+    tp_, ta_ = top_check(q, yte)
+    print(f"{name:25s} | {brier_score_loss(yte, q):.4f} | {ece(q, yte):.4f} | {tp_:.3f}, {ta_:.3f}")
+```
+
+</Run>
+
+Plain logistic regression is well calibrated: its riskiest 1% are given 0.38 on average and 33% of them are ill. Class weights wreck the probabilities (the riskiest 1% get 0.97). The prior-correction formula, using nothing but the training prevalence, puts the overall level back: its Brier score and ECE match the plain model's. It is not exact in the tail, though: the riskiest 1% are still told 0.51 when 32% are ill, because the weights also changed which mistakes the fit paid most attention to. Training on the real balance in the first place is better. Naive Bayes shows why the high-risk groups deserve a separate look: its ECE over everyone is small, 0.012, because almost everyone is near zero, but its riskiest 1% are told 0.95 when only 24% are ill. Isotonic calibration on out-of-fold predictions fixes it.
+
+<Run title="5. A threshold chosen from costs">
+
+```python
+from sklearn.model_selection import cross_val_predict, StratifiedKFold
+c_fn, c_fp = 50, 1                                        # a missed case costs 50 times a follow-up test
+def cost(q, y, t): return (c_fn * ((q < t) & (y == 1)).sum() + c_fp * ((q >= t) & (y == 0)).sum()) / len(y)
+
+oof = cross_val_predict(LogisticRegression(), Ztr, ytr, cv=StratifiedKFold(5, shuffle=True, random_state=0), method="predict_proba")[:, 1]
+ts = np.linspace(0.001, 0.5, 500)
+t_cv = ts[np.argmin([cost(oof, ytr, t) for t in ts])]
+t_theory = c_fp / (c_fp + c_fn)
+print(f"threshold from the cost formula: {t_theory:.4f}; threshold that minimised cost on out-of-fold predictions: {t_cv:.4f}")
+print("\non the test set     | cost per person | recall | flagged | precision")
+for name, t in (("threshold 0.5", 0.5), ("cost formula", t_theory), ("chosen by CV", t_cv)):
+    print(f"{name:19s} |      {cost(p, yte, t):.3f}      |  {(p[yte == 1] >= t).mean():.2f}  |  {(p >= t).mean():.1%}  |   {yte[p >= t].mean():.3f}")
+print(f"{'flag nobody':19s} |      {cost(p, yte, 2):.3f}")
+print(f"{'flag everybody':19s} |      {cost(p, yte, -1):.3f}")
+plt.figure(figsize=(5.5, 3.2)); plt.plot(ts, [cost(p, yte, t) for t in ts]); plt.axvline(t_theory, ls="--", c="grey")
+plt.xscale("log"); plt.xlabel("threshold"); plt.ylabel("cost per person"); plt.show()
+```
+
+</Run>
+
+Because the model is calibrated, the formula's threshold of 0.0196 and the one found by minimising cost on out-of-fold training predictions, 0.018, almost agree, and both cut the cost per person by more than half compared with 0.5. Both flag more than a quarter of people, and only about 7% of those flagged are ill: with these costs that is the right call, because a missed case costs as much as 50 follow-up tests. The test set was used only to report the result, not to choose the threshold.
+
+<Run title="6. Risk bands for the clinic">
+
+```python
+bands = [(0, 0.01, "low"), (0.01, 0.05, "moderate"), (0.05, 0.2, "high"), (0.2, 1.01, "very high")]
+print("risk band  | probability   | people | average predicted | actually ill | cases")
+for lo, hi, name in bands:
+    in_band = (p >= lo) & (p < hi)
+    print(f"{name:10s} | {lo:4.0%} to {min(hi, 1):4.0%} | {in_band.sum():6d} |       {p[in_band].mean():.3f}       |    {yte[in_band].mean():.3f}     | {yte[in_band].sum():4d}")
+```
+
+</Run>
+
+This is what calibration buys. In every band, the average predicted probability is close to the share who are actually ill (0.357 predicted against 0.328 in the very-high band), so a doctor can tell a patient in that band "about 1 in 3 people with results like yours have this disease" and be right. About half the people fall in the low band, which holds only 16 of the 232 cases; the 116 people in the very-high band hold 38. A model with good ranking but bad calibration would give the same ordering with numbers nobody could use.
+
+## Check yourself
+
+<div class="quiz" data-q="imbalance"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Other costs
+
+Rerun cell 5's analysis with a missed case costing 10 times a false alarm, then 200 times. For each, report the formula's threshold and, on the test set, the recall and the share of people flagged.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for ratio in (10, 50, 200):
+    t = 1 / (1 + ratio)
+    print(f"missed case costs {ratio:3d} x a false alarm: threshold {t:.4f}, recall {(p[yte == 1] >= t).mean():.2f}, flagged {(p >= t).mean():.1%}")
+```
+
+The more a miss costs, the lower the threshold and the more people are flagged. At 10 to 1 the threshold is 0.09 and most cases are still missed; at 200 to 1 it is 0.005 and well over half the population is flagged. The model is the same in every row; only the decision changes, which is why the threshold should come from the people who bear the costs.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Moving to a specialist clinic
+
+A specialist clinic sees patients who were referred, so 20% of them have the disease instead of 2.3%. Build a test set like that by keeping all the test cases and a random sample of healthy people. Compare the model's average predicted probability with the actual rate, before and after prior correction.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+rc = np.random.default_rng(2)
+cases = np.where(yte == 1)[0]; healthy = rc.choice(np.where(yte == 0)[0], 4 * len(cases), replace=False)
+idx = np.concatenate([cases, healthy]); pc, yc = p[idx], yte[idx]
+odds = pc / (1 - pc) * (0.2 / 0.8) / (pi / (1 - pi))
+pc_fixed = odds / (1 + odds)
+print(f"clinic: actual rate {yc.mean():.3f}; average predicted {pc.mean():.3f}; after prior correction {pc_fixed.mean():.3f}")
+print(f"ROC AUC before {roc_auc_score(yc, pc):.3f}, after {roc_auc_score(yc, pc_fixed):.3f}")
+```
+
+Without correction the model, trained on the general population, badly underestimates risk in the clinic. The prior-correction formula moves every probability up through its odds, and the average comes close to the clinic's 20%. The ranking, and so the ROC AUC, doesn't change at all, because the correction is a monotonic function of the original probability.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Which metrics depend on prevalence?
+
+Using the clinic test set from Ex 2 and the full test set, compare ROC AUC and average precision for the same model. Which one changes, and why?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+print(f"full test set (2.3% ill): ROC AUC {roc_auc_score(yte, p):.3f}, AP {average_precision_score(yte, p):.3f}")
+print(f"clinic set   (20% ill):   ROC AUC {roc_auc_score(yc, pc):.3f}, AP {average_precision_score(yc, pc):.3f}")
+```
+
+ROC AUC is about the same on both, because recall and the false positive rate are each computed within one class, so the mix of classes doesn't affect them. Average precision rises sharply in the clinic, because precision compares cases found with false alarms, and with far fewer healthy people there are far fewer false alarms. Neither is wrong, but an AP is meaningful only together with the prevalence it was measured at.
+
+</details>
+</div>
+
+## Summary
+
+- With rare outcomes, **accuracy** rewards ignoring them. Use **recall, precision** and the **precision–recall curve**; average precision is compared with the prevalence, not with 0.
+- **Class weights, undersampling, oversampling and SMOTE** barely change a probabilistic model's ranking; they inflate its probabilities, much like lowering the threshold.
+- Choose the threshold from costs: with calibrated probabilities, flag when $p > c_\text{FP} / (c_\text{FP} + c_\text{FN})$. Otherwise choose it on validation data.
+- **Calibration** means predicted probabilities match observed rates. Check it with a reliability diagram and look separately at the high-risk groups.
+- Fix calibration with **prior correction**, **Platt scaling** or **isotonic regression**, fitted on out-of-fold predictions.

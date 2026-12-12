@@ -1,0 +1,299 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Dimensionality reduction
+module: l15
+meta: About 60 minutes · Fewer numbers, most of the story · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'An 8×8 image of a handwritten digit is 64 numbers, but the digits don''t fill all 64 dimensions: they lie near a much smaller surface inside them. Principal component analysis finds the best flat version of that surface from one SVD, and lets you compress, denoise, speed up models and draw the data. t-SNE and UMAP draw it as a map that keeps neighbours together, which is powerful and easy to misread. This lesson builds PCA from scratch and shows how to read both honestly.'
+next: { href: 'lessons/anomaly-detection/', label: 'Next lesson: anomaly detection' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>The direction of greatest spread
+
+<Fig name="l15-pca" wide caption="<b>PCA in two dimensions.</b> Left: 200 correlated points, centred. The first principal component (PC1) points along the direction in which they spread most and carries 93% of the variance; PC2 is at right angles and carries the other 7%. Right: keep only each point's position along PC1. Every point is replaced by its projection onto the line (blue), one number instead of two, and little is lost because the points were near the line already." />
+
+PCA rotates the axes so that the first points along the greatest spread, the second along the greatest remaining spread at right angles to the first, and so on. Then it drops the last few axes, which carry the least variation. In 2D that is easy to draw. In 64 dimensions, or 10,000, the same calculation finds the few directions that matter.
+
+## <span class="sec-tag">The theory</span>PCA from the SVD
+
+### 1. The goal
+
+Centre the data matrix $X$ ($n$ rows, $p$ features) by subtracting each column's mean. We want a unit vector $v$ such that the projections $Xv$ have the largest variance:
+
+$$
+\max_{\lVert v\rVert = 1}\ \frac{1}{n-1}\lVert Xv \rVert^2 = \max_{\lVert v\rVert = 1}\ v^\top S\, v, \qquad S = \frac{X^\top X}{n-1}.
+$$
+
+$S$ is the covariance matrix (M7). The maximum is reached when $v$ is the eigenvector of $S$ with the largest eigenvalue $\lambda_1$, and the maximum variance is $\lambda_1$ itself (M3). The next direction, at right angles to the first, is the second eigenvector, and so on. These eigenvectors are the **principal components**.
+
+### 2. Why we use the SVD
+
+Write the centred data as $X = U \Sigma V^\top$ (M3). Then
+
+$$
+S = \frac{X^\top X}{n-1} = V\, \frac{\Sigma^2}{n-1}\, V^\top ,
+$$
+
+so the right singular vectors (the columns of $V$, rows of $V^\top$) are the principal components, and the variances are $\lambda_j = \sigma_j^2 / (n-1)$. Computing the SVD of $X$ directly is more accurate than forming $X^\top X$ and finding its eigenvectors, and it is what libraries do.
+
+- **Scores**: the coordinates of the points in the new axes, $Z = XV = U\Sigma$.
+- **Explained variance ratio**: $\lambda_j / \sum_l \lambda_l$, the share of the total variance along component $j$.
+- **Reduction to $k$ dimensions**: keep the first $k$ columns, $Z_k = X V_k$.
+- **Reconstruction**: $\hat X = Z_k V_k^\top$ (plus the mean). Among all rank-$k$ approximations, this one has the smallest squared error (the Eckart–Young theorem), and the error equals the sum of the dropped $\sigma_j^2$.
+
+<Callout kind="warn">
+
+**Scale first when units differ.** PCA finds directions of large variance, and a feature measured in thousands has a variance a million times larger than one measured in units. Unless your features share units (like the pixels here), standardise them first, which is the same as running PCA on the correlation matrix.
+
+</Callout>
+
+### 3. What PCA is for
+
+- **Compression**: store $k$ numbers per example instead of $p$.
+- **Denoising**: noise spreads over all directions, signal concentrates in the first few, so dropping the rest removes more noise than signal.
+- **Faster, steadier models**: fewer, uncorrelated inputs (cell 4).
+- **Visualisation**: plot the first two or three components.
+
+PCA is linear: it finds the best flat subspace. If the data lies on a curved surface, PCA needs more components than the surface's true dimension.
+
+### 4. t-SNE and UMAP: maps that keep neighbours
+
+**t-SNE** places points in 2D so that points that are near each other in the original space are near each other on the map. It converts distances into probabilities that each point would pick another as its neighbour, in both the original space (with Gaussian kernels whose width is set by the **perplexity**, roughly the number of neighbours each point considers) and on the map (with a heavier-tailed Student-t kernel), and then moves the map points to make the two sets of probabilities match, minimising their KL divergence (M10) by gradient descent. **UMAP** has a similar aim with different maths; it is faster and keeps somewhat more of the large-scale layout.
+
+<Fig name="l15-embed" wide caption="<b>1,000 handwritten digits, 64 numbers each, drawn in 2D.</b> Left: the first two principal components. Some digits (0, 6, 4) stand apart, but most overlap, because two flat directions hold only about 28% of the variance. Right: t-SNE. Each digit forms its own island, because t-SNE spends all its effort on keeping neighbours together. Neither map was told the labels; the colours are added afterwards." />
+
+<Callout kind="core">
+
+**Reading a t-SNE or UMAP map honestly.**
+
+- Neighbours are meaningful: points close together on the map were close in the data.
+- **Distances between clusters are not**: two islands far apart may or may not be far apart in the data.
+- **Cluster sizes are not**: t-SNE expands dense clusters and shrinks sparse ones.
+- The picture depends on the perplexity and the random seed, and t-SNE can draw clumps in pure noise (cell 6).
+- Don't feed the map's coordinates to another model, and don't cluster on them without checking the clusters in the original data.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>PCA from scratch on handwritten digits
+
+<Run title="1. PCA from scratch in 2D">
+
+```python
+import numpy as np
+from sklearn.decomposition import PCA
+rng = np.random.default_rng(1)
+X = rng.multivariate_normal([0, 0], [[3, 1.7], [1.7, 1.4]], 200)
+Xc = X - X.mean(axis=0)                                  # 1. centre
+U, S, Vt = np.linalg.svd(Xc, full_matrices=False)        # 2. SVD
+variances = S ** 2 / (len(X) - 1)
+print("principal components (rows):\n", Vt.round(3))
+print("variances:", variances.round(3), "  explained ratio:", (variances / variances.sum()).round(3))
+print("same as eigenvalues of the covariance matrix:", np.sort(np.linalg.eigvalsh(np.cov(X.T)))[::-1].round(3))
+sk = PCA().fit(X)
+print("scikit-learn:", sk.components_.round(3).tolist(), sk.explained_variance_ratio_.round(3))
+Z = Xc @ Vt.T
+print("correlation of the two scores:", round(np.corrcoef(Z.T)[0, 1], 6))
+```
+
+</Run>
+
+Centre, take the SVD, read off the components and their variances: that is all of PCA. The variances match the eigenvalues of the covariance matrix, as the theory says, and scikit-learn agrees (it may flip the sign of a component, which changes nothing). The scores in the new axes are uncorrelated: PCA rotates correlated features into independent directions.
+
+<Run title="2. How many dimensions do the digits need?">
+
+```python
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+digits = load_digits(); Xd, yd = digits.data, digits.target
+print("data:", Xd.shape, "  each row is an 8x8 image with pixel values 0 to 16")
+mean_digit = Xd.mean(axis=0)
+U, S, Vt = np.linalg.svd(Xd - mean_digit, full_matrices=False)
+ratio = S ** 2 / (S ** 2).sum(); cum = np.cumsum(ratio)
+for target in (0.5, 0.8, 0.9, 0.95, 0.99):
+    print(f"{target:.0%} of the variance needs {np.searchsorted(cum, target) + 1} components")
+plt.figure(figsize=(6.5, 3.2)); plt.plot(range(1, 65), cum, "o-", ms=3)
+plt.xlabel("number of components"); plt.ylabel("cumulative explained variance"); plt.ylim(0, 1.02); plt.show()
+```
+
+</Run>
+
+The 64 pixels are far from independent: neighbouring pixels move together, and the corners are almost always blank. 5 components carry half the variance, 21 carry 90%, and 41 carry 99%. The images live near a space of about 20 to 40 dimensions, not 64.
+
+<Run title="3. Eigen-digits and reconstruction">
+
+```python
+fig, axs = plt.subplots(2, 7, figsize=(11, 3.4))
+axs[0, 0].imshow(mean_digit.reshape(8, 8), cmap="gray_r"); axs[0, 0].set_title("mean", fontsize=9)
+for j in range(6):
+    axs[0, j + 1].imshow(Vt[j].reshape(8, 8), cmap="RdBu"); axs[0, j + 1].set_title(f"PC{j + 1}", fontsize=9)
+x = Xd[0]                                                # one image of a 0
+axs[1, 0].imshow(x.reshape(8, 8), cmap="gray_r"); axs[1, 0].set_title("original", fontsize=9)
+errors = []
+for col, k in enumerate((2, 5, 10, 20, 30, 40)):
+    z = (x - mean_digit) @ Vt[:k].T                      # k numbers describe the image
+    x_hat = mean_digit + z @ Vt[:k]                      # rebuild it from them
+    errors.append(np.sqrt(np.mean((x - x_hat) ** 2)))
+    axs[1, col + 1].imshow(x_hat.reshape(8, 8), cmap="gray_r"); axs[1, col + 1].set_title(f"k = {k}", fontsize=9)
+for a in axs.ravel(): a.axis("off")
+plt.tight_layout(); plt.show()
+print("RMS pixel error of the rebuilt 0 for k = 2, 5, 10, 20, 30, 40:", np.round(errors, 2))
+```
+
+</Run>
+
+Top row: the mean digit and the first six components, each an 8×8 pattern of pixels to add (red) or subtract (blue). Every digit image is the mean plus a weighted sum of these patterns, and the weights are its scores. Bottom row: one image of a zero rebuilt from 2, 5, 10, 20, 30 and 40 numbers instead of 64. By 10 it is clearly a zero, and by 40 the typical pixel error is 0.29, tiny next to the pixel range of 0 to 16.
+
+<Run title="4. PCA before a classifier">
+
+```python
+import time
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+Xtr, Xte, ytr, yte = train_test_split(Xd, yd, test_size=0.3, random_state=0, stratify=yd)
+for k in (5, 10, 20, 40, None):
+    steps = [StandardScaler()] + ([PCA(k)] if k else []) + [LogisticRegression(max_iter=3000)]
+    t = time.time(); m = make_pipeline(*steps).fit(Xtr, ytr)
+    print(f"{'all 64 pixels' if k is None else f'{k:2d} components':14s}: test accuracy {m.score(Xte, yte):.3f}   fit time {time.time() - t:.2f} s")
+```
+
+</Run>
+
+PCA goes inside the pipeline so that it is fitted on the training rows only (L7). With 5 components the classifier has too little to go on (0.815); with 20 it is within two points of the full 64 pixels; with 40 it matches them (0.969 against 0.972). On a data set this small the time saving is modest, but with thousands of features PCA can make a slow model fast and a wobbly one steadier.
+
+<Run title="5. Two maps of the digits: PCA and t-SNE">
+
+```python
+from sklearn.manifold import TSNE, trustworthiness
+Xs, ys = Xd[:600], yd[:600]
+P2 = PCA(2).fit_transform(Xs)
+t = time.time(); T2 = TSNE(2, perplexity=30, init="pca", random_state=0).fit_transform(Xs)
+print(f"t-SNE on 600 images took {time.time() - t:.1f} s")
+fig, axs = plt.subplots(1, 2, figsize=(11, 4.2))
+for ax, E, name in zip(axs, (P2, T2), ("PCA", "t-SNE")):
+    sc = ax.scatter(*E.T, c=ys, cmap="tab10", s=8); ax.set_title(name)
+plt.colorbar(sc, ax=axs, ticks=range(10)); plt.show()
+for name, E in (("PCA", P2), ("t-SNE", T2)):
+    print(f"{name:5s}: trustworthiness {trustworthiness(Xs, E, n_neighbors=10):.3f}  (1.0 means every map neighbour is a true neighbour)")
+```
+
+</Run>
+
+This takes a few seconds in the browser. **Trustworthiness** measures how far you can trust the map's neighbourhoods: it penalises points that look like neighbours on the map but were far apart in the data. t-SNE scores higher, because keeping neighbours together is exactly what it optimises. PCA keeps the large-scale layout and the meaning of its axes instead: PC1 is a fixed recipe of pixels you can inspect, while t-SNE's axes mean nothing.
+
+<Run title="6. How not to read t-SNE">
+
+```python
+noise = np.random.default_rng(0).normal(size=(300, 10))      # pure noise: no clusters at all
+fig, axs = plt.subplots(1, 3, figsize=(12, 3.6))
+for ax, perp in zip(axs, (2, 10, 50)):
+    E = TSNE(2, perplexity=perp, init="random", random_state=0).fit_transform(noise)
+    ax.scatter(*E.T, s=6); ax.set_title(f"t-SNE of pure noise, perplexity {perp}", fontsize=10)
+plt.tight_layout(); plt.show()
+print("PCA on the same noise, explained variance of each component:", PCA().fit(noise).explained_variance_ratio_.round(3))
+```
+
+</Run>
+
+Ten dimensions of pure Gaussian noise contain no structure, and PCA says so: every component carries between 7% and 13% of the variance, with no direction standing out. But t-SNE with a very small perplexity draws small clumps and filaments, because it attends only to each point's two or so nearest neighbours, and random neighbours always form some local pattern. Larger perplexities give a more honest round blob. Treat a pattern on a t-SNE map as a hypothesis to check in the original data, not as a finding.
+
+### UMAP on your own computer
+
+UMAP isn't available in the browser. With `pip install umap-learn`, this draws the same digits:
+
+```python
+import umap
+E = umap.UMAP(n_neighbors=15, min_dist=0.1, random_state=0).fit_transform(Xd)
+plt.scatter(*E.T, c=yd, cmap="tab10", s=5); plt.colorbar(); plt.show()
+```
+
+`n_neighbors` plays the role of perplexity, and `min_dist` sets how tightly points may pack. The same cautions apply.
+
+## Check yourself
+
+<div class="quiz" data-q="pca"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Denoising with PCA
+
+Add Gaussian noise with standard deviation 4 to the digit images. Fit PCA on the noisy images, keep 15 components, rebuild them, and compare the error against the clean images before and after.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+noisy = Xd + np.random.default_rng(1).normal(0, 4, Xd.shape)
+pca = PCA(15).fit(noisy)
+cleaned = pca.inverse_transform(pca.transform(noisy))
+print("RMS error against the clean images, noisy:", round(np.sqrt(np.mean((noisy - Xd) ** 2)), 2),
+      "  after PCA:", round(np.sqrt(np.mean((cleaned - Xd) ** 2)), 2))
+fig, axs = plt.subplots(3, 6, figsize=(8, 4))
+for j in range(6):
+    for row, img in enumerate((Xd, noisy, cleaned)): axs[row, j].imshow(img[j].reshape(8, 8), cmap="gray_r"); axs[row, j].axis("off")
+plt.show()
+```
+
+The noise is spread evenly over all 64 directions, while the digits' variation is concentrated in the first 15 or so. Keeping 15 components keeps most of the signal and drops most of the noise, so the error against the clean images falls by about a third, from 3.99 to 2.66.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>The cost of not scaling
+
+Make a data set with two features: height in centimetres (standard deviation about 10) and income in currency (standard deviation about 15,000), with correlation 0.3. Compare PCA's first component with and without standardising.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+r = np.random.default_rng(2)
+z = r.multivariate_normal([0, 0], [[1, 0.3], [0.3, 1]], 500)
+data = np.c_[170 + 10 * z[:, 0], 40000 + 15000 * z[:, 1]]
+print("raw PC1:   ", PCA(1).fit(data).components_.round(4), " ratio", PCA(1).fit(data).explained_variance_ratio_.round(4))
+std = StandardScaler().fit_transform(data)
+print("scaled PC1:", PCA(1).fit(std).components_.round(3), " ratio", PCA(1).fit(std).explained_variance_ratio_.round(3))
+```
+
+Unscaled, PC1 is essentially "income", carrying nearly all the variance, only because income's numbers are bigger. After standardising, PC1 weighs both features equally (the common direction of the correlated pair), and explains 66% of the variance, close to the $(1 + 0.3)/2 = 65\%$ that a correlation of 0.3 implies.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Compression ratio
+
+For $k$ = 10 and 20, how many numbers do you need to store all 1,797 digit images with PCA (scores plus components plus the mean), compared with storing the pixels? What is the average pixel error?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+n, p = Xd.shape
+for k in (10, 20):
+    pca = PCA(k).fit(Xd)
+    stored = n * k + k * p + p
+    err = np.sqrt(np.mean((pca.inverse_transform(pca.transform(Xd)) - Xd) ** 2))
+    print(f"k = {k}: {stored:,} numbers instead of {n * p:,} ({stored / (n * p):.0%}), RMS pixel error {err:.2f}")
+```
+
+The scores dominate the storage, so the saving is close to $k/p$. Image formats such as JPEG use a related idea with a fixed set of patterns (cosines) instead of patterns learned from the data.
+
+</details>
+</div>
+
+## Summary
+
+- **PCA** finds orthogonal directions of greatest variance: the eigenvectors of the covariance matrix, computed from the **SVD** of the centred data.
+- The **explained variance ratio** says how much each component carries; choose $k$ to keep, say, 90–99%.
+- Reconstruction from $k$ components is the **best rank-$k$ approximation**. Use PCA to compress, denoise, speed up models and visualise.
+- **Standardise** features with different units before PCA, and fit PCA inside a pipeline.
+- **t-SNE** and **UMAP** draw maps that keep neighbours together. Trust the neighbourhoods, not the distances between clusters or their sizes, and check any pattern in the original data.

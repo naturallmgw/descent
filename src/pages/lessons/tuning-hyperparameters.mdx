@@ -1,0 +1,295 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Tuning hyperparameters
+module: l17
+meta: About 55 minutes · Searching for settings without fooling yourself · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'Every model so far had settings that training doesn''t learn: a tree''s depth, an SVM''s C and gamma, a learning rate. Choosing them is a search, each step of which costs a full cross-validation. This lesson compares three ways to search, grid, random and Bayesian optimisation, on the same SVM and the same budget, then shows the trap that catches almost everyone: the best score from a search is an optimistic estimate, and nested cross-validation is how to get an honest one.'
+next: { href: 'lessons/imbalanced-data-and-calibration/', label: 'Next lesson: Imbalanced data and calibration' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Why random beats a grid
+
+<Fig name="l17-grid-random" wide caption="<b>Nine trials, two settings, only one of which matters.</b> The score (orange curve) depends only on the setting along the bottom. A 3×3 grid spends its nine trials on just three values of that setting, so it can miss the peak entirely: its best is 0.37 of the possible 1.00. Nine random trials try nine different values of it and get closer, 0.50. In real problems some settings matter much more than others, and you don't know in advance which." />
+
+Bergstra and Bengio made this argument in 2012, and it changed practice: for the same budget, random search usually finds better settings than a grid, because it never wastes trials repeating the same value of an important setting. Bayesian optimisation goes further, by using the results so far to decide where to look next.
+
+## <span class="sec-tag">The theory</span>Search, budget and honesty
+
+### 1. Parameters and hyperparameters
+
+**Parameters** are learned from the data by training: a regression's weights, a tree's splits. **Hyperparameters** are chosen before training and control how it happens: regularisation strength, depth, learning rate, number of neighbours. Tuning means choosing hyperparameters $\lambda$ to maximise validation performance:
+
+$$
+\lambda^* = \arg\max_{\lambda}\ \text{CV-score}(\lambda),
+$$
+
+where every evaluation of the objective means training and scoring the model $K$ times. The objective is expensive, noisy (it depends on the folds) and has no gradient you can use.
+
+### 2. Grid and random search
+
+**Grid search** tries every combination of a list of values for each setting. Its cost multiplies: 5 values each of 4 settings is $5^4 = 625$ fits per fold. **Random search** samples each setting from a distribution for a fixed number of trials. Two rules make it work:
+
+- Sample scale-like settings (C, γ, learning rate, regularisation strength) on a **log scale**: the difference between 0.001 and 0.01 matters as much as between 1 and 10.
+- The budget is the number of trials, chosen to fit the time you have, independent of how many settings there are.
+
+### 3. Bayesian optimisation
+
+**Bayesian optimisation** builds a cheap **surrogate model** of the score as a function of the settings, usually a Gaussian process, which gives both a prediction $\mu(\lambda)$ and an uncertainty $\sigma(\lambda)$ everywhere. An **acquisition function** then picks the next trial by balancing the two. The most common is **expected improvement** over the best score so far, $f^*$:
+
+$$
+\text{EI}(\lambda) = (\mu - f^*)\,\Phi(z) + \sigma\,\varphi(z), \qquad z = \frac{\mu - f^*}{\sigma},
+$$
+
+where $\Phi$ and $\varphi$ are the standard normal CDF and density (M7). EI is high where the surrogate predicts a good score (exploitation) and where it is very unsure (exploration). Evaluate there, update the surrogate, repeat.
+
+<Fig name="l17-bayes" wide caption="<b>Bayesian optimisation of one setting.</b> Top: the true score (dashed) is unknown; the surrogate (blue) fits the trials so far, with a band of uncertainty. Bottom: expected improvement; its peak (orange line) is the next trial. After 3 random trials it explores the unknown right-hand side; by 5 it has found the peak region and refines it; after 8 trials it has found a score of 1.37 against a true best of 1.38." />
+
+Libraries such as Optuna, scikit-optimize and Hyperopt implement this, often with a tree-based surrogate instead of a Gaussian process. Cell 4 builds a small version from scratch.
+
+### 4. Spending less on bad settings: successive halving
+
+Many trials are obviously bad early. **Successive halving** evaluates many candidates on a small budget (few training rows, few boosting rounds or few epochs), keeps the best fraction, gives them more budget, and repeats. **Hyperband** runs several such brackets. These are often the biggest saving in practice.
+
+### 5. The winner's curse and nested cross-validation
+
+After trying many settings, the best CV score is **biased upwards**: some of its margin is luck in the folds, and you selected it *because* it was lucky. The more settings you try, the bigger the bias. So the tuned model's CV score is not an honest estimate of how well it will do on new data.
+
+Two honest options:
+
+- Keep a **test set** that the search never touches (L5), and score the final model on it once.
+- **Nested cross-validation**: an outer loop splits the data into folds; for each outer split, run the whole search with an inner CV on the outer-training part only, then score the chosen model on the outer-test part. The average outer score estimates the performance of *the whole procedure*, search included.
+
+<Callout kind="core">
+
+**A tuning recipe.** Start with the library defaults and a baseline score. Decide which settings matter (the docs and experience help) and give each a sensible range, on a log scale where appropriate. Run random search or Bayesian optimisation with a budget you can afford, with early stopping or successive halving if the model supports it. Report the final score on untouched test data or with nested CV, never the best CV score from the search.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>One SVM, three searches, one honest score
+
+<Run title="1. Grid against random, many times over">
+
+```python
+import numpy as np
+rng = np.random.default_rng(0)
+score = lambda a: np.exp(-((a - peak) / 0.12) ** 2)          # only setting a matters
+grid_best, rand_best = [], []
+for trial in range(2000):
+    peak = rng.uniform(0.1, 0.9)                              # a new problem each time
+    grid_a = np.repeat([0.15, 0.5, 0.85], 3)                  # 3x3 grid: 3 distinct values of a
+    rand_a = rng.uniform(0, 1, 9)                             # 9 random trials: 9 distinct values
+    grid_best.append(score(grid_a).max()); rand_best.append(score(rand_a).max())
+print(f"average best score with a 3x3 grid:  {np.mean(grid_best):.3f}")
+print(f"average best score with 9 random:    {np.mean(rand_best):.3f}")
+print(f"random search did better in {np.mean(np.array(rand_best) > np.array(grid_best)):.0%} of the problems")
+```
+
+</Run>
+
+The figure was one example; this repeats the experiment on 2,000 problems with the peak in a different place each time. With the same nine trials, random search finds a better setting on average, because it tries nine values of the setting that matters instead of three.
+
+<Run title="2. Grid search on an SVM">
+
+```python
+import time
+from sklearn.datasets import load_digits
+from sklearn.svm import SVC
+from sklearn.model_selection import train_test_split, StratifiedKFold, GridSearchCV, cross_val_score
+X, y = load_digits(return_X_y=True); X = X / 16                 # pixels scaled to 0..1
+Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.3, random_state=0, stratify=y)
+cv = StratifiedKFold(3, shuffle=True, random_state=0)
+print(f"default SVC: CV accuracy {cross_val_score(SVC(), Xtr, ytr, cv=cv).mean():.3f}")
+
+grid = {"C": 10.0 ** np.arange(-1, 4), "gamma": 10.0 ** np.arange(-4, 1)}       # 5 x 5 = 25 settings
+t = time.time(); gs = GridSearchCV(SVC(), grid, cv=cv).fit(Xtr, ytr); t_grid = time.time() - t
+print(f"grid search: 25 settings, {25 * 3} fits, {t_grid:.1f} s, best {gs.best_params_}, CV {gs.best_score_:.3f}")
+table = gs.cv_results_["mean_test_score"].reshape(5, 5)
+print("CV accuracy (rows: C = 0.1 ... 1000, columns: gamma = 0.0001 ... 1):")
+print(table.round(3))
+```
+
+</Run>
+
+The table is the landscape the searches explore. Accuracy ranges from 0.26, close to guessing among ten digits, to 0.982. Small $\gamma$ with small C underfits badly, $\gamma = 1$ is a little worse than $\gamma = 0.1$ whatever C is, and a diagonal ridge of good settings runs between: a larger C makes up for a smaller $\gamma$. The default SVC (C = 1, with $\gamma$ set from the data) already scores 0.981, on that ridge. Well-designed defaults are often this good, which is why you should always measure the default first: here tuning adds almost nothing, and a search that "finds" 0.982 is not news.
+
+<Run title="3. Random search on the same budget">
+
+```python
+from sklearn.model_selection import RandomizedSearchCV
+from scipy.stats import loguniform
+dists = {"C": loguniform(0.1, 1000), "gamma": loguniform(1e-4, 1)}
+t = time.time()
+rs = RandomizedSearchCV(SVC(), dists, n_iter=25, cv=cv, random_state=0).fit(Xtr, ytr)
+t_rand = time.time() - t
+print(f"random search: 25 settings, {t_rand:.1f} s, best C {rs.best_params_['C']:.3g}, gamma {rs.best_params_['gamma']:.3g}, CV {rs.best_score_:.3f}")
+```
+
+</Run>
+
+Same budget, settings drawn on a log scale instead of from a fixed list. It lands at 0.984, with $\gamma$ between the grid's columns at 0.1 and 1, where the grid never looked. With only two settings and a smooth landscape the gap is tiny; random search's advantage grows with the number of settings, especially when some barely matter, as cell 1 showed.
+
+<Run title="4. Bayesian optimisation from scratch">
+
+```python
+from scipy.stats import norm
+from sklearn.gaussian_process import GaussianProcessRegressor
+from sklearn.gaussian_process.kernels import Matern, ConstantKernel, WhiteKernel
+lo, hi = np.array([-1, -4]), np.array([3, 0])                     # log10 C, log10 gamma
+def evaluate(p): return cross_val_score(SVC(C=10 ** p[0], gamma=10 ** p[1]), Xtr, ytr, cv=cv).mean()
+
+r = np.random.default_rng(1)
+P = list(r.uniform(lo, hi, (5, 2))); S = [evaluate(p) for p in P]     # 5 random starting trials
+candidates = r.uniform(lo, hi, (3000, 2))
+for step in range(20):
+    gp = GaussianProcessRegressor(ConstantKernel() * Matern(length_scale=[1, 1], nu=2.5) + WhiteKernel(1e-4, "fixed"),
+                                  normalize_y=True, random_state=0).fit(np.array(P), S)
+    mu, sd = gp.predict(candidates, return_std=True)
+    best = max(S); z = (mu - best) / np.maximum(sd, 1e-9)
+    ei = (mu - best) * norm.cdf(z) + sd * norm.pdf(z)                   # expected improvement
+    p_next = candidates[np.argmax(ei)]
+    P.append(p_next); S.append(evaluate(p_next))
+b = int(np.argmax(S))
+print(f"Bayesian optimisation: 25 settings, best C {10 ** P[b][0]:.3g}, gamma {10 ** P[b][1]:.3g}, CV {S[b]:.3f}, found at trial {b + 1}")
+
+import matplotlib.pyplot as plt
+runs = (("grid", gs.cv_results_["mean_test_score"]), ("random", rs.cv_results_["mean_test_score"]), ("Bayesian", np.array(S)))
+plt.figure(figsize=(6.5, 3.3))
+for i, (name, scores) in enumerate(runs):
+    print(f"{name:9s} best {scores.max():.3f}, trials scoring 0.98 or more: {(scores >= 0.98).sum():2d} of 25, worst trial {scores.min():.3f}")
+    plt.plot(np.arange(1, 26) + (i - 1) * 0.2, scores, "o", ms=4, label=name)
+plt.ylim(0.7, 1.0); plt.xlabel("trial"); plt.ylabel("CV accuracy of that trial"); plt.legend(loc="lower right"); plt.show()
+```
+
+</Run>
+
+After five random trials, each new trial goes where expected improvement is highest. Be honest about what this shows: the landscape is easy, so all three methods find a best score within 0.002 of each other, and random search got there in four trials. The difference is in where the trials go. The plot shows every trial's score. Grid search spends many trials in places it can't know are bad (some score near 0.26), and random search spreads its trials evenly. Bayesian optimisation, after its five random opening trials, puts most of its trials on the ridge: 13 of its 25 trials score 0.98 or more, against 7 for random search and 4 for the grid, and its worst trial (0.752) is one of the random openers. When each trial takes hours instead of a tenth of a second, that is the saving that matters: fewer trials wasted on settings the earlier results already ruled out.
+
+<Run title="5. The winner's curse, and nested cross-validation">
+
+```python
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.model_selection import cross_val_score
+r = np.random.default_rng(5)
+Xn = r.normal(size=(120, 10)); yn = r.integers(0, 2, 120)            # labels are coin flips: nothing to learn
+inner = StratifiedKFold(5, shuffle=True, random_state=0)
+search = GridSearchCV(KNeighborsClassifier(), {"n_neighbors": list(range(1, 60, 2))}, cv=inner).fit(Xn, yn)
+print(f"best CV accuracy after trying 30 values of k: {search.best_score_:.3f}   (true accuracy of any model: 0.5)")
+outer = StratifiedKFold(5, shuffle=True, random_state=1)
+nested = cross_val_score(search, Xn, yn, cv=outer)
+print(f"nested CV estimate of the whole procedure:   {nested.mean():.3f}  (fold scores {nested.round(2)})")
+
+nested_svm = cross_val_score(GridSearchCV(SVC(), grid, cv=cv), Xtr, ytr, cv=StratifiedKFold(3, shuffle=True, random_state=1))
+print(f"\ndigits SVM: best CV from the grid {gs.best_score_:.3f}, nested CV {nested_svm.mean():.3f}, untouched test set {gs.score(Xte, yte):.3f}")
+```
+
+</Run>
+
+On coin-flip labels no model can beat 50% on new data, yet the best of 30 values of k scores 0.567, purely by luck in the folds. Nested cross-validation runs the whole search inside each outer fold and scores on data that search never saw. It gives 0.542, much nearer the truth, and its fold scores, from 0.46 to 0.62, show how noisy an estimate from 120 rows is. On the digits the signal is strong and the search small, so the optimism is too small to see: nested CV (0.985) and the untouched test set (0.993) even come out a little higher than the search's 0.982. That is the honest picture to report, and here it happens to be good news.
+
+<Run title="6. Successive halving">
+
+```python
+from sklearn.experimental import enable_halving_search_cv  # noqa: F401, switches the feature on
+from sklearn.model_selection import HalvingRandomSearchCV
+t = time.time()
+hs = HalvingRandomSearchCV(SVC(), dists, n_candidates=64, factor=3, resource="n_samples",
+                           min_resources=60, cv=cv, random_state=0).fit(Xtr, ytr)
+t_halv = time.time() - t
+for i in range(hs.n_iterations_):
+    print(f"round {i + 1}: {hs.n_candidates_[i]:2d} candidates, each trained on {hs.n_resources_[i]} rows")
+print(f"halving: 64 settings tried in {t_halv:.1f} s, best CV {hs.best_score_:.3f} (scored on its last round's rows)")
+print(f"for comparison, random search tried 25 settings on all rows in {t_rand:.1f} s")
+```
+
+</Run>
+
+Successive halving starts all 64 candidates on 60 rows, where an SVM trains almost instantly, keeps the best third (22), triples their rows, and repeats until 8 candidates train on 540 rows. Bad settings are dropped after costing very little, so it tries 64 settings in less than half the time random search took for 25. Its best score, 0.978, is computed on the 540 rows of its final round rather than all 1,257 training rows, so it isn't directly comparable with the others; refit the winner on all the rows before you judge it.
+
+## Check yourself
+
+<div class="quiz" data-q="tuning"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Linear or log scale?
+
+Fix C at 10 and search only γ, with 10 random trials over the range 0.000001 to 10. Do it once with `loguniform(1e-6, 10)` and once with `uniform(1e-6, 10)`, a linear scale over the same range. Compare the best scores and the γ values each one tried.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from scipy.stats import uniform
+for name, dist in (("log", loguniform(1e-6, 10)), ("linear", uniform(1e-6, 10))):
+    s = RandomizedSearchCV(SVC(C=10), {"gamma": dist}, n_iter=10, cv=cv, random_state=0).fit(Xtr, ytr)
+    tried = np.sort(np.array(s.cv_results_["param_gamma"], dtype=float))
+    print(f"{name:6s} best CV {s.best_score_:.3f}, gamma values tried: {np.array2string(tried, precision=4)}")
+```
+
+The log-scale search scores 0.982; the linear one only 0.603. On a linear scale from 0.000001 to 10, nine tenths of the range lies above 1, so all ten draws land between 3.8 and 9.7, where this SVM overfits badly. The good region, around 0.01 to 0.5, is less than a twentieth of the range and gets no draws at all. Log-uniform sampling gives each factor of ten equal attention, so its draws run from 0.0005 up to 5.6.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>How the winner's curse grows
+
+On the coin-flip data from cell 5, run grid searches over 1, 5, 15 and 30 values of k and record the best CV score each time. How does the optimism grow with the number of settings tried?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for m in (1, 5, 15, 30):
+    ks = list(range(1, 60, 2))[:m]
+    s = GridSearchCV(KNeighborsClassifier(), {"n_neighbors": ks}, cv=inner).fit(Xn, yn)
+    print(f"{m:2d} settings tried: best CV accuracy {s.best_score_:.3f}")
+```
+
+With one setting (k = 1) the score is 0.383, bad luck in the other direction. With 5 and 15 settings the best is 0.508, and with 30 it is 0.567. The best of more noisy scores tends to be higher, so the reported score drifts above the true 0.5 as the search widens. This is the same effect as testing many hypotheses and reporting the most significant: the more you look, the more luck you find.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Exploration against exploitation
+
+Change the acquisition in cell 4 to pure exploitation (pick the candidate with the highest predicted mean, `mu`) and then pure exploration (highest `sd`). Compare the best score after 25 trials with expected improvement's.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def bayes_opt(rule, seed=1):
+    r = np.random.default_rng(seed)
+    P = list(r.uniform(lo, hi, (5, 2))); S = [evaluate(p) for p in P]; cands = r.uniform(lo, hi, (3000, 2))
+    for step in range(20):
+        gp = GaussianProcessRegressor(ConstantKernel() * Matern(length_scale=[1, 1], nu=2.5) + WhiteKernel(1e-4, "fixed"), normalize_y=True, random_state=0).fit(np.array(P), S)
+        mu, sd = gp.predict(cands, return_std=True)
+        P.append(cands[np.argmax(rule(mu, sd, max(S)))]); S.append(evaluate(P[-1]))
+    return max(S), sum(v >= 0.98 for v in S[5:])
+ei_rule = lambda mu, sd, b: (mu - b) * norm.cdf((mu - b) / np.maximum(sd, 1e-9)) + sd * norm.pdf((mu - b) / np.maximum(sd, 1e-9))
+for name, rule in (("expected improvement", ei_rule), ("exploit (mean)", lambda mu, sd, b: mu), ("explore (sd)", lambda mu, sd, b: sd)):
+    best, good = bayes_opt(rule)
+    print(f"{name:21s} best CV {best:.3f}, guided trials scoring 0.98 or more: {good} of 20")
+```
+
+Pure exploitation does well here: the same best score, and 17 of its 20 guided trials score 0.98 or more, against 12 for expected improvement. That is because this landscape has one smooth ridge, so always sampling where the surrogate predicts the highest score is safe. On a bumpy landscape with several peaks, pure exploitation can lock onto the first good peak and never find a better one. Pure exploration spreads its trials to wherever the surrogate is unsure, so only 2 of 20 reach 0.98, like a cleverer random search. Expected improvement sits between the two, which is why it is the usual default when you don't know what the landscape looks like.
+
+</details>
+</div>
+
+## Summary
+
+- **Hyperparameters** are set before training; tuning searches for them using cross-validation scores, which are expensive and noisy.
+- **Random search** beats a grid for the same budget when some settings matter more than others. Sample scale-like settings on a **log scale**.
+- **Bayesian optimisation** fits a surrogate (often a Gaussian process) and picks each next trial by **expected improvement**, balancing exploration and exploitation.
+- **Successive halving** and **Hyperband** drop bad settings after a small budget, so more can be tried.
+- The best score from a search is **optimistic** (the winner's curse). Report a score from untouched test data or **nested cross-validation**.
