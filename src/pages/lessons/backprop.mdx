@@ -1,0 +1,346 @@
+---
+layout: ../../layouts/Lesson.astro
+title: A neural network from scratch
+module: d2
+meta: About 60 minutes · Forward pass, backprop and full derivation · 4 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: Build a real neural network with nothing but NumPy. You will push data forward through it, send the error backwards with the chain rule, and watch it learn a curved boundary that no straight line could draw. Then you will see the same network in ten lines of PyTorch.
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+
+## <span class="sec-tag">The picture</span>Bending the boundary
+
+Logistic regression, the classifier version of the line from the last lesson, can only split the plane with a straight line. Look at the XOR data below: orange in two opposite corners, blue in the other two. No single straight line separates them. A neural network can, because each hidden neuron draws its own soft line, and the next layer combines those lines into a curve.
+
+<div data-w="nn" class="wg wide"></div>
+
+Things to try:
+
+- Press **Train** on XOR with 4 neurons. Watch the small maps inside the hidden neurons: each one learns a different soft line. The output combines them.
+- Set neurons to 1 and reset. One soft line cannot solve XOR, however long you train.
+- Try the spiral with 2 hidden layers and 8 neurons. Deeper networks build more complicated shapes out of simpler ones.
+- Push the learning rate to the top and watch the loss jump about.
+
+## <span class="sec-tag">The theory</span>Forward: from inputs to a prediction
+
+### One neuron
+
+A neuron takes a weighted sum of its inputs, adds a bias and passes the result through an **activation function** $f$:
+
+$$
+a = f\big(w_1 x_1 + w_2 x_2 + \dots + w_d x_d + b\big) = f\big(\mathbf w^{\top}\mathbf x + b\big)
+$$
+
+Without $f$ this is linear regression again. With a sigmoid $f$ it is logistic regression. The interesting part comes from stacking neurons in layers.
+
+### A layer is a matrix product
+
+Put a whole batch of $n$ examples in the rows of a matrix. Then a layer with $h$ neurons is one matrix multiplication, one addition and one function applied to every element:
+
+$$
+Z^{[l]} = A^{[l-1]}\,W^{[l]} + \mathbf b^{[l]}, \qquad A^{[l]} = f\big(Z^{[l]}\big), \qquad A^{[0]} = X
+$$
+
+| Symbol | Shape | Meaning |
+| --- | --- | --- |
+| $X = A^{[0]}$ | $n \times d$ | the inputs, one example per row |
+| $W^{[l]}$ | $h_{l-1} \times h_l$ | weights: column $j$ belongs to neuron $j$ |
+| $\mathbf b^{[l]}$ | $h_l$ | biases, added to every row |
+| $Z^{[l]}, A^{[l]}$ | $n \times h_l$ | pre-activations and activations of layer $l$ |
+
+Checking shapes like this catches most bugs before you run anything.
+
+### Activation functions
+
+| Name | $f(z)$ | $f'(z)$ | Where it is used |
+| --- | --- | --- | --- |
+| Sigmoid | $\sigma(z) = \frac{1}{1+e^{-z}}$ | $\sigma(z)\,(1-\sigma(z))$ | output for yes/no questions |
+| Tanh | $\tanh z$ | $1 - \tanh^2 z$ | hidden layers in small networks, RNNs |
+| ReLU | $\max(0, z)$ | $1$ if $z > 0$, else $0$ | hidden layers in almost every modern network |
+
+The activation **must** be non-linear. A linear function of a linear function is still linear, so without it a hundred layers would be no more powerful than one.
+
+### The loss: binary cross-entropy
+
+For yes/no labels $y \in \lbrace 0, 1\rbrace$ the output neuron uses a sigmoid, so $\hat y$ is a probability. The loss punishes confident wrong answers hard:
+
+$$
+L = -\frac{1}{n}\sum_{i=1}^{n}\Big[y_i \log \hat y_i + (1 - y_i)\log(1 - \hat y_i)\Big]
+$$
+
+If $y = 1$ and $\hat y = 0.99$, the loss is 0.01. If $\hat y = 0.01$, it is 4.6. Module M10 shows where this comes from: it is the cross-entropy between the true labels and the predictions.
+
+## <span class="sec-tag">The theory</span>Backward: who is to blame?
+
+To train with gradient descent we need $\partial L/\partial w$ for **every** weight. The loss depends on a weight in the first layer only through a long chain: the weight changes $z$, which changes $h$, which changes the output, which changes the loss. The **chain rule** multiplies the local slopes along that chain. **Backpropagation** is the chain rule applied in a smart order: start at the loss and work backwards, reusing each layer's result for the layer before it.
+
+Step through every number for one example in a tiny network:
+
+<div data-w="bp" class="wg wide"></div>
+
+### The four equations
+
+Write $\delta^{[l]} = \partial L / \partial Z^{[l]}$, the error signal at layer $l$. For a sigmoid output with cross-entropy, averaged over the batch:
+
+$$
+\delta^{[L]} = \frac{1}{n}\big(\hat Y - Y\big)
+$$
+
+Then, going backwards through each layer:
+
+$$
+\frac{\partial L}{\partial W^{[l]}} = A^{[l-1]\top}\,\delta^{[l]}
+\qquad
+\frac{\partial L}{\partial \mathbf b^{[l]}} = \sum_{\text{rows}} \delta^{[l]}
+\qquad
+\delta^{[l-1]} = \big(\delta^{[l]}\,W^{[l]\top}\big)\odot f'\big(Z^{[l-1]}\big)
+$$
+
+Here $\odot$ means multiply element by element. In words: **a weight's gradient is the signal that came in times the error that came back**, and **a layer's error is the next layer's error sent back through the same weights, scaled by the activation's slope.** The shapes check out: $A^{[l-1]\top}$ is $h_{l-1}\times n$ and $\delta^{[l]}$ is $n \times h_l$, so the product has exactly the shape of $W^{[l]}$.
+
+<Callout kind="core">
+
+Why backwards? A network has one output (the loss) and millions of inputs (the weights). Going backwards, one sweep computes how the single loss depends on every weight, at roughly the cost of one forward pass. This is **reverse-mode automatic differentiation**, and it is exactly what PyTorch's `loss.backward()` does. In module D20 you build your own version in about 100 lines.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>The network in NumPy
+
+Run the cells in order; they share variables. First, data that no straight line can split: two interleaving half-moons.
+
+<Run title="1. Two moons">
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(1)
+n = 400
+t = rng.uniform(0, np.pi, n // 2)
+top = np.column_stack([np.cos(t), np.sin(t)])
+bottom = np.column_stack([1 - np.cos(t), 0.5 - np.sin(t)])
+X = np.vstack([top, bottom]) + rng.normal(0, 0.12, (n, 2))   # shape (400, 2)
+y = np.r_[np.zeros(n // 2), np.ones(n // 2)].reshape(-1, 1)  # shape (400, 1)
+print(X.shape, y.shape, "class balance:", y.mean())
+```
+
+</Run>
+
+Now the network: 2 inputs, 16 tanh neurons, 1 sigmoid output. Every line of `backward` is one of the four equations above.
+
+<Run title="2. Forward, backward, train">
+
+```python
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+class TwoLayerNet:
+    def __init__(self, n_in, n_hidden, seed=0):
+        r = np.random.default_rng(seed)
+        self.W1 = r.normal(0, np.sqrt(1 / n_in), (n_in, n_hidden))
+        self.b1 = np.zeros(n_hidden)
+        self.W2 = r.normal(0, np.sqrt(1 / n_hidden), (n_hidden, 1))
+        self.b2 = np.zeros(1)
+
+    def forward(self, X):
+        self.X = X
+        self.Z1 = X @ self.W1 + self.b1          # (n, 16)
+        self.A1 = np.tanh(self.Z1)               # (n, 16)
+        self.Z2 = self.A1 @ self.W2 + self.b2    # (n, 1)
+        self.P = sigmoid(self.Z2)                # (n, 1) probabilities
+        return self.P
+
+    def loss(self, P, y):
+        eps = 1e-12                              # avoids log(0)
+        return -np.mean(y * np.log(P + eps) + (1 - y) * np.log(1 - P + eps))
+
+    def backward(self, y):
+        n = len(y)
+        dZ2 = (self.P - y) / n                   # delta at the output
+        self.dW2 = self.A1.T @ dZ2               # signal in x error back
+        self.db2 = dZ2.sum(axis=0)
+        dA1 = dZ2 @ self.W2.T                    # send the error back through W2
+        dZ1 = dA1 * (1 - self.A1 ** 2)           # times tanh'(z) = 1 - tanh(z)^2
+        self.dW1 = self.X.T @ dZ1
+        self.db1 = dZ1.sum(axis=0)
+
+    def step(self, lr):
+        self.W1 -= lr * self.dW1
+        self.b1 -= lr * self.db1
+        self.W2 -= lr * self.dW2
+        self.b2 -= lr * self.db2
+
+net = TwoLayerNet(2, 16)
+for epoch in range(3001):
+    P = net.forward(X)
+    L = net.loss(P, y)
+    net.backward(y)
+    net.step(lr=1.0)
+    if epoch % 500 == 0:
+        acc = np.mean((P > 0.5) == y)
+        print(f"epoch {epoch:4d}   loss {L:.4f}   accuracy {acc:.1%}")
+```
+
+</Run>
+
+### Trust, but check: gradient checking
+
+A backprop bug rarely crashes. The network just learns badly, and you never find out why. So before trusting hand-written gradients, compare them with a slow but simple numerical estimate:
+
+$$
+\frac{\partial L}{\partial w} \approx \frac{L(w + \varepsilon) - L(w - \varepsilon)}{2\varepsilon}
+$$
+
+<Run title="3. Gradient check">
+
+```python
+def numeric_grad(net, name, i, j, eps=1e-5):
+    W = getattr(net, name)
+    old = W[i, j]
+    W[i, j] = old + eps; L_plus = net.loss(net.forward(X), y)
+    W[i, j] = old - eps; L_minus = net.loss(net.forward(X), y)
+    W[i, j] = old
+    return (L_plus - L_minus) / (2 * eps)
+
+net.forward(X); net.backward(y)              # analytic gradients first
+for name, (i, j) in [("W1", (0, 3)), ("W1", (1, 7)), ("W2", (5, 0))]:
+    a = getattr(net, "d" + name)[i, j]
+    num = numeric_grad(net, name, i, j)
+    rel = abs(a - num) / max(abs(a) + abs(num), 1e-12)
+    print(f"{name}[{i},{j}]  backprop {a: .8f}   numeric {num: .8f}   relative error {rel:.1e}")
+```
+
+</Run>
+
+Relative errors around $10^{-7}$ or smaller mean the gradients are right. Something near $10^{-2}$ means a bug.
+
+<Run title="4. Draw what it learned">
+
+```python
+import matplotlib.pyplot as plt
+
+gx, gy = np.meshgrid(np.linspace(-1.6, 2.6, 220), np.linspace(-1.1, 1.6, 160))
+grid = np.column_stack([gx.ravel(), gy.ravel()])
+prob = net.forward(grid).reshape(gx.shape)
+
+plt.figure(figsize=(7, 4.2))
+plt.contourf(gx, gy, prob, levels=20, cmap="RdBu_r", alpha=0.55)
+plt.contour(gx, gy, prob, levels=[0.5], colors="k", linewidths=2)
+plt.scatter(X[:, 0], X[:, 1], c=y.ravel(), cmap="RdBu_r", edgecolor="white", s=18)
+plt.title("decision boundary of the NumPy network")
+plt.show()
+```
+
+</Run>
+
+## <span class="sec-tag">The code</span>The same network in PyTorch
+
+In practice you do not write `backward` yourself. PyTorch records every operation in the forward pass and runs backpropagation for you. PyTorch does not run in the browser, so this one is for your own computer: install it with `pip install torch` and paste the cell after cell 1.
+
+```python
+import torch
+from torch import nn
+
+Xt = torch.tensor(X, dtype=torch.float32)
+yt = torch.tensor(y, dtype=torch.float32)
+
+model = nn.Sequential(nn.Linear(2, 16), nn.Tanh(), nn.Linear(16, 1))
+loss_fn = nn.BCEWithLogitsLoss()     # sigmoid + cross-entropy in one, numerically safer
+opt = torch.optim.SGD(model.parameters(), lr=1.0)
+
+for epoch in range(3001):
+    logits = model(Xt)               # forward pass
+    loss = loss_fn(logits, yt)
+    opt.zero_grad()                  # clear last step's gradients
+    loss.backward()                  # backpropagation: fills .grad on every weight
+    opt.step()                       # θ ← θ − η ∇θ L
+    if epoch % 500 == 0:
+        acc = ((logits > 0) == yt).float().mean()
+        print(f"epoch {epoch:4d}   loss {loss.item():.4f}   accuracy {acc:.1%}")
+```
+
+| NumPy, by hand | PyTorch |
+| --- | --- |
+| `W1`, `b1`, `W2`, `b2` and their shapes | `nn.Linear(2, 16)`, `nn.Linear(16, 1)` |
+| `np.tanh`, `sigmoid` | `nn.Tanh()`; the sigmoid lives inside `BCEWithLogitsLoss` |
+| `forward` | `model(Xt)` |
+| `backward` (written by you) | `loss.backward()` (automatic) |
+| `step` | `opt.step()`, with `opt.zero_grad()` first |
+
+<Callout kind="tip">
+
+`BCEWithLogitsLoss` takes the raw output $z$ (a "logit") instead of $\sigma(z)$. Combining the sigmoid and the log in one formula avoids $\log(0)$ when the network becomes very confident. That is also why accuracy compares `logits > 0`: $\sigma(z) > 0.5$ exactly when $z > 0$.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="backprop"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Swap tanh for ReLU
+
+Change the hidden activation to ReLU. Two lines change: the forward activation and its derivative in `backward`. Train with `lr=0.5` and compare.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# in forward
+self.A1 = np.maximum(0, self.Z1)
+# in backward
+dZ1 = dA1 * (self.Z1 > 0)
+```
+
+Run the gradient check again afterwards. ReLU usually trains at least as well here. With an unlucky start some neurons output 0 for every example and stop learning, which is called a **dead ReLU**.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Add a second hidden layer
+
+Extend the class to 2 → 16 → 16 → 1. You need `W3`, `b3`, one more line in `forward`, and one more block in `backward` that follows the same pattern. Check it with gradient checking before you train.
+
+<details>
+<summary>Show the backward pass</summary>
+
+```python
+dZ3 = (self.P - y) / n
+self.dW3 = self.A2.T @ dZ3;  self.db3 = dZ3.sum(0)
+dZ2 = (dZ3 @ self.W3.T) * (1 - self.A2 ** 2)
+self.dW2 = self.A1.T @ dZ2;  self.db2 = dZ2.sum(0)
+dZ1 = (dZ2 @ self.W2.T) * (1 - self.A1 ** 2)
+self.dW1 = self.X.T @ dZ1;   self.db1 = dZ1.sum(0)
+```
+
+Every layer repeats the same three lines. That repetition is what autograd automates.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Break it on purpose
+
+Train three times and explain each result: (a) 2 hidden neurons; (b) `lr=100`; (c) `W1` and `W2` started at exactly 0 instead of random (add `net.W1[:] = 0` and `net.W2[:] = 0` before training).
+
+<details>
+<summary>Show the explanations</summary>
+
+(a) Two soft lines can only make a rough bend, so accuracy stalls around 90%. (b) The steps are far too big: the loss jumps about and ends hundreds of times higher than with `lr=1.0`. The weights grow so large that tanh and the sigmoid saturate, their slopes fall to almost 0, and learning stalls. (c) The loss sits at 0.693, which is log 2: the network says 0.5 for everyone. Every hidden neuron computes the same thing and gets the same gradient (here, exactly 0), so they can never become different. That is the **symmetry problem**, and it is why weights start random (module D5).
+
+</details>
+</div>
+
+## Summary
+
+- A layer is $A = f(A_{\text{prev}}W + \mathbf b)$: one matrix product per layer for a whole batch.
+- Non-linear activations are what let stacked layers bend the decision boundary.
+- **Backpropagation** is the chain rule run backwards: a weight's gradient is the signal in times the error back.
+- **Gradient checking** catches silent bugs in hand-written gradients.
+- PyTorch's `loss.backward()` does exactly this for any network you build.

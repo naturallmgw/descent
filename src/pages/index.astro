@@ -1,0 +1,112 @@
+---
+import Base from '../layouts/Base.astro';
+import { PARTS, T, ALL, LEVELS, label, byId } from '../data/curriculum.js';
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const lessons = ALL.filter((m) => m.lesson);
+const routes = [
+  { name: 'Python programmer', c: 'var(--c-p)', p: 'Learn the language properly, from first steps to how CPython runs your code.', ids: ['p1','p2','p3','p4','p5','p6','p7','p8','p9','p10','p11','p12','p13','p16'] },
+  { name: 'Data scientist', c: 'var(--c-l)', p: 'The toolkit, the statistics and the classic models that answer questions with data.', ids: ['p7','t2','t5','t6','t7','t8','m7','m9','l1','l2','l5','l6','l7','l11','l21'] },
+  { name: 'ML engineer', c: 'var(--c-x)', p: 'Models that work outside a notebook: pipelines, tuning, PyTorch and deployment.', ids: ['t3','l2','l6','l7','l12','l17','d2','d3','d6','d8','x4','x5'] },
+  { name: 'Deep learning researcher', c: 'var(--c-d)', p: 'The maths underneath, then networks from scratch up to transformers and diffusion.', ids: ['m3','m5','m6','m10','d2','d5','d7','d10','d12','d14','d16','d20'] },
+];
+---
+<Base title="Descent · Learn Python, machine learning and deep learning">
+<section class="hero">
+  <canvas id="topo" aria-hidden="true"></canvas>
+  <div class="wrap hero-in">
+    <div class="hero-txt">
+      <p class="kicker">Python <span>→</span> Machine learning <span>→</span> Deep learning</p>
+      <h1>Learn machine learning by going <em>deeper</em>, one step at a time.</h1>
+      <p class="sub">A complete course that starts with your first line of Python and ends inside transformers and diffusion models. Every idea is drawn first, then explained with the maths, then written in Python you can run right here in your browser.</p>
+      <div class="cta">
+        <a class="btn pri" href="#map">See the course map</a>
+        <a class="btn" href={`${base}lessons/linear-regression/`}>Try a lesson</a>
+      </div>
+    </div>
+    <div class="legend" id="legend">
+      <p class="lg-h">Map legend</p>
+      <p>This map is a <b>loss landscape</b>. Each dot is a model learning: it follows the slope downhill to lower error. That is gradient descent, the idea under almost all of machine learning.</p>
+      <dl>
+        <div><dt>Walkers</dt><dd id="lg-n">0</dd></div>
+        <div><dt>Lowest loss found</dt><dd id="lg-l">–</dd></div>
+      </dl>
+      <p class="lg-tip"><span class="lg-dot" aria-hidden="true"></span>Click or tap the map to drop your own.</p>
+    </div>
+  </div>
+</section>
+
+<div class="wrap stats">
+  <div><b>3</b><span>parts</span></div>
+  <div><b>{T.length}</b><span>stages, each deeper</span></div>
+  <div><b>{ALL.length}</b><span>modules</span></div>
+  <div><b>{lessons.length}</b><span>full lessons so far</span></div>
+  <div><b>0</b><span>installs to start: Python runs in your browser</span></div>
+</div>
+
+<section class="sec"><div class="wrap">
+  <p class="eyebrow">How every module works</p>
+  <h2>See it, understand it, code it</h2>
+  <div class="how">
+    <div class="hw"><span class="hn">1</span><svg viewBox="0 0 48 48" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4"><ellipse cx="26" cy="28" rx="18" ry="13"/><ellipse cx="27" cy="29" rx="10" ry="7"/></g><circle cx="28" cy="30" r="3.5" fill="currentColor"/><path d="M6 6 Q14 14 18 20 T28 30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="2 4" stroke-linecap="round"/></svg><h3>The picture</h3><p>An interactive drawing you can poke: drag points, change the learning rate, step through what Python does in memory.</p></div>
+    <div class="hw"><span class="hn">2</span><svg viewBox="0 0 48 48" aria-hidden="true"><text x="5" y="34" font-size="28" font-family="serif" font-style="italic" fill="currentColor">∇L</text></svg><h3>The theory</h3><p>The maths written out in full and explained in plain words, so you know why it works, not only how to call it.</p></div>
+    <div class="hw"><span class="hn">3</span><svg viewBox="0 0 48 48" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 14 6 24l10 10M32 14l10 10-10 10M27 10l-6 28"/></g></svg><h3>The code</h3><p>First from scratch in NumPy so nothing is magic, then with scikit-learn or PyTorch the way it is done at work. Run and edit it here.</p></div>
+  </div>
+</div></section>
+
+<section class="sec"><div class="wrap">
+  <p class="eyebrow">Not sure where to start?</p>
+  <h2>Four routes down</h2>
+  <p class="lead">Everyone starts at the top with Python. After that, follow a route or walk the whole trail in order.</p>
+  <div class="routes">
+    {routes.map((r) => (
+      <div class="route" style={`--rc:${r.c}`}>
+        <h3>{r.name}</h3>
+        <p>{r.p}</p>
+        <ol>{r.ids.map((id) => <li><a href={`#m-${id}`} title={byId[id].title}>{label(id)}</a></li>)}</ol>
+      </div>
+    ))}
+  </div>
+</div></section>
+
+<section class="sec" id="map"><div class="wrap">
+  <p class="eyebrow">The course map</p>
+  <h2>Three parts, {T.length} stages, {ALL.length} modules</h2>
+  <p class="lead">The trail goes deeper as you go. Modules with a bright edge already have a full lesson; the rest show the theory and code they will cover. Some deeper modules name one to take first.</p>
+  <div class="map-tools"><button type="button" id="openall">Open every stage</button><button type="button" id="closeall">Close all</button></div>
+  <div class="trail">
+    {PARTS.map((p) => (
+      <div class="part" id={`part-${p.id}`}>
+        <div class="part-h"><span class="pn">Part {p.id}</span><h3>{p.name}</h3><p>{p.blurb}</p></div>
+        {p.tracks.map((tid) => { const t = T.find((x) => x.id === tid); return (
+          <details class={`stage tr-${t.id}`} id={`track-${t.id}`} open={t.id === 'p'} style={`--tc:var(--c-${t.id})`}>
+            <summary>
+              <span class="gauge" aria-hidden="true"><span class="node">{t.code}</span></span>
+              <span class="sname"><span class="sd">{t.depth} deep</span><span class="sn">{t.name}</span></span>
+              <span class="prog" data-t={t.id}><span class="pt">0 of {t.mods.length} done</span><span class="bar"><i></i></span></span>
+              <span class="chev" aria-hidden="true"></span>
+            </summary>
+            <div class="stage-in">
+              <p class="blurb">{t.blurb}</p>
+              <div class="mods">
+                {t.mods.map(([id, title, lv, theory, code, lesson, after]) => (
+                  <article class={`mod${lesson ? ' ready' : ''}`} id={`m-${id}`}>
+                    <div class="mh"><span class="cn">{label(id)}</span><span class="lvl" data-lv={lv}>{LEVELS[lv][0]}</span></div>
+                    <h4>{title}</h4>
+                    <p class="th"><b>Theory</b>{theory}.</p>
+                    <p class="cd"><b>Code</b>{code}.</p>
+                    {after && <p class="af">Take after <a href={`#m-${after}`}>{label(after)}: {byId[after].title}</a></p>}
+                    <div class="ft">
+                      {lesson ? <a class="open" href={`${base}lessons/${lesson}/`}>Open the lesson →</a> : <span class="plan">Lesson coming</span>}
+                      <button class="done" type="button" data-m={id} aria-pressed="false">Mark done</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </details>
+        ); })}
+      </div>
+    ))}
+  </div>
+</div></section>
+</Base>

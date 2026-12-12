@@ -1,0 +1,22 @@
+---
+// A Python cell that runs in the browser. Put a ```python code fence inside it:
+//   <Run title="Try it">
+//
+//   ```python
+//   print("hi")
+//   ```
+//
+//   </Run>
+// Cells on one page share their variables, like a notebook. Run them in order.
+const { title = 'Python', note } = Astro.props;
+---
+<div class="run">
+  <div class="run-top">
+    <span class="run-t"><span class="dot" aria-hidden="true"></span>{title}</span>
+    <span class="run-st" aria-live="polite">{note ?? 'Edit me, then run'}</span>
+    <button class="run-reset" type="button" title="Put the original code back">Reset</button>
+    <button class="run-go" type="button">Run <span aria-hidden="true">▶</span></button>
+  </div>
+  <div class="run-src"><slot /></div>
+  <div class="run-out" hidden></div>
+</div>

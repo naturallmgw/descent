@@ -1,0 +1,35 @@
+---
+// Layout for every lesson. Each lesson is an .mdx file in src/pages/lessons/
+// whose frontmatter sets: title, module, meta, lede, and optionally next.
+import 'katex/dist/katex.min.css';
+import Base from './Base.astro';
+import { T, PARTS, LEVELS, label, byId } from '../data/curriculum.js';
+const { frontmatter: f } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const mod = byId[f.module];
+const track = T.find((t) => t.id === mod.track);
+const part = PARTS.find((p) => p.tracks.includes(track.id));
+---
+<Base title={`${f.title} · Descent`} description={f.lede}>
+  <article class={`lesson tr-${track.id}`} style={`--tc:var(--c-${track.id})`}>
+    <div class="lhead">
+      <canvas class="lhead-topo" aria-hidden="true"></canvas>
+      <div class="wrap">
+        <a class="back" href={`${base}#m-${f.module}`}>← Part {part.id}, {track.name}</a>
+        <p class="lkick"><span class="chip">{label(f.module)}</span><span>Stage {track.code} · {track.depth} deep</span><span class="lvl" data-lv={mod.lv}>{LEVELS[mod.lv][0]}</span></p>
+        <h1>{f.title}</h1>
+        <p class="lede">{f.lede}</p>
+        <ul class="meta">{f.meta.split(' · ').map((m) => <li>{m}</li>)}</ul>
+        {mod.after && <p class="after">Best after <a href={`${base}#m-${mod.after}`}>{label(mod.after)}: {byId[mod.after].title}</a></p>}
+      </div>
+    </div>
+    <div class="wrap lbody">
+      <div class="prose"><slot /></div>
+      <div class="lfoot">
+        <button class="done" type="button" data-m={f.module} aria-pressed="false">Mark this module done</button>
+        {f.next && <a class="btn pri" href={`${base}${f.next.href}`}>{f.next.label} <span aria-hidden="true">→</span></a>}
+        <a class="btn" href={`${base}#track-${track.id}`}>Back to the course map</a>
+      </div>
+    </div>
+  </article>
+</Base>

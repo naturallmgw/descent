@@ -1,0 +1,317 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Linear regression and gradient descent
+module: l2
+meta: About 50 minutes · Theory with full derivation · 6 runnable cells · 5-question quiz · 3 exercises
+lede: The simplest model in machine learning, learned the way neural networks are learned. Fit a line by walking downhill on its error, derive every formula yourself, then do it in NumPy and scikit-learn.
+next: { href: 'lessons/backprop/', label: 'Next lesson: a neural network from scratch' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+
+## <span class="sec-tag">The picture</span>Finding the best line by walking downhill
+
+You have data: how many hours each student studied, and the score they got. You want a rule that predicts the score from the hours. The simplest rule is a straight line: $\hat y = w x + b$. Training means choosing the slope $w$ and the intercept $b$.
+
+Every possible pair $(w, b)$ gives a line, and every line makes some total error on the data. Draw that error for every pair and you get a landscape: the **loss surface**, on the right below. The best line is at the bottom of the valley. **Gradient descent** finds it by standing somewhere, feeling which way is downhill, and taking a small step. Over and over.
+
+<div data-w="gd" class="wg wide"></div>
+
+Things to try:
+
+- Press **Run** with the default learning rate. The orange path on the right walks into the valley, and the line on the left swings into place.
+- Drag the learning rate almost to the right end, reset and run. The steps overshoot and the loss explodes. Drag it far left: safe but painfully slow.
+- Click the left plot to add an outlier far from the line, then run again. One point drags the whole line, because its error is **squared**.
+
+## <span class="sec-tag">The theory</span>The model, the loss and the gradient
+
+### 1. The model
+
+For one input feature the model is
+
+$$
+\hat y = w x + b
+$$
+
+With $d$ features $x_1, \dots, x_d$ it becomes $\hat y = w_1 x_1 + \dots + w_d x_d + b$. Stack all $n$ examples as rows of a matrix $X$ (with a column of 1s for the bias) and all parameters in a vector $\theta$, and every prediction at once is one matrix product:
+
+$$
+\hat{\mathbf y} = X\theta, \qquad X \in \mathbb{R}^{n\times(d+1)},\ \theta \in \mathbb{R}^{d+1}
+$$
+
+### 2. The loss: mean squared error
+
+We need one number that says how bad a line is. Take each error $\hat y_i - y_i$, square it so that misses in either direction count and big misses count a lot, and average:
+
+$$
+L(w, b) = \frac{1}{n}\sum_{i=1}^{n} \big(w x_i + b - y_i\big)^2
+$$
+
+Squared error is not an arbitrary choice. If the data is a true line plus Gaussian noise, minimising MSE gives exactly the **maximum likelihood** estimate (module M9 shows this). It is also smooth and, for a linear model, **convex**: the surface is a single bowl with one bottom, so going downhill always ends in the same place.
+
+### 3. The gradient
+
+The gradient $\nabla L$ is the vector of partial derivatives. It points in the direction in which $L$ rises fastest. Use the chain rule on one term of the sum: the derivative of $(\text{something})^2$ is $2(\text{something})$ times the derivative of the something.
+
+$$
+\frac{\partial L}{\partial w} = \frac{2}{n}\sum_{i=1}^{n} \big(w x_i + b - y_i\big)\,x_i
+\qquad
+\frac{\partial L}{\partial b} = \frac{2}{n}\sum_{i=1}^{n} \big(w x_i + b - y_i\big)
+$$
+
+Read them in words: **each error, weighted by the input that caused it, averaged.** If predictions are too high on average, $\partial L/\partial b$ is positive and descent lowers $b$. In matrix form, for any number of features:
+
+$$
+\nabla_\theta L = \frac{2}{n}\, X^{\top}\big(X\theta - \mathbf y\big)
+$$
+
+### 4. Gradient descent
+
+Start anywhere and repeat:
+
+$$
+\theta \leftarrow \theta - \eta\,\nabla_\theta L
+$$
+
+The **learning rate** $\eta$ sets the step size. For this bowl-shaped loss, descent is stable only when $\eta < 2/\lambda_{\max}$, where $\lambda_{\max}$ is the largest eigenvalue of the Hessian $\tfrac{2}{n}X^\top X$, a measure of how steep the steepest wall of the bowl is. Go above it and each step lands higher than the last: that is the explosion you saw in the widget.
+
+### 5. The shortcut: the normal equation
+
+At the bottom of the bowl the gradient is zero. Set $\frac{2}{n}X^\top(X\theta - \mathbf y) = 0$ and solve:
+
+$$
+X^\top X\,\theta = X^\top \mathbf y \quad\Longrightarrow\quad \theta^{*} = \big(X^\top X\big)^{-1} X^\top \mathbf y
+$$
+
+That is the exact answer in one step, the cross in the middle of the widget's valley. So why bother with gradient descent? Solving it costs roughly $d^3$ operations, which becomes too slow with hundreds of thousands of features, and most models, neural networks included, have no closed-form answer at all. Gradient descent works for all of them. Linear regression is where you learn it while you can still check the answer.
+
+<Callout kind="note" title="Words you will meet">
+
+**Parameters** ($w$, $b$, $\theta$) are learned from data. **Hyperparameters** such as the learning rate and the number of steps are chosen by you. One pass over all the data is an **epoch**. Using every example for each step is **batch** gradient descent; using a small random subset is **mini-batch** or **stochastic** gradient descent, which is what neural networks use.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>From scratch, then with scikit-learn
+
+Run the cells in order: they share variables, like a notebook. The first run downloads Python and NumPy, so give it a few seconds.
+
+<Run title="1. Make some data">
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+n = 100
+hours = rng.uniform(0, 10, n)                        # the feature x
+score = 4.5 * hours + 40 + rng.normal(0, 6, n)       # the target y: a line plus noise
+
+print("first hours:", hours[:5].round(2))
+print("first scores:", score[:5].round(1))
+```
+
+</Run>
+
+We secretly used $w = 4.5$ and $b = 40$. Let's see whether gradient descent can find them from the data alone.
+
+<Run title="2. Gradient descent from scratch">
+
+```python
+def predict(x, w, b):
+    return w * x + b
+
+def mse(x, y, w, b):
+    return np.mean((predict(x, w, b) - y) ** 2)
+
+def gradients(x, y, w, b):
+    err = predict(x, w, b) - y              # one error per example
+    dw = 2 * np.mean(err * x)               # dL/dw
+    db = 2 * np.mean(err)                   # dL/db
+    return dw, db
+
+w, b = 0.0, 0.0
+lr = 0.01
+history = []
+for step in range(5001):
+    dw, db = gradients(hours, score, w, b)
+    w -= lr * dw
+    b -= lr * db
+    history.append(mse(hours, score, w, b))
+    if step % 1000 == 0:
+        print(f"step {step:5d}   loss {history[-1]:9.3f}   w {w:6.3f}   b {b:7.3f}")
+```
+
+</Run>
+
+<Run title="3. The exact answer: the normal equation">
+
+```python
+X = np.column_stack([np.ones(n), hours])     # a column of 1s for the bias
+theta = np.linalg.solve(X.T @ X, X.T @ score)
+print(f"normal equation:  b = {theta[0]:.3f}, w = {theta[1]:.3f}")
+print(f"gradient descent: b = {b:.3f}, w = {w:.3f}")
+```
+
+</Run>
+
+<Callout kind="tip">
+
+`np.linalg.solve(A, v)` solves $A\theta = v$ directly. Never compute an inverse with `np.linalg.inv` just to multiply by it: solving is faster and more accurate. For badly conditioned data use `np.linalg.lstsq`, which is what scikit-learn uses underneath.
+
+</Callout>
+
+<Run title="4. The same in scikit-learn">
+
+```python
+from sklearn.linear_model import LinearRegression
+
+model = LinearRegression()
+model.fit(hours.reshape(-1, 1), score)       # scikit-learn wants X as a 2D table: n rows, 1 column
+
+print("w =", model.coef_[0].round(3), " b =", model.intercept_.round(3))
+print("R² on the training data:", round(model.score(hours.reshape(-1, 1), score), 3))
+print("predicted score for 7.5 hours:", model.predict([[7.5]]).round(1))
+```
+
+</Run>
+
+$R^2$ is the share of the variation in scores that the line explains: 1 is perfect, 0 is no better than always predicting the average. Module L5 covers it and the other metrics.
+
+<Run title="5. Plot the fit and the learning curve">
+
+```python
+import matplotlib.pyplot as plt
+
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 3.8))
+a1.scatter(hours, score, s=18, alpha=0.7, label="students")
+xs = np.linspace(0, 10, 50)
+a1.plot(xs, predict(xs, w, b), color="tab:red", lw=2.5, label=f"ŷ = {w:.2f}x + {b:.1f}")
+a1.set_xlabel("hours studied"); a1.set_ylabel("score"); a1.legend()
+
+a2.plot(history, color="tab:red")
+a2.set_yscale("log"); a2.set_xlabel("step"); a2.set_ylabel("MSE (log scale)")
+a2.set_title("loss while training")
+plt.tight_layout()
+plt.show()
+```
+
+</Run>
+
+### Why feature scaling matters
+
+Our feature runs from 0 to 10, so $\partial L/\partial w$ is about 5 times bigger than $\partial L/\partial b$, the bowl is long and thin, and we needed 5,000 small steps. **Standardise** the feature to mean 0 and standard deviation 1 and the bowl becomes round. Here is a vectorised version that works for any number of features:
+
+<Run title="6. Vectorised, with standardised features">
+
+```python
+def fit_gd(X, y, lr, steps):
+    theta = np.zeros(X.shape[1])
+    for _ in range(steps):
+        theta -= lr * 2 / len(y) * X.T @ (X @ theta - y)
+    return theta
+
+z = (hours - hours.mean()) / hours.std()          # standardised feature
+Xz = np.column_stack([np.ones(n), z])
+theta_z = fit_gd(Xz, score, lr=0.3, steps=60)
+
+# turn the answer back into the original units
+w_back = theta_z[1] / hours.std()
+b_back = theta_z[0] - w_back * hours.mean()
+print(f"60 steps, scaled:   w = {w_back:.3f}, b = {b_back:.3f}")
+```
+
+</Run>
+
+Sixty steps instead of five thousand, and a learning rate 30 times larger. In scikit-learn you do this with `StandardScaler` inside a `Pipeline` (module L7), fitting the scaler on training data only so no information leaks from the test set.
+
+<Callout kind="core">
+
+Gradient descent on a quadratic bowl shrinks the error along each eigenvector of the Hessian by a factor of $(1 - \eta\lambda_i)$ per step. The steepest direction limits how big $\eta$ can be, and the flattest direction decides how many steps you need, so the number of steps grows with the **condition number** $\lambda_{\max}/\lambda_{\min}$. Scaling features shrinks that ratio. Momentum and Adam, which you meet in M6 and D4, are other ways to fight it.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="linreg"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Mini-batch gradient descent
+
+Change cell 2 so that each step uses a random batch of 16 examples instead of all 100. Use `idx = rng.choice(n, 16, replace=False)`. What happens to the loss curve?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+w, b, lr = 0.0, 0.0, 0.01
+for step in range(5001):
+    idx = rng.choice(n, 16, replace=False)
+    dw, db = gradients(hours[idx], score[idx], w, b)
+    w -= lr * dw
+    b -= lr * db
+print(w, b)
+```
+
+The answer lands close to the full-batch one, but the loss curve is noisy: each batch gives a slightly different gradient. That noise is cheap to compute and often helps neural networks escape poor regions.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Two features
+
+Add a second feature, hours of sleep: `sleep = rng.uniform(4, 9, n)` and make `score2 = 4.5 * hours + 3 * sleep + 20 + rng.normal(0, 6, n)`. Fit it with the normal equation and with `fit_gd` on standardised features. Do they agree?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+sleep = rng.uniform(4, 9, n)
+score2 = 4.5 * hours + 3 * sleep + 20 + rng.normal(0, 6, n)
+
+X2 = np.column_stack([np.ones(n), hours, sleep])
+print(np.linalg.solve(X2.T @ X2, X2.T @ score2))
+
+F = np.column_stack([hours, sleep])
+mu, sd = F.mean(0), F.std(0)
+Xs = np.column_stack([np.ones(n), (F - mu) / sd])
+t = fit_gd(Xs, score2, lr=0.3, steps=200)
+ws = t[1:] / sd
+print(t[0] - ws @ mu, ws)
+```
+
+The two methods agree with each other to several decimal places. Compared with the truth, the hours weight lands close to 4.5, but the sleep weight and the intercept can be a few units off: sleep only varies between 4 and 9, and with noise this large, 100 students cannot pin its effect down precisely. Raise `n` to 10,000 in cell 1, run everything again, and they settle near 3 and 20. Too little data for the noise is one of the commonest reasons a model's coefficients mislead.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Find the breaking point
+
+For the unscaled data, $\tfrac{2}{n}X^\top X$ is the Hessian. Compute its largest eigenvalue with `np.linalg.eigvalsh`, predict the largest learning rate that still converges, then test a value just below and just above it in cell 2.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+H = 2 / n * X.T @ X
+lam = np.linalg.eigvalsh(H)
+print(lam, "largest safe learning rate ≈", 2 / lam.max())
+```
+
+The limit comes out at about 0.025. Just below it the loss still falls, zig-zagging across the steep side of the valley; just above it the loss grows without end and soon becomes `inf`.
+
+</details>
+</div>
+
+## Summary
+
+- Linear regression predicts $\hat y = X\theta$ and is trained by minimising the **mean squared error**, a convex bowl.
+- The gradient is $\tfrac{2}{n}X^\top(X\theta - \mathbf y)$: errors weighted by inputs, averaged.
+- **Gradient descent** steps against the gradient; the learning rate must be below $2/\lambda_{\max}$.
+- The **normal equation** gives the exact answer, but gradient descent is what scales and what neural networks use.
+- **Standardise** your features: rounder bowl, bigger steps, far fewer of them.

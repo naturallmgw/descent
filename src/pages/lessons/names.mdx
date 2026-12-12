@@ -1,0 +1,246 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Names, objects and lists
+module: p3
+meta: About 35 minutes · Step-through memory diagram · 4 runnable cells · 5-question quiz · 3 exercises
+lede: In Python a variable is not a box that holds a value. It is a name tag tied to an object. Once you see that, lists stop surprising you, and so does half of NumPy and PyTorch later on.
+next: { href: 'lessons/linear-regression/', label: 'Next lesson: linear regression' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+
+## <span class="sec-tag">The picture</span>Names point at objects
+
+Here is a bug that catches almost every new Python programmer. You keep a backup of a list, change the "copy", and the original changes too. To see why, step through this short program. The left side shows the **names** you typed. The right side shows the **objects**: the actual data in memory.
+
+<div data-w="names" class="wg"></div>
+
+Two ideas carry the whole lesson:
+
+1. **Assignment never copies.** `a = b` makes the name `a` point at whatever object `b` points at. Nothing is duplicated.
+2. **Some objects can change, some cannot.** A list can be changed in place, so every name pointing at it sees the change. An int, a float, a string or a tuple can never change, so "changing" one always means building a new object.
+
+## <span class="sec-tag">The theory</span>Identity, type and value
+
+Every object in Python has three things:
+
+| Part | What it is | How to see it |
+| --- | --- | --- |
+| Identity | Which object it is. Never changes while the object exists. | `id(x)` |
+| Type | What kind of object it is, and so what it can do. | `type(x)` |
+| Value | The data it holds. Can change only if the type is mutable. | `print(x)` |
+
+That gives two different questions you can ask about two names:
+
+- `a == b` asks: **do they hold equal values?**
+- `a is b` asks: **are they the very same object?** In other words, `id(a) == id(b)`.
+
+Run this cell. Python runs it right here in your browser; the first run takes a few seconds while Python downloads.
+
+<Run title="Identity versus value">
+
+```python
+scores = [70, 85]
+backup = scores           # a second name for the same list
+same   = [70, 85]         # a different list that happens to hold the same values
+
+print(scores == backup, scores is backup)   # equal values, same object
+print(scores == same,   scores is same)     # equal values, different objects
+print(id(scores), id(backup), id(same))
+print(type(scores), type(85))
+```
+
+</Run>
+
+### Mutable and immutable types
+
+| Mutable: can change in place | Immutable: never change |
+| --- | --- |
+| `list`, `dict`, `set`, most objects you make from your own classes, NumPy arrays, PyTorch tensors | `int`, `float`, `bool`, `str`, `tuple`, `frozenset`, `None` |
+
+With an immutable object, aliasing is harmless: nobody can change the object, so it does not matter how many names share it. With a mutable object, every alias sees every change. That is useful when you mean it and a bug when you do not.
+
+<Callout kind="core">
+
+Why does `m += 1` build a new int? For a list, `+=` calls the list's own `__iadd__` method, which extends the list in place. An int has no in-place version, so Python falls back to `m = m + 1`: it computes a new object and rebinds the name. You can see the two behaviours side by side by checking `id()` before and after.
+
+</Callout>
+
+### Function calls share objects too
+
+Passing a value to a function is an assignment as well: the parameter becomes a new name for the same object. So a function can change a list you pass in, but it can never make your name point somewhere else.
+
+<Run title="Functions get the same object">
+
+```python
+def add_bonus(marks):
+    marks.append(5)        # changes the caller's list
+    marks = [0, 0, 0]      # only moves the local name; the caller never sees this
+    return marks
+
+mine = [70, 85]
+result = add_bonus(mine)
+print("mine:  ", mine)      # [70, 85, 5]
+print("result:", result)    # [0, 0, 0]
+```
+
+</Run>
+
+<Callout kind="warn">
+
+Never use a mutable object as a default argument, as in `def log(item, history=[])`. The default list is built **once**, when the function is defined, and every call shares it. Use `history=None` and create the list inside the function: `if history is None: history = []`.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Working with lists
+
+A list is an ordered, mutable sequence. Indexes start at 0, negative indexes count from the end, and a **slice** `a[start:stop:step]` builds a new list from part of the old one. The `stop` index is never included.
+
+<Run title="The list toolkit">
+
+```python
+todo = ["wake", "code", "eat", "sleep"]
+
+print(todo[0], todo[-1])        # first and last
+print(todo[1:3])                # items 1 and 2 (3 is not included)
+print(todo[::-1])               # a reversed copy
+
+todo.append("repeat")           # add to the end
+todo.insert(1, "coffee")        # add at position 1
+done = todo.pop(0)              # remove and return item 0
+todo.remove("eat")              # remove the first "eat"
+print(done, todo, len(todo))
+
+print("code" in todo)           # membership test
+
+nums = [5, 2, 9, 1]
+print(sorted(nums), nums)       # sorted() returns a new list
+nums.sort()                     # .sort() changes the list and returns None
+print(nums)
+```
+
+</Run>
+
+Notice the pattern in the last lines. Methods that change a list in place, such as `sort`, `append` and `reverse`, return `None`. Functions and slices that build a new list, such as `sorted()` and `todo[::-1]`, return the new list. Writing `nums = nums.sort()` is a classic bug: it sets `nums` to `None`.
+
+### Copies: shallow and deep
+
+`a.copy()`, `list(a)` and `a[:]` all make a **shallow copy**: a new outer list whose items are the same objects as before. For a list of numbers that is all you need. For a list of lists, the inner lists are still shared.
+
+<Run title="Find the bug in the grade book">
+
+```python
+import copy
+
+grades = [["Ayesha", 81], ["Rafi", 74]]
+
+shallow = grades.copy()
+shallow[1][1] = 95               # change Rafi's mark in the "copy"
+print("original after shallow change:", grades)
+
+grades = [["Ayesha", 81], ["Rafi", 74]]
+deep = copy.deepcopy(grades)     # copies the inner lists too
+deep[1][1] = 95
+print("original after deep change:   ", grades)
+print(grades[1] is shallow[1], grades[1] is deep[1])
+```
+
+</Run>
+
+<Callout kind="tip">
+
+This matters again in machine learning. Slicing a NumPy array gives a **view** that shares memory with the original, and PyTorch tensors behave the same way. If you change a slice of your training data, you may be changing the training data itself. The habit you build here, asking "is this the same object?", carries straight over.
+
+</Callout>
+
+<Callout kind="core">
+
+In CPython, every object carries a **reference count**: the number of names and containers pointing at it. When it falls to zero, the memory is freed at once. CPython also keeps one shared object for each small integer from −5 to 256, so `a is b` can be True for two separately written `7`s but False for two `1000`s. That is an implementation detail: compare numbers with `==`, and save `is` for `None` and for real identity checks. Module P16 goes deeper.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="names"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Predict, then run
+
+Without running it, write down what each `print` shows. Then paste it into a cell above and check.
+
+```python
+a = [1, 2, 3]
+b = a
+c = a[:]
+b[0] = 99
+c[1] = 42
+print(a, b, c)
+print(a is b, a is c, a == c)
+```
+
+<details>
+<summary>Show the answer</summary>
+
+`[99, 2, 3] [99, 2, 3] [1, 42, 3]`, then `True False False`. `b` is the same list as `a`, so `b[0] = 99` shows up in both. `c` is a slice, so it is a separate list; after `c[1] = 42` its value also differs from `a`.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Fix the shopping cart
+
+This function should return a new cart with an item added and leave the old cart alone. It changes the old cart instead. Fix it two different ways.
+
+```python
+def with_item(cart, item):
+    cart.append(item)
+    return cart
+```
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def with_item(cart, item):
+    new_cart = cart.copy()
+    new_cart.append(item)
+    return new_cart
+
+def with_item_v2(cart, item):
+    return cart + [item]      # + builds a new list
+```
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Build a 3 by 3 board
+
+`board = [[0] * 3] * 3` looks like a 3 by 3 grid of zeros. Set `board[0][0] = 1` and print it. Explain what you see using names and objects, then build the board correctly.
+
+<details>
+<summary>Show the answer</summary>
+
+Every row changes, because `[row] * 3` repeats the **same** inner list three times: three arrows to one object. Build three separate rows instead with a comprehension, which runs `[0] * 3` once per row:
+
+```python
+board = [[0] * 3 for _ in range(3)]
+board[0][0] = 1
+print(board)   # [[1, 0, 0], [0, 0, 0], [0, 0, 0]]
+```
+
+</details>
+</div>
+
+## Summary
+
+- A variable is a **name bound to an object**. Assignment binds names; it never copies.
+- `==` compares values, `is` compares identity.
+- Lists, dicts, sets, arrays and tensors are **mutable**: every alias sees changes. Ints, floats, strings and tuples are **immutable**.
+- Functions receive the same object you pass in.
+- `.copy()` and slices are **shallow**; use `copy.deepcopy` for nested data.

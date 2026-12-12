@@ -1,0 +1,118 @@
+// The whole course, as one trail that goes deeper as you walk it.
+// Three parts: Python, machine learning, deep learning. Six stages, each a track of modules.
+// Each module: [id, title, level, theory explained, code you write, lesson slug or null, take after]
+// To publish a lesson, write src/pages/lessons/<slug>.mdx and put <slug> in the sixth field.
+export const LEVELS = {
+  b: ['Beginner', 'B'],
+  i: ['Intermediate', 'I'],
+  a: ['Advanced', 'A'],
+  x: ['Expert', 'E'],
+};
+
+export const PARTS = [
+  { id: 1, name: 'Python', blurb: 'The language, from your first line to how CPython runs it, plus NumPy, pandas and matplotlib.', tracks: ['p', 't'] },
+  { id: 2, name: 'Machine learning', blurb: 'The maths you need, then every core model: the theory first, then code from scratch and with scikit-learn.', tracks: ['m', 'l'] },
+  { id: 3, name: 'Deep learning', blurb: 'Neural networks from a single neuron to transformers and diffusion, in NumPy first and then PyTorch.', tracks: ['d', 'x'] },
+];
+
+export const T = [
+{id:'p',code:'P',depth:'0 m',name:'Python, the language',short:'Python',blurb:'Start here if you have never written code. Each module explains how Python actually behaves, not only what to type, so the later machine learning code reads like plain English.',mods:[
+['p1','Setting up Python','b','What Python is and where it runs; the interpreter, the REPL and scripts; editors; Jupyter notebooks; virtual environments and why every project gets one','Install Python, VS Code and Jupyter; run hello.py and a first notebook'],
+['p2','Values, types and operators','b','Integers, floats, strings, booleans and None; arithmetic, integer division and remainders; why 0.1 + 0.2 is not 0.3; converting between types','A unit converter that reads input and prints results'],
+['p3','Names, objects and lists','b','Variables are names bound to objects; identity, type and value; mutable versus immutable; aliasing; list methods; shallow and deep copies','A to-do list, and finding the aliasing bug in a grade book','names'],
+['p4','Strings and text','b','Indexing and slicing; string methods; f-strings and format specs; Unicode and bytes; splitting and joining','A text cleaner that normalises messy names and dates'],
+['p5','Making decisions and loops','b','if, elif and else; truthiness; while and for; range; break and continue; the match statement','FizzBuzz, a number-guessing game and a times-table printer'],
+['p6','Dictionaries, sets and tuples','b','Hashing and why dict lookups are fast; dict methods; set algebra; tuples and unpacking; choosing the right structure','A word-frequency counter for any text file'],
+['p7','Functions','b','Parameters, defaults, keyword arguments, *args and **kwargs; return values; scope and the LEGB rule; docstrings and type hints','A small statistics library: mean, median, mode, standard deviation'],
+['p8','Comprehensions and iteration','i','List, dict and set comprehensions; generator expressions; enumerate, zip and sorted with key; lambda; when a plain loop reads better','Data-cleaning one-liners on a list of student records'],
+['p9','Files, errors and modules','i','Opening files with with; pathlib; CSV and JSON; exceptions, try, except and finally; raising your own; how import finds modules','A CSV report generator that survives bad rows'],
+['p10','Object-oriented Python','i','Classes and instances; methods and self; inheritance versus composition; dunder methods; properties; dataclasses','A Vector class with +, * and len, and a small bank-account model'],
+['p11','Iterators and generators','i','The iteration protocol; yield and lazy evaluation; generator pipelines; itertools and functools','A streaming log analyser that never loads the whole file'],
+['p12','Closures, decorators and context managers','a','Functions as values; closures; writing decorators; functools.wraps and lru_cache; with and context managers','A timing decorator and a memoised Fibonacci'],
+['p13','Testing and code quality','i','pytest, assertions and fixtures; type checking with mypy; linting with ruff; debugging with pdb and breakpoints; logging','A test suite for your statistics library'],
+['p14','Concurrency and async','a','Threads, processes and asyncio; the GIL and what it means; when each one helps; queues','A parallel downloader and a CPU-bound job split across processes'],
+['p15','Packaging and project layout','i','pyproject.toml; pip and uv; project structure; command-line tools with argparse; publishing a package','Turn the statistics library into an installable command-line tool'],
+['p16','Inside CPython','x','Source to bytecode; the dis module; the evaluation loop; reference counting and the garbage collector; why Python loops are slow and NumPy is fast','Profile a slow loop, read its bytecode, and make it 50 times faster','','p10'],
+]},
+{id:'t',code:'T',depth:'200 m',name:'The data toolkit',short:'Toolkit',blurb:'The four libraries every machine learning project uses. NumPy is the most important: scikit-learn and PyTorch are both built on its ideas, so this stage takes it slowly.',mods:[
+['t1','Jupyter and the data workflow','b','Notebooks, cells and kernels; magic commands; the load, clean, explore, model loop; keeping notebooks reproducible','A clean notebook template you will reuse for every project'],
+['t2','NumPy arrays','b','The ndarray; dtype and shape; indexing, slicing and boolean masks; views versus copies; reshaping','A grayscale image as an array: crop it, flip it, brighten it'],
+['t3','Vectorisation and broadcasting','i','Universal functions; the broadcasting rules; reductions along an axis; why vectorised code is 100 times faster; einsum','Pairwise distances between 1,000 points with no loop'],
+['t4','Linear algebra and randomness in NumPy','i','dot and the @ operator; solve, inv and lstsq; eig and svd; the random Generator, seeds and reproducibility','Solve a system of equations and simulate 10,000 dice rolls'],
+['t5','pandas Series and DataFrames','b','Series and DataFrames; reading CSV and Excel; loc and iloc; filtering; missing data; dtypes','Load a real dataset and answer five questions about it'],
+['t6','Wrangling with pandas','i','groupby and aggregation; merge and join; pivot and melt; apply; dates and times; tidy data','Combine three messy tables into one analysis-ready table'],
+['t7','Plotting with matplotlib and seaborn','b','Figures and axes; line, scatter, bar and histogram; subplots; styling; seaborn for distributions and relationships','A one-page visual summary of a dataset'],
+['t8','Exploratory data analysis','i','An EDA checklist; distributions and outliers; correlation versus causation; target leakage warning signs','A full EDA report on a passenger-survival dataset'],
+]},
+{id:'m',code:'M',depth:'400 m',name:'Maths for machine learning',short:'Maths',blurb:'Only the maths that machine learning really uses, each idea drawn as a picture first and then written in NumPy. You can read it before the models or come back to it when a lesson points here.',mods:[
+['m1','Vectors and matrices','b','Vectors as arrows and as data points; dot product and angle; norms; a matrix as a transformation of space','Draw how a 2×2 matrix bends a grid'],
+['m2','Matrix operations and systems','i','Matrix multiplication as composition; inverse and rank; solving Ax = b; projections and least squares','Fit a line by projecting onto the column space'],
+['m3','Eigenvectors and SVD','a','Eigenvalues and eigenvectors; diagonalisation; singular value decomposition; low-rank approximation','Compress a photo with SVD and watch it sharpen as rank grows'],
+['m4','Derivatives and gradients','b','Derivative as slope; partial derivatives; the gradient points uphill; Jacobian and Hessian; numerical versus analytic derivatives','A gradient checker you will use for every model'],
+['m5','The chain rule and computation graphs','i','The chain rule in one and many variables; computation graphs; forward and reverse mode; why backpropagation is just the chain rule','Differentiate a small expression graph by hand and in code','','m4'],
+['m6','Optimisation','i','Convex and non-convex functions; gradient descent; learning rate; momentum; local minima and saddle points; constraints and Lagrange multipliers','Race four optimisers down the same loss surface'],
+['m7','Probability','b','Events and random variables; conditional probability; Bayes’ theorem; independence; expectation and variance','A spam filter on paper using Bayes’ theorem'],
+['m8','Distributions','i','Bernoulli, binomial, Poisson, uniform, Gaussian and multivariate Gaussian; the central limit theorem','Watch the central limit theorem happen with simulations'],
+['m9','Statistics and estimation','i','Sampling; maximum likelihood; MAP and priors; confidence intervals; hypothesis tests; the bootstrap','Estimate a coin’s bias three ways and compare'],
+['m10','Information theory','a','Entropy; cross-entropy; KL divergence; mutual information; why cross-entropy is the classification loss','Compute the loss of a classifier by hand, then with NumPy'],
+]},
+{id:'l',code:'L',depth:'600 m',name:'Machine learning',short:'ML',blurb:'Every classic model, each in three steps: the idea in pictures, the theory and maths, then code, first from scratch in NumPy so nothing is magic, then with scikit-learn as you would in practice.',mods:[
+['l1','What machine learning is','b','Learning from data; supervised, unsupervised and reinforcement learning; features, labels and loss; training versus test data; generalisation','Your first scikit-learn model in eight lines'],
+['l2','Linear regression and gradient descent','b','The linear model; mean squared error; the gradient of the loss; gradient descent and the learning rate; the normal equation','Linear regression from scratch in NumPy, then with scikit-learn','linear-regression','m4'],
+['l3','Regression in depth','i','Polynomial features; multicollinearity; regularisation with ridge, lasso and elastic net; reading coefficients','A house-price model that does not overfit'],
+['l4','Logistic regression','i','The sigmoid; log-loss and where it comes from; the decision boundary; softmax for many classes','Logistic regression from scratch, then a digit classifier','','l2'],
+['l5','Evaluating models','b','Accuracy and its traps; precision, recall and F1; the confusion matrix; ROC and AUC; MAE, RMSE and R²','A metrics report for a medical-test classifier'],
+['l6','Bias, variance and validation','i','Underfitting and overfitting; the bias–variance trade-off; train, validation and test sets; k-fold cross-validation; learning curves','Learning curves that diagnose three broken models'],
+['l7','Feature engineering and pipelines','i','Scaling and normalising; one-hot and ordinal encoding; missing values; Pipeline and ColumnTransformer; data leakage','A leak-free pipeline for a mixed numeric and text dataset'],
+['l8','k-nearest neighbours','b','Distance metrics; choosing k; the curse of dimensionality; KD-trees','kNN from scratch with a decision-boundary plot'],
+['l9','Naive Bayes','i','Bayes’ theorem as a classifier; the naive independence assumption; Gaussian and multinomial variants; Laplace smoothing','A text classifier for news headlines'],
+['l10','Decision trees','i','Splitting rules; entropy, Gini impurity and information gain; depth and pruning; trees for regression','A decision tree from scratch, drawn as a diagram'],
+['l11','Bagging and random forests','i','Bootstrap sampling; why averaging reduces variance; random feature subsets; out-of-bag error; feature importance','A random forest for credit risk, with importances'],
+['l12','Boosting','a','AdaBoost; gradient boosting as gradient descent on functions; shrinkage; XGBoost, LightGBM and CatBoost','Gradient boosting from scratch on a 1D curve, then LightGBM','','l10'],
+['l13','Support vector machines','a','Maximum-margin classifiers; hinge loss; soft margins and C; the dual problem; the kernel trick; RBF kernels','An SVM that separates rings with a kernel'],
+['l14','Clustering','i','k-means and k-means++; choosing k; hierarchical clustering; DBSCAN; Gaussian mixtures and expectation–maximisation','k-means from scratch, then customer segmentation'],
+['l15','Dimensionality reduction','a','PCA from the SVD; explained variance; t-SNE and UMAP and how to read them honestly','PCA from scratch on images of faces','','m3'],
+['l16','Anomaly detection','i','Density-based detection; isolation forests; one-class SVM; choosing a threshold','A fraud detector for card transactions'],
+['l17','Tuning hyperparameters','i','Grid and random search; Bayesian optimisation; nested cross-validation; tuning budgets','Tune a random forest three ways and compare cost'],
+['l18','Imbalanced data and calibration','a','Resampling and class weights; choosing the threshold; precision–recall curves; probability calibration','A rare-disease classifier with calibrated probabilities'],
+['l19','Time series','a','Trend, seasonality and stationarity; lag features; ARIMA; time-aware cross-validation','A demand forecast that respects time'],
+['l20','Recommender systems','a','Content-based and collaborative filtering; matrix factorisation; implicit feedback; evaluation','A movie recommender with matrix factorisation'],
+['l21','Explaining models','a','Permutation importance; partial dependence; SHAP values; global versus local explanations','Explain a loan decision to the applicant'],
+['l22','Reinforcement learning basics','a','Agents, states, actions and rewards; Markov decision processes; the Bellman equation; Q-learning; exploration','A Q-learning agent that learns to cross a grid world'],
+]},
+{id:'d',code:'D',depth:'800 m',name:'Deep learning',short:'Deep learning',blurb:'Neural networks from a single neuron to transformers and diffusion. Each idea is built in NumPy first, so you see every number, then rewritten in PyTorch the way it is done in practice.',mods:[
+['d1','From neurons to networks','b','The perceptron; layers and the multilayer perceptron; activation functions and why they must be non-linear; universal approximation','A perceptron that learns AND, and why it cannot learn XOR'],
+['d2','A neural network from scratch','i','The forward pass; loss; backpropagation as the chain rule; gradients for every weight; training with gradient descent','A two-layer network in NumPy that learns curved boundaries, then the same in PyTorch','backprop','m5'],
+['d3','PyTorch fundamentals','i','Tensors and devices; autograd; nn.Module; Dataset and DataLoader; the training loop; saving and loading','A clean, reusable PyTorch training loop for any model'],
+['d4','Losses and optimisers','i','MSE and cross-entropy; SGD, momentum, RMSProp and Adam; learning-rate schedules and warm-up','Compare optimisers on the same network and plot the curves'],
+['d5','Training deep networks','a','Weight initialisation (Xavier, He); vanishing and exploding gradients; batch normalisation; layer normalisation; gradient clipping','Train a 20-layer network that fails, then fix it'],
+['d6','Regularisation','i','Weight decay; dropout; data augmentation; early stopping; label smoothing','Cut overfitting in half on a small image dataset'],
+['d7','Convolutional networks','i','Convolution as pattern matching; kernels, padding and stride; pooling; receptive fields; parameter sharing','A convolution from scratch, then LeNet on handwritten digits'],
+['d8','Modern CNNs and transfer learning','a','VGG, ResNet and residual connections; EfficientNet; using pretrained models; fine-tuning','Fine-tune a pretrained ResNet on your own photos'],
+['d9','Detection and segmentation','a','Bounding boxes and IoU; one-stage detectors; anchor-free detection; U-Net for segmentation','Segment objects with a small U-Net'],
+['d10','Recurrent networks','i','Sequences; the RNN; backpropagation through time; LSTM and GRU gates','A character-level RNN that writes names'],
+['d11','Embeddings and NLP basics','i','Tokenisation; one-hot versus dense embeddings; word2vec; similarity; subword tokenisers','Train word vectors and find word analogies'],
+['d12','Attention and transformers','a','Attention as a soft lookup; queries, keys and values; self-attention; multi-head attention; positional encoding; the transformer block','A tiny GPT, written line by line, that writes in the style of a book','','d10'],
+['d13','Large language models','a','Pretraining and next-token prediction; GPT and BERT; fine-tuning; LoRA; prompting and evaluation','Fine-tune a small language model with LoRA'],
+['d14','Autoencoders and VAEs','a','Encoders, decoders and latent space; denoising autoencoders; the VAE, the ELBO and the reparameterisation trick','A VAE that generates new handwritten digits'],
+['d15','Generative adversarial networks','a','Generator versus discriminator; the minimax game; mode collapse; DCGAN; training tricks','A DCGAN that draws faces from noise'],
+['d16','Diffusion models','x','Adding noise step by step; learning to denoise; the DDPM objective; sampling; guidance','A small diffusion model on 2D points, then on images'],
+['d17','Graph neural networks','a','Graphs as data; message passing; graph convolutional networks; node and graph classification','Classify papers in a citation network'],
+['d18','Deep reinforcement learning','x','Deep Q-networks; replay buffers and target networks; policy gradients; actor-critic and PPO','A DQN that balances a pole','','l22'],
+['d19','Efficient deep learning','x','Mixed precision; quantisation; pruning; knowledge distillation; measuring speed honestly','Shrink a model to a quarter of its size with little accuracy lost'],
+['d20','Build your own autograd','x','How PyTorch tracks operations; a computation graph of scalar values; topological sort; backward pass for every operation','A 100-line autograd engine that trains a neural network','','d2'],
+]},
+{id:'x',code:'X',depth:'1000 m',name:'Projects and production',short:'Projects',blurb:'Put it together. Full projects from raw data to a working demo, and the habits that make machine learning work outside a notebook.',mods:[
+['x1','Project: predict house prices','i','Framing the problem; a baseline first; feature engineering; model comparison; error analysis','An end-to-end regression project with a written report'],
+['x2','Project: an image classifier','a','Collecting and cleaning images; transfer learning; augmentation; reading a confusion matrix','A classifier for your own photo categories'],
+['x3','Project: sentiment analysis','a','Classic bag-of-words versus a fine-tuned transformer; cost versus accuracy','Two sentiment models, compared honestly'],
+['x4','Experiments and reproducibility','i','Seeds; config files; experiment tracking; data versioning','A tracked experiment you can rerun a year later'],
+['x5','Deploying a model','a','Saving models; ONNX; serving with FastAPI; quick demos with Gradio or Streamlit; monitoring drift','A live web demo of your image classifier'],
+['x6','Responsible machine learning','i','Bias and fairness metrics; privacy; model cards; when not to use machine learning','A model card for one of your projects'],
+['x7','Reading papers and keeping up','i','How to read a paper in three passes; reproducing results; where new ideas appear','Reproduce one figure from a classic paper'],
+]},
+];
+
+export const ALL = T.flatMap((t) => t.mods.map(([id, title, lv, theory, code, lesson, after]) => ({ id, title, lv, theory, code, lesson, after, track: t.id })));
+export const byId = Object.fromEntries(ALL.map((m) => [m.id, m]));
+export const label = (id) => id[0].toUpperCase() + id.slice(1);
