@@ -1,0 +1,428 @@
+---
+layout: ../../layouts/Lesson.astro
+title: PyTorch fundamentals
+module: d3
+meta: About 60 minutes · Tensors, autograd, modules, data loaders and the training loop · 6 runnable cells · full PyTorch version · 5-question quiz · 3 exercises
+lede: 'Every deep learning project, from a digit classifier to a language model, is built from the same five pieces: tensors, automatic gradients, modules, data loaders and a training loop. This lesson builds a small version of each piece in NumPy, so you see exactly what it does, and then writes the same program in PyTorch, which you will use for the rest of the track.'
+next: { href: 'lessons/losses-and-optimisers/', label: 'Next lesson: Losses and optimisers' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Five pieces, one loop
+
+<Fig name="d3-loop" wide caption="<b>The anatomy of training.</b> A data loader cuts the dataset into shuffled mini-batches. For each batch the model runs forward, the loss compares predictions with labels, backpropagation fills in a gradient for every parameter, and the optimiser takes a step. One pass over all the batches is an epoch; after each epoch the model is checked on validation data it never trains on." />
+
+PyTorch's job is to make each box in that picture one or two lines. Tensors hold the numbers, `autograd` computes the gradients, `nn.Module` organises the parameters, `DataLoader` serves the batches, and the loop you write ties them together. Once you know the pattern, the models in the rest of this track change, but the loop barely does.
+
+## <span class="sec-tag">The theory</span>What each piece does
+
+### 1. Tensors
+
+A **tensor** is an n-dimensional array: a number (0 dimensions), a vector (1), a matrix (2), a batch of colour images (4: batch, channels, height, width). It has a **shape**, a **dtype** (`float32` is the default for weights, since it halves memory against `float64` and GPUs are fastest at it) and a **device**, the CPU or a GPU. Operations follow NumPy's rules, including **broadcasting**: when shapes differ, dimensions of size 1 are stretched to match, so `images - mean` subtracts one mean image from every image in the batch without copying it.
+
+Many operations, such as `reshape`, `transpose` and slicing, return a **view**: a new shape over the same memory. Changing a view changes the original. That makes them free, and it is also a common source of surprise.
+
+### 2. Automatic differentiation
+
+PyTorch records every operation on tensors that have `requires_grad=True`, building a **computation graph** as the forward pass runs. Calling `loss.backward()` walks that graph in reverse and applies the chain rule, exactly as you did by hand in D2, storing $\partial L / \partial \theta$ in each parameter's `.grad`. Two rules follow from the design:
+
+- Gradients **accumulate**: `backward` adds to `.grad`, so you must clear them before each step (`optimizer.zero_grad()`).
+- Recording costs memory, so evaluation runs inside `torch.no_grad()`, which switches it off.
+
+### 3. Modules
+
+An `nn.Module` is an object that holds parameters and defines `forward`. Modules nest: a model is a module made of layers, which are modules themselves, and `model.parameters()` collects every weight in the whole tree for the optimiser. `nn.Linear(64, 32)` holds a $64 \times 32$ weight and 32 biases. Some layers behave differently while training and evaluating (dropout in D6, batch normalisation in D5), so modules carry a mode, set by `model.train()` and `model.eval()`.
+
+### 4. Datasets and data loaders
+
+A `Dataset` answers two questions: how many examples are there (`__len__`), and what is example $i$ (`__getitem__`)? A `DataLoader` wraps it, shuffles the order each epoch, and stacks examples into **mini-batches**. Training on mini-batches of 32 to 512 examples, rather than one or all, is the usual compromise: each step is cheap, the gradient is a decent estimate of the full one, and the noise between batches even helps escape poor regions (M9).
+
+### 5. The training loop
+
+```text
+for each epoch:
+    model.train()
+    for each batch (x, y) from the training loader:
+        prediction = model(x)                 # forward
+        loss = loss_function(prediction, y)
+        optimiser.zero_grad()                 # clear old gradients
+        loss.backward()                       # backpropagation
+        optimiser.step()                      # update the parameters
+    model.eval()
+    with no gradient recording: measure loss and accuracy on the validation set
+    keep a copy of the weights if this is the best epoch so far
+```
+
+Saving a model means saving its **state dict**, a dictionary from parameter names to tensors, not the Python object. To load, you build the same architecture and copy the numbers in.
+
+<Callout kind="core">
+
+**Devices.** To use a GPU, move both the model and every batch to it: `model.to("cuda")` and `x = x.to("cuda")` (or `"mps"` on Apple silicon). An operation on tensors from two different devices is an error, not a silent copy. Everything else in the loop stays the same, which is the point of writing the loop once and reusing it.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>A mini framework in NumPy
+
+These cells build each piece in NumPy, with the same names PyTorch uses, and train a digit classifier with them. The data is scikit-learn's 1,797 handwritten digits, 8×8 pixels each.
+
+<Run title="1. Tensors: shape, dtype, views and broadcasting">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+digits = load_digits()
+images = digits.images.astype(np.float32) / 16          # (1797, 8, 8), pixel values 0..1
+labels = digits.target                                   # (1797,)
+print("images:", images.shape, images.dtype, f"{images.nbytes / 1024:.0f} KB;",
+      f"as float64 it would be {images.astype(np.float64).nbytes / 1024:.0f} KB")
+
+flat = images.reshape(len(images), -1)                   # (1797, 64): a view, no copy
+print("flat:", flat.shape, "shares memory with images:", np.shares_memory(flat, images))
+mean_image = images.mean(axis=0)                         # (8, 8)
+centred = images - mean_image                            # broadcasting: (1797, 8, 8) - (8, 8)
+print("centred:", centred.shape, "| mean of centred pixels:", f"{centred.mean():.1e}")
+W = np.zeros((64, 32), dtype=np.float32)
+print("a batch through a layer: (32, 64) @ (64, 32) ->", (flat[:32] @ W).shape)
+```
+
+</Run>
+
+The whole dataset is 450 KB in `float32`, half what `float64` would take; for a model with a billion weights, the same halving is the difference between fitting on a GPU or not. Reshaping to 64 pixels per row makes a view of the same memory, and broadcasting subtracts one $8 \times 8$ mean image from all 1,797 images at once.
+
+<Run title="2. Dataset and DataLoader">
+
+```python
+class ArrayDataset:
+    def __init__(self, X, y): self.X, self.y = X, y
+    def __len__(self): return len(self.X)
+    def __getitem__(self, i): return self.X[i], self.y[i]
+
+class DataLoader:
+    def __init__(self, dataset, batch_size, shuffle=False, seed=0):
+        self.ds, self.bs, self.shuffle = dataset, batch_size, shuffle
+        self.rng = np.random.default_rng(seed)
+    def __len__(self): return -(-len(self.ds) // self.bs)             # ceiling division
+    def __iter__(self):
+        order = self.rng.permutation(len(self.ds)) if self.shuffle else np.arange(len(self.ds))
+        for start in range(0, len(order), self.bs):
+            idx = order[start:start + self.bs]
+            yield self.ds[idx]                                           # NumPy indexes a whole batch at once
+
+perm = np.random.default_rng(0).permutation(len(flat))
+train_idx, val_idx = perm[:1400], perm[1400:]
+train_ds, val_ds = ArrayDataset(flat[train_idx], labels[train_idx]), ArrayDataset(flat[val_idx], labels[val_idx])
+train_loader = DataLoader(train_ds, batch_size=64, shuffle=True)
+val_loader = DataLoader(val_ds, batch_size=256)
+xb, yb = next(iter(train_loader))
+print(f"{len(train_ds)} training and {len(val_ds)} validation examples")
+print(f"{len(train_loader)} batches per epoch; first batch: x {xb.shape}, y {yb.shape}, labels {yb[:10]}")
+```
+
+</Run>
+
+The dataset only knows how to fetch examples; the loader decides the order and the batch size. With 1,400 training examples and batches of 64 there are 22 batches per epoch, the last one holding the 56 left over. Because `shuffle=True`, every epoch sees the batches in a new order.
+
+<Run title="3. Modules with parameters">
+
+```python
+class Parameter:
+    def __init__(self, value): self.data, self.grad = value.astype(np.float32), np.zeros_like(value, dtype=np.float32)
+
+class Linear:
+    def __init__(self, n_in, n_out, rng):
+        self.W = Parameter(rng.normal(0, np.sqrt(2 / n_in), (n_in, n_out)))   # He initialisation (D5)
+        self.b = Parameter(np.zeros(n_out))
+    def forward(self, x): self.x = x; return x @ self.W.data + self.b.data
+    def backward(self, g):                      # g = dL/d(output); gradients accumulate, as in PyTorch
+        self.W.grad += self.x.T @ g; self.b.grad += g.sum(0); return g @ self.W.data.T
+    def parameters(self): return [self.W, self.b]
+
+class ReLU:
+    def forward(self, x): self.mask = x > 0; return x * self.mask
+    def backward(self, g): return g * self.mask
+    def parameters(self): return []
+
+class Sequential:
+    def __init__(self, *layers): self.layers = layers
+    def forward(self, x):
+        for layer in self.layers: x = layer.forward(x)
+        return x
+    def backward(self, g):
+        for layer in reversed(self.layers): g = layer.backward(g)
+    def parameters(self): return [p for layer in self.layers for p in layer.parameters()]
+
+def make_model(seed=0):
+    rng = np.random.default_rng(seed)
+    return Sequential(Linear(64, 64, rng), ReLU(), Linear(64, 10, rng))
+model = make_model()
+print("output for a batch:", model.forward(xb).shape)
+print("parameters:", [p.data.shape for p in model.parameters()], "total", sum(p.data.size for p in model.parameters()))
+```
+
+</Run>
+
+Each layer knows how to run forward and how to send a gradient back, and `parameters()` gathers every weight in the model into one list. The network has 64 inputs, 64 hidden ReLU units and 10 outputs, one score per digit: $64 \times 64 + 64 + 64 \times 10 + 10 = 4{,}810$ parameters.
+
+<Run title="4. Loss and optimiser">
+
+```python
+def cross_entropy(logits, y):
+    """Softmax cross-entropy (L4), returning the loss and its gradient with respect to the logits."""
+    z = logits - logits.max(1, keepdims=True)                       # stable softmax
+    p = np.exp(z); p /= p.sum(1, keepdims=True)
+    loss = -np.log(p[np.arange(len(y)), y]).mean()
+    grad = p.copy(); grad[np.arange(len(y)), y] -= 1
+    return loss, grad / len(y)
+
+class SGD:
+    def __init__(self, params, lr): self.params, self.lr = params, lr
+    def zero_grad(self):
+        for p in self.params: p.grad[...] = 0
+    def step(self):
+        for p in self.params: p.data -= self.lr * p.grad
+
+# check the gradient of one weight against a finite difference
+loss, g = cross_entropy(model.forward(xb), yb); model.backward(g)
+W = model.layers[0].W; i, j, eps = 3, 5, 1e-3
+analytic = W.grad[i, j]
+W.data[i, j] += eps; up = cross_entropy(model.forward(xb), yb)[0]
+W.data[i, j] -= 2 * eps; down = cross_entropy(model.forward(xb), yb)[0]; W.data[i, j] += eps
+print(f"loss before training {loss:.3f} (guessing among 10 digits: ln 10 = {np.log(10):.3f})")
+print(f"gradient of one weight: backprop {analytic:.5f}, finite difference {(up - down) / (2 * eps):.5f}")
+model.backward(g)
+print(f"after a second backward without zero_grad, it doubled: {W.grad[i, j]:.5f}")
+```
+
+</Run>
+
+The untrained model's loss is 2.58, a little above $\ln 10 = 2.30$, the loss of a uniform guess among ten classes. Random weights make slightly confident guesses, so a little above is normal; a starting loss far above $\ln 10$ usually means a bug or badly scaled weights. It is a useful first sanity check on any classifier. The gradient from backpropagation matches a finite-difference estimate. Calling `backward` a second time without clearing doubles the gradient: this is the accumulation that makes `zero_grad()` necessary.
+
+<Run title="5. The training loop">
+
+```python
+def evaluate(model, loader):
+    total_loss, correct, n = 0.0, 0, 0
+    for x, y in loader:                                   # no backward pass: in PyTorch, inside torch.no_grad()
+        logits = model.forward(x)
+        total_loss += cross_entropy(logits, y)[0] * len(y)
+        correct += (logits.argmax(1) == y).sum(); n += len(y)
+    return total_loss / n, correct / n
+
+def fit(model, train_loader, val_loader, epochs=20, lr=0.1):
+    opt = SGD(model.parameters(), lr)
+    history, best = [], (0, None)
+    for epoch in range(1, epochs + 1):
+        for x, y in train_loader:
+            loss, g = cross_entropy(model.forward(x), y)   # forward and loss
+            opt.zero_grad()
+            model.backward(g)                              # backward
+            opt.step()                                     # update
+        train_loss, train_acc = evaluate(model, train_loader)
+        val_loss, val_acc = evaluate(model, val_loader)
+        history.append((train_loss, val_loss, val_acc))
+        if val_acc > best[0]:                              # checkpoint the best epoch
+            best = (val_acc, {f"p{k}": p.data.copy() for k, p in enumerate(model.parameters())}, epoch)
+        if epoch % 5 == 0:
+            print(f"epoch {epoch:2d}: train loss {train_loss:.3f}, validation loss {val_loss:.3f}, validation accuracy {val_acc:.1%}")
+    return np.array(history), best
+
+model = make_model()
+history, best = fit(model, train_loader, val_loader)
+print(f"best validation accuracy {best[0]:.1%} at epoch {best[2]}")
+plt.figure(figsize=(6, 3)); plt.plot(history[:, 0], label="training loss"); plt.plot(history[:, 1], label="validation loss")
+plt.xlabel("epoch"); plt.legend(); plt.show()
+```
+
+</Run>
+
+Twenty epochs of 22 small steps each take the network from guessing to 96% accuracy on 397 digits it never trained on. Training and validation loss fall together the whole way (0.165 and 0.164 at the end), so the model is not overfitting yet and more epochs would still help. The loop keeps a copy of the weights from the best validation epoch, epoch 14 at 96.2%, so the slightly worse epochs after it cost nothing.
+
+<Run title="6. Saving and loading">
+
+```python
+import io
+state_dict = best[1]                                   # parameter name -> array
+buffer = io.BytesIO(); np.savez(buffer, **state_dict)  # in a real project: a file on disk
+print(f"saved {len(state_dict)} arrays, {buffer.tell() / 1024:.1f} KB")
+
+buffer.seek(0); loaded = np.load(buffer)
+fresh = make_model(seed=123)                           # same architecture, different random weights
+print(f"fresh model before loading: validation accuracy {evaluate(fresh, val_loader)[1]:.1%}")
+for k, p in enumerate(fresh.parameters()): p.data[...] = loaded[f"p{k}"]
+print(f"after loading the best checkpoint: {evaluate(fresh, val_loader)[1]:.1%}")
+
+wrong = np.flatnonzero(fresh.forward(val_ds.X).argmax(1) != val_ds.y)
+fig, axs = plt.subplots(1, min(6, len(wrong)), figsize=(9, 1.8))
+for ax, i in zip(np.atleast_1d(axs), wrong):
+    ax.imshow(val_ds.X[i].reshape(8, 8), cmap="gray_r"); ax.axis("off")
+    ax.set_title(f"{val_ds.y[i]} read as {fresh.forward(val_ds.X[i:i + 1]).argmax()}", fontsize=9)
+plt.show()
+```
+
+</Run>
+
+A checkpoint is just named arrays: 4,810 numbers, about 20 KB. A freshly built model with random weights is no better than a guess; copy the saved numbers into it and it reproduces the best epoch's accuracy exactly. This is why PyTorch saves state dicts rather than whole objects: the file stays valid as long as you can rebuild the architecture, even if the code around it changes.
+
+## <span class="sec-tag">The code</span>The same program in PyTorch
+
+Here is the full program in PyTorch, for your own computer (`pip install torch scikit-learn`). Every NumPy class above has a counterpart: `torch.tensor`, `TensorDataset`, `DataLoader`, `nn.Linear`, `nn.ReLU`, `nn.Sequential`, `nn.CrossEntropyLoss` and `torch.optim.SGD`, and `loss.backward()` replaces every `backward` method you wrote.
+
+```python
+import torch
+from torch import nn
+from torch.utils.data import TensorDataset, DataLoader
+from sklearn.datasets import load_digits
+
+torch.manual_seed(0)
+device = "cuda" if torch.cuda.is_available() else "cpu"
+
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)        # (1797, 64)
+y = torch.tensor(digits.target)                                 # (1797,), int64 class labels
+perm = torch.randperm(len(X))
+train_ds = TensorDataset(X[perm[:1400]], y[perm[:1400]])
+val_ds = TensorDataset(X[perm[1400:]], y[perm[1400:]])
+train_loader = DataLoader(train_ds, batch_size=64, shuffle=True)
+val_loader = DataLoader(val_ds, batch_size=256)
+
+model = nn.Sequential(nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 10)).to(device)
+loss_fn = nn.CrossEntropyLoss()                                 # softmax + negative log-likelihood
+opt = torch.optim.SGD(model.parameters(), lr=0.1)
+
+def evaluate(loader):
+    model.eval()
+    total, correct, n = 0.0, 0, 0
+    with torch.no_grad():                                       # no graph, less memory
+        for xb, yb in loader:
+            xb, yb = xb.to(device), yb.to(device)
+            logits = model(xb)
+            total += loss_fn(logits, yb).item() * len(yb)
+            correct += (logits.argmax(1) == yb).sum().item(); n += len(yb)
+    return total / n, correct / n
+
+best_acc = 0
+for epoch in range(1, 21):
+    model.train()
+    for xb, yb in train_loader:
+        xb, yb = xb.to(device), yb.to(device)
+        loss = loss_fn(model(xb), yb)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    val_loss, val_acc = evaluate(val_loader)
+    if val_acc > best_acc:
+        best_acc = val_acc
+        torch.save(model.state_dict(), "best.pt")              # checkpoint
+    if epoch % 5 == 0:
+        print(f"epoch {epoch:2d}: validation loss {val_loss:.3f}, accuracy {val_acc:.1%}")
+
+model.load_state_dict(torch.load("best.pt"))
+print(f"best validation accuracy {evaluate(val_loader)[1]:.1%}")
+```
+
+On a CPU this runs in a few seconds and reaches about 95% validation accuracy. It learns a little more slowly than the NumPy version in 20 epochs because PyTorch's default starting weights for `nn.Linear` are smaller than the He initialisation used in cell 3; D5 explains why the starting scale matters.
+
+A few PyTorch details that the NumPy version hides:
+
+| In PyTorch | Why |
+| --- | --- |
+| labels are `int64` (`torch.long`) | `CrossEntropyLoss` takes class indices, not one-hot vectors |
+| `.item()` | turns a one-element tensor into a Python number, so the running total doesn't keep the graph alive |
+| `model.train()` / `model.eval()` | switch dropout and batch normalisation between their two behaviours |
+| `torch.no_grad()` | stops recording operations during evaluation |
+| `.to(device)` | moves tensors and parameters between CPU and GPU |
+
+<Callout kind="tip">
+
+When a model won't learn, check the pieces in the order they run: one batch's shapes and labels, the loss at the start (about $\ln C$ for $C$ balanced classes), whether the loss falls when you train repeatedly on a **single batch** (it should reach nearly zero; if it doesn't, the bug is in the model or the loop, not the data), and only then the full training run.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="pytorch"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Overfit one batch
+
+Build a fresh model and train it for 200 steps on the same single batch of 64 examples (`xb`, `yb` from cell 2). What happens to the loss and the accuracy on that batch? Why is this a good debugging test?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+m = make_model(seed=1); opt = SGD(m.parameters(), lr=0.1)
+for step in range(1, 201):
+    loss, g = cross_entropy(m.forward(xb), yb)
+    opt.zero_grad(); m.backward(g); opt.step()
+    if step in (1, 50, 100, 200):
+        print(f"step {step:3d}: loss {loss:.4f}, accuracy on the batch {(m.forward(xb).argmax(1) == yb).mean():.0%}")
+```
+
+The loss heads towards zero and the batch accuracy reaches 100%: a network with 4,810 parameters can memorise 64 examples. If a model cannot do even this, something is broken (a wrong shape, a missing `zero_grad`, labels that don't match the inputs, a learning rate far too small or too large), and no amount of data or tuning will help.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Batch size
+
+Train with batch sizes of 8, 64 and 512, keeping 20 epochs and a learning rate of 0.1. Compare the number of steps and the best validation accuracy. What happens with very large batches, and what could you change to fix it?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for bs in (8, 64, 512):
+    loader = DataLoader(train_ds, batch_size=bs, shuffle=True)
+    hist, best_bs = fit(make_model(), loader, val_loader, epochs=20, lr=0.1)
+    print(f"batch size {bs:3d}: {20 * len(loader):5d} steps, best validation accuracy {best_bs[0]:.1%}")
+```
+
+(The `fit` function prints progress every five epochs; the lines that matter are the summaries.) Smaller batches take many more steps per epoch, so in 20 epochs they get much further. With batches of 512 there are only 3 steps per epoch, 60 in total, and the model is still undertrained. Larger batches give a less noisy gradient, so they can take larger steps: raising the learning rate roughly in proportion to the batch size, or training for more epochs, closes most of the gap.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Forgetting `zero_grad`
+
+Remove `opt.zero_grad()` from the training loop (copy `fit` and delete that one line) and train for 20 epochs. What happens, and why?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def fit_no_zero(model, epochs=20, lr=0.1):
+    opt = SGD(model.parameters(), lr)
+    for epoch in range(1, epochs + 1):
+        for x, y in train_loader:
+            loss, g = cross_entropy(model.forward(x), y)
+            model.backward(g)              # gradients pile up from every step since the start
+            opt.step()
+        if epoch % 5 == 0:
+            vl, va = evaluate(model, val_loader)
+            print(f"epoch {epoch:2d}: validation loss {vl:.3f}, accuracy {va:.1%}")
+fit_no_zero(make_model())
+```
+
+Each step now uses the sum of every gradient computed so far, so the steps grow larger and keep pushing in old directions. Training becomes unstable: accuracy peaks early and then falls (from 86% after 5 epochs to 77% after 20), and the validation loss grows until it overflows to infinity, because some predictions become absurdly confident and wrong. In PyTorch the bug looks exactly the same, because `backward` adds to `.grad` by design. (Accumulating on purpose over a few batches before one step is a real technique, used to simulate a larger batch than fits in memory.)
+
+</details>
+</div>
+
+## Summary
+
+- **Tensors** are arrays with a shape, a dtype (`float32` by default) and a device. Reshapes and slices are often **views**; **broadcasting** stretches size-1 dimensions.
+- **Autograd** records operations and `loss.backward()` fills `.grad` for every parameter. Gradients **accumulate**, so call `zero_grad()` every step, and evaluate inside `torch.no_grad()`.
+- An **`nn.Module`** holds parameters and defines `forward`; modules nest, and `parameters()` collects them all. `train()` and `eval()` switch modes.
+- A **`Dataset`** returns single examples; a **`DataLoader`** shuffles and batches them.
+- The **training loop** is forward, loss, zero_grad, backward, step, then evaluation; save the best **state dict** as a checkpoint.

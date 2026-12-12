@@ -1,0 +1,340 @@
+---
+layout: ../../layouts/Lesson.astro
+title: From neurons to networks
+module: d1
+meta: About 50 minutes · The perceptron, XOR and why depth needs non-linearity · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'Deep learning starts with one small unit: a weighted sum followed by a squashing function. This lesson builds that unit, the perceptron, and its learning rule from scratch, shows the famous problem it cannot solve, and then shows how stacking units in layers solves it, why the layers need a non-linear activation between them, and why a network with enough hidden units can draw almost any function.'
+next: { href: 'lessons/backprop/', label: 'Next lesson: A neural network from scratch' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A weighted vote and a threshold
+
+<Fig name="d1-neuron" caption="<b>An artificial neuron.</b> Each input is multiplied by a weight, the results are added together with a bias, and an activation function turns the sum into the neuron's output. Learning means adjusting the weights and the bias." />
+
+A neuron is a weighted vote. Positive weights make an input count in favour, negative weights against, and the bias sets how much total support is needed. If the activation is a hard threshold (output 1 when the sum is positive, otherwise 0), the neuron draws a straight line through its input space and says which side a point falls on. That is enough for some problems and hopeless for others.
+
+<Fig name="d1-xor" wide caption="<b>What one line can and cannot do.</b> Orange points should output 1, blue points 0. AND and OR can each be split by one straight line, so one neuron can compute them. XOR (exclusive or: one input or the other, not both) cannot: the orange points sit on opposite corners. Two lines from two hidden neurons can fence off the band between them, which is how a network with a hidden layer solves it." />
+
+## <span class="sec-tag">The theory</span>Perceptrons, layers and activations
+
+### 1. The neuron
+
+A neuron with inputs $x \in \mathbb R^d$, weights $w \in \mathbb R^d$ and bias $b$ computes
+
+$$
+z = w \cdot x + b = \sum_{j=1}^d w_j x_j + b, \qquad a = g(z),
+$$
+
+where $g$ is the **activation function**. With $g$ the step function this is Rosenblatt's **perceptron** (1958). With $g$ the sigmoid it is exactly logistic regression (L4): every logistic regression is a one-neuron network. The set of points with $z = 0$ is a hyperplane (a line in 2D), so a single neuron is a **linear classifier**.
+
+### 2. The perceptron learning rule
+
+Go through the examples one at a time. If the perceptron predicts $\hat y$ and the answer is $y$ (both 0 or 1), update
+
+$$
+w \leftarrow w + \eta\,(y - \hat y)\,x, \qquad b \leftarrow b + \eta\,(y - \hat y).
+$$
+
+Correct predictions change nothing. A missed positive adds $x$ to $w$, turning the weights towards that point; a false positive subtracts it. The **perceptron convergence theorem** says that if some line separates the two classes perfectly, this rule finds one in a finite number of mistakes, at most $(R/\gamma)^2$, where $R$ is the largest $\lVert x \rVert$ and $\gamma$ is the margin, the gap between the classes. If no line exists, the rule never settles.
+
+### 3. Why one neuron cannot compute XOR
+
+Suppose a neuron outputs 1 exactly when $w_1 x_1 + w_2 x_2 + b > 0$. XOR needs:
+
+- $(0,0) \to 0$: $\; b \le 0$
+- $(1,0) \to 1$: $\; w_1 + b > 0$
+- $(0,1) \to 1$: $\; w_2 + b > 0$
+- $(1,1) \to 0$: $\; w_1 + w_2 + b \le 0$
+
+Adding the middle two gives $w_1 + w_2 + 2b > 0$, so $w_1 + w_2 + b > -b \ge 0$, which contradicts the last line. No weights work. When Minsky and Papert published this limitation in 1969, interest in neural networks collapsed for over a decade.
+
+### 4. Layers: the multilayer perceptron
+
+The way out is to feed neurons into other neurons. A **multilayer perceptron** (MLP) computes, layer by layer,
+
+$$
+a^{[0]} = x, \qquad a^{[l]} = g\!\left(a^{[l-1]} W^{[l]} + b^{[l]}\right), \quad l = 1, \dots, L,
+$$
+
+where $W^{[l]}$ is a matrix with one column per neuron in layer $l$. The middle layers are **hidden**: nobody tells them what to output. They learn features that make the final layer's job easy. For XOR, one hidden neuron can compute OR and another NAND (not both); the output neuron then computes AND of those two, which is exactly XOR.
+
+### 5. The activation must be non-linear
+
+Without an activation (or with a linear one), two layers collapse into one:
+
+$$
+(x W^{[1]} + b^{[1]})\, W^{[2]} + b^{[2]} = x \underbrace{W^{[1]} W^{[2]}}_{W} + \underbrace{b^{[1]} W^{[2]} + b^{[2]}}_{b}.
+$$
+
+However many linear layers you stack, the result is one linear layer, which cannot solve XOR. The non-linearity between layers is what lets depth add power. The common choices:
+
+| Activation | Formula | Slope | Notes |
+| --- | --- | --- | --- |
+| Sigmoid | $\sigma(z) = 1/(1+e^{-z})$ | $\sigma(z)(1-\sigma(z))$, at most 0.25 | outputs in (0, 1); used for probabilities at the output |
+| Tanh | $\tanh z$ | $1 - \tanh^2 z$, at most 1 | outputs in (−1, 1), centred on 0 |
+| ReLU | $\max(0, z)$ | 1 if $z > 0$, else 0 | cheap, does not saturate for $z > 0$; the default in hidden layers |
+| GELU | $z\,\Phi(z)$ | smooth | a soft ReLU, used in transformers (D12) |
+
+Sigmoid and tanh **saturate**: for large $|z|$ their slope is nearly 0, so learning signals that pass back through them shrink. That is one reason deep networks switched to ReLU (more in D5).
+
+### 6. Universal approximation
+
+How much can one hidden layer do? The **universal approximation theorem** (Cybenko 1989, Hornik 1991) says that a network with a single hidden layer and a non-linear activation can approximate any continuous function on a bounded region as closely as you like, given enough hidden units. With ReLU the idea is easy to see: each hidden unit $\max(0, x - k)$ adds a bend at $x = k$, so $n$ units make a curve of $n$ straight pieces, and enough pieces trace any smooth curve.
+
+<Callout kind="core">
+
+The theorem says a good network *exists*; it says nothing about how many units it needs or whether training will find it. In practice, **deep** networks, with several layers, represent many functions with far fewer units than one wide layer would need, because each layer builds on the features of the one before. Finding the weights is the job of gradient descent and backpropagation, the subject of the next lesson.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>From one neuron to a network
+
+<Run title="1. A perceptron learns AND and OR">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=float)
+gates = {"AND": np.array([0, 0, 0, 1]), "OR": np.array([0, 1, 1, 1]), "XOR": np.array([0, 1, 1, 0])}
+
+def perceptron(X, y, lr=1.0, epochs=20, verbose=False):
+    w, b = np.zeros(X.shape[1]), 0.0
+    mistakes = []
+    for epoch in range(epochs):
+        m = 0
+        for xi, yi in zip(X, y):
+            pred = int(w @ xi + b > 0)                # step activation
+            if pred != yi:                            # learn only from mistakes
+                w += lr * (yi - pred) * xi; b += lr * (yi - pred); m += 1
+        mistakes.append(m)
+        if verbose: print(f"  epoch {epoch + 1}: w = {w}, b = {b:+.0f}, mistakes {m}")
+        if m == 0: break
+    return w, b, mistakes
+
+for gate in ("AND", "OR"):
+    w, b, mistakes = perceptron(X, gates[gate])
+    preds = [int(w @ x + b > 0) for x in X]
+    print(f"{gate}: w = {w}, b = {b:+.0f}; mistakes per epoch {mistakes}; outputs {preds}")
+```
+
+</Run>
+
+Starting from all-zero weights, the perceptron fixes its mistakes one at a time. For AND it settles after six passes on weights $(2, 1)$ and bias $-2$: only $(1,1)$ gets a positive sum ($2 + 1 - 2 = 1$). For OR it needs four passes. Each pass with no mistakes means a separating line has been found, as the convergence theorem promises.
+
+<Run title="2. And fails at XOR">
+
+```python
+w, b, mistakes = perceptron(X, gates["XOR"], epochs=8, verbose=True)
+print("mistakes per epoch:", mistakes)
+```
+
+</Run>
+
+On XOR the mistakes never reach zero. From the third pass on, the perceptron gets all four points wrong every time, and the four corrections cancel out: each pass ends with the same weights it started with, $(-1, 0)$ and bias $+1$. The rule has no way to say "no line exists"; it simply cycles for ever.
+
+<Run title="3. Two layers solve XOR">
+
+```python
+step = lambda z: (z > 0).astype(int)
+W1 = np.array([[1, -1],                     # hidden unit 1: OR    (x1 + x2 - 0.5 > 0)
+               [1, -1]])                    # hidden unit 2: NAND  (-x1 - x2 + 1.5 > 0)
+b1 = np.array([-0.5, 1.5])
+w2, b2 = np.array([1, 1]), -1.5             # output: AND of the two hidden units
+H = step(X @ W1 + b1)
+out = step(H @ w2 + b2)
+print(" x1 x2 | OR NAND | XOR")
+for x, h, o in zip(X.astype(int), H, out):
+    print(f"  {x[0]}  {x[1]} |  {h[0]}   {h[1]}  |  {o}")
+```
+
+</Run>
+
+The weights here are set by hand to show the idea. The hidden layer maps the four inputs to new coordinates: $(0,0)$ becomes $(0, 1)$, the two mixed inputs both become $(1, 1)$, and $(1,1)$ becomes $(1, 0)$. In those coordinates the two XOR-positive points coincide and one line separates them from the rest. That is what hidden layers do in general: they **re-represent** the data until the last layer's job is a simple one.
+
+<Run title="4. Without a non-linearity, layers collapse">
+
+```python
+rng = np.random.default_rng(0)
+W1, b1 = rng.normal(0, 1, (2, 16)), rng.normal(0, 1, 16)
+W2, b2 = rng.normal(0, 1, (16, 1)), rng.normal(0, 1, 1)
+two_layers = (X @ W1 + b1) @ W2 + b2
+one_layer = X @ (W1 @ W2) + (b1 @ W2 + b2)
+print(f"largest difference between 2 linear layers and 1: {np.abs(two_layers - one_layer).max():.1e}")
+
+y_xor = gates["XOR"].reshape(-1, 1).astype(float)
+def train(act, dact, seed, steps=3000, lr=0.5):          # 2 -> 8 hidden -> 1, trained by gradient descent (D2)
+    r = np.random.default_rng(seed)
+    W1, b1, W2, b2 = r.normal(0, 1, (2, 8)), np.zeros(8), r.normal(0, 1, (8, 1)), np.zeros(1)
+    for _ in range(steps):
+        Z1 = X @ W1 + b1; A1 = act(Z1); p = 1 / (1 + np.exp(-(A1 @ W2 + b2)))
+        d2 = (p - y_xor) / 4; d1 = d2 @ W2.T * dact(Z1)
+        W2 -= lr * A1.T @ d2; b2 -= lr * d2.sum(0); W1 -= lr * X.T @ d1; b1 -= lr * d1.sum(0)
+    return p.ravel()
+acts = {"none (linear)": (lambda z: z, lambda z: np.ones_like(z)),
+        "tanh": (np.tanh, lambda z: 1 - np.tanh(z) ** 2),
+        "ReLU": (lambda z: np.maximum(0, z), lambda z: (z > 0) * 1.0)}
+for name, (a, da) in acts.items():
+    print(f"{name:14s} outputs for (0,0) (0,1) (1,0) (1,1):", train(a, da, seed=0).round(3))
+```
+
+</Run>
+
+Two random linear layers give exactly the same outputs as one (the difference is rounding error, about $10^{-16}$). Trained on XOR, the network with no activation ends up predicting 0.5 for every input, the best a linear model can do. Put tanh or ReLU between the layers and the same network learns XOR almost perfectly, with outputs near 0, 1, 1, 0. The training code is the backpropagation of the next lesson, used here as a black box.
+
+<Run title="5. Activation functions and their slopes">
+
+```python
+z = np.linspace(-5, 5, 401)
+sig = 1 / (1 + np.exp(-z))
+funcs = {"sigmoid": (sig, sig * (1 - sig)), "tanh": (np.tanh(z), 1 - np.tanh(z) ** 2),
+         "ReLU": (np.maximum(0, z), (z > 0) * 1.0)}
+fig, axs = plt.subplots(1, 2, figsize=(9, 3))
+for name, (f, df) in funcs.items():
+    axs[0].plot(z, f, label=name); axs[1].plot(z, df, label=name)
+    print(f"{name:8s} largest slope {df.max():.2f}; slope at z = 4: {df[z.searchsorted(4)]:.3f}")
+axs[0].set_title("activation g(z)"); axs[1].set_title("slope g'(z)"); axs[0].legend()
+for ax in axs: ax.set_xlabel("z")
+plt.show()
+```
+
+</Run>
+
+Sigmoid's slope is never more than 0.25, and by $z = 4$ it has fallen to 0.018: an input that far out barely changes the output, so almost no learning signal passes through. Tanh is steeper at the centre (slope 1) but also flattens, to 0.001 at $z = 4$. ReLU keeps a slope of exactly 1 for every positive input, which is why it made very deep networks practical. Its weakness is the other side: a unit whose input is always negative has slope 0 and stops learning (a "dead" ReLU).
+
+<Run title="6. Universal approximation, built by hand">
+
+```python
+xs = np.linspace(0, 2 * np.pi, 2001)
+def relu_net(n):
+    """One hidden layer of n ReLU units that joins n+1 points on sin(x) with straight pieces."""
+    knots = np.linspace(0, 2 * np.pi, n + 1)
+    slopes = np.diff(np.sin(knots)) / np.diff(knots)
+    w_out = np.diff(np.r_[0, slopes])                  # each unit adds a change of slope at its knot
+    hidden = np.maximum(0, xs[:, None] - knots[None, :-1])   # unit k: ReLU(x - knot_k)
+    return hidden @ w_out + np.sin(knots[0])
+for n in (3, 6, 12, 24, 48):
+    print(f"{n:2d} hidden units: largest error {np.abs(relu_net(n) - np.sin(xs)).max():.4f}")
+plt.figure(figsize=(7, 3)); plt.plot(xs, np.sin(xs), label="sin(x)", lw=3, alpha=0.4)
+for n in (3, 6, 12): plt.plot(xs, relu_net(n), label=f"{n} ReLU units", lw=1.5)
+plt.legend(); plt.show()
+```
+
+</Run>
+
+Each hidden unit is a ReLU that switches on at one point, and the output weights say how much the slope changes there. Three units give a crude zigzag with an error of 0.44; every doubling of the units cuts the largest error by about four, to 0.002 with 48 units. This is universal approximation in miniature, with the weights written down rather than learned.
+
+## <span class="sec-tag">The code</span>The same in PyTorch
+
+PyTorch does not run in the browser, so this is for your own computer (`pip install torch`). It trains a 2–8–1 network with tanh on XOR. `nn.Linear` holds a weight matrix and a bias, and `nn.Sequential` chains layers in order.
+
+```python
+import torch
+from torch import nn
+
+torch.manual_seed(0)
+X = torch.tensor([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=torch.float32)
+y = torch.tensor([[0], [1], [1], [0]], dtype=torch.float32)
+
+model = nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1))
+loss_fn = nn.BCEWithLogitsLoss()                  # sigmoid and cross-entropy together
+opt = torch.optim.SGD(model.parameters(), lr=0.5)
+
+for step in range(3000):
+    loss = loss_fn(model(X), y)
+    opt.zero_grad(); loss.backward(); opt.step()
+
+print(torch.sigmoid(model(X)).detach().round(decimals=3).ravel())
+print(sum(p.numel() for p in model.parameters()), "parameters")
+```
+
+It prints outputs close to 0, 1, 1, 0 and a count of 33 parameters: $2 \times 8 + 8$ in the first layer and $8 + 1$ in the second.
+
+## Check yourself
+
+<div class="quiz" data-q="neurons"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Make XOR separable for one neuron
+
+A single perceptron cannot learn XOR from $(x_1, x_2)$. Add a third input, $x_1 x_2$, and train the perceptron again. Does it converge? Why does this not contradict the proof above?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+X3 = np.column_stack([X, X[:, 0] * X[:, 1]])
+w, b, mistakes = perceptron(X3, gates["XOR"])
+print("w =", w, "b =", b, "mistakes per epoch:", mistakes)
+print("outputs:", [int(w @ x + b > 0) for x in X3])
+```
+
+It converges after eight epochs, with weights $(1, 1, -3)$ and bias 0: the output is 1 when $x_1 + x_2 - 3x_1x_2 > 0$, which is true only for the mixed inputs. In three dimensions, with the product as a new axis, the point $(1,1)$ is lifted to height 1 and a plane can cut it off from the other positive points. The proof only covered lines in the original two inputs. This is the idea behind feature engineering and kernels (L7): the right features make a problem linear. Hidden layers learn such features instead of having them handed over.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Count the mistakes
+
+The convergence theorem bounds the number of mistakes by $(R/\gamma)^2$. Make 200 random points in the square $[-1, 1]^2$, label them by the line $x_1 + x_2 > 0$, and drop any point within distance `margin` of that line. Train the perceptron for margins 0.3, 0.1, 0.03 and 0.01 and count the total mistakes. What happens as the gap narrows?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+r = np.random.default_rng(1)
+P = r.uniform(-1, 1, (4000, 2))
+dist = (P[:, 0] + P[:, 1]) / np.sqrt(2)
+for margin in (0.3, 0.1, 0.03, 0.01):
+    keep = np.abs(dist) > margin
+    Xm, ym = P[keep][:200], (dist[keep][:200] > 0).astype(int)
+    w, b, mistakes = perceptron(Xm, ym, epochs=1000)
+    R = np.linalg.norm(Xm, axis=1).max()
+    print(f"margin {margin:4.2f}: {sum(mistakes):4d} mistakes in {len(mistakes)} epochs; bound (R/margin)^2 = {(R / margin) ** 2:,.0f}")
+```
+
+The narrower the gap, the more mistakes the perceptron makes before it finds a separating line, though always far fewer than the bound, which is a worst case. With no gap at all (classes that touch or overlap) it would never stop. Better linear classifiers, such as logistic regression and the support vector machine, don't need a perfect separation and choose a sensible line when many work.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Approximate a different shape
+
+Use the construction of cell 6 to approximate $f(x) = |x - \pi|$ and then $f(x) = x^2/10$ on $[0, 2\pi]$. How many ReLU units does each need for a largest error below 0.01? Explain the difference.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def relu_fit(f, n):
+    knots = np.linspace(0, 2 * np.pi, n + 1)
+    slopes = np.diff(f(knots)) / np.diff(knots)
+    w_out = np.diff(np.r_[0, slopes])
+    return np.maximum(0, xs[:, None] - knots[None, :-1]) @ w_out + f(knots[0])
+for name, f in (("|x - pi|", lambda x: np.abs(x - np.pi)), ("x^2/10", lambda x: x ** 2 / 10)):
+    n = 1
+    while np.abs(relu_fit(f, n) - f(xs)).max() >= 0.01: n += 1
+    print(f"{name}: {n} units")
+```
+
+$|x - \pi|$ is itself two straight pieces with one bend, so two units represent it exactly, as long as a knot lands on the bend at $\pi$ (any even number of pieces puts one there). The parabola curves everywhere, so the pieces must be short enough that the gap between chord and curve stays under 0.01. Shapes made of a few straight pieces are cheap for ReLU networks; curvature costs units.
+
+</details>
+</div>
+
+## Summary
+
+- A **neuron** computes a weighted sum plus a bias, $z = w \cdot x + b$, and passes it through an **activation** $g$. With a step it is a perceptron; with a sigmoid it is logistic regression.
+- The **perceptron rule** learns from mistakes and finds a separating line whenever one exists, but a single neuron can only draw straight boundaries, so it **cannot compute XOR**.
+- A **multilayer perceptron** stacks layers. Hidden layers re-represent the data so that the output layer's job becomes simple.
+- The activation must be **non-linear**: linear layers stacked are still one linear layer. ReLU is the usual choice for hidden layers; sigmoid and tanh saturate.
+- The **universal approximation theorem**: one hidden layer with enough units can approximate any continuous function. Depth makes this far more efficient, and training finds the weights (next lesson).

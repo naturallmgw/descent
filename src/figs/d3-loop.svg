@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"  viewBox="0 0 572.4 225.072" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-12T14:41:45.552174</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 225.072 
+L 572.4 225.072 
+L 572.4 -0 
+L 0 -0 
+L 0 225.072 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 17.244 93.57552 
+L 97.596 93.57552 
+Q 104.292 93.57552 104.292 87.25536 
+L 104.292 43.01424 
+Q 104.292 36.69408 97.596 36.69408 
+L 17.244 36.69408 
+Q 10.548 36.69408 10.548 43.01424 
+L 10.548 87.25536 
+Q 10.548 93.57552 17.244 93.57552 
+L 17.244 93.57552 
+z
+" clip-path="url(#pa503197622)" style="fill: none; stroke: #94a3b8; stroke-width: 2.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 140.004 93.57552 
+L 231.516 93.57552 
+Q 238.212 93.57552 238.212 87.25536 
+L 238.212 43.01424 
+Q 238.212 36.69408 231.516 36.69408 
+L 140.004 36.69408 
+Q 133.308 36.69408 133.308 43.01424 
+L 133.308 87.25536 
+Q 133.308 93.57552 140.004 93.57552 
+L 140.004 93.57552 
+z
+" clip-path="url(#pa503197622)" style="fill: none; stroke: #3b82f6; stroke-width: 2.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 273.924 93.57552 
+L 354.276 93.57552 
+Q 360.972 93.57552 360.972 87.25536 
+L 360.972 43.01424 
+Q 360.972 36.69408 354.276 36.69408 
+L 273.924 36.69408 
+Q 267.228 36.69408 267.228 43.01424 
+L 267.228 87.25536 
+Q 267.228 93.57552 273.924 93.57552 
+L 273.924 93.57552 
+z
+" clip-path="url(#pa503197622)" style="fill: none; stroke: #8b5cf6; stroke-width: 2.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 396.684 93.57552 
+L 465.876 93.57552 
+Q 472.572 93.57552 472.572 87.25536 
+L 472.572 43.01424 
+Q 472.572 36.69408 465.876 36.69408 
+L 396.684 36.69408 
+Q 389.988 36.69408 389.988 43.01424 
+L 389.988 87.25536 
+Q 389.988 93.57552 396.684 93.57552 
+L 396.684 93.57552 
+z
+" clip-path="url(#pa503197622)" style="fill: none; stroke: #f97316; stroke-width: 2.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 396.684 198.91152 
+L 465.876 198.91152 
+Q 472.572 198.91152 472.572 192.59136 
+L 472.572 148.35024 
+Q 472.572 142.03008 465.876 142.03008 
+L 396.684 142.03008 
+Q 389.988 142.03008 389.988 148.35024 
+L 389.988 192.59136 
+Q 389.988 198.91152 396.684 198.91152 
+L 396.684 198.91152 
+z
+" clip-path="url(#pa503197622)" style="fill: none; stroke: #ec4899; stroke-width: 2.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 273.924 198.91152 
+L 354.276 198.91152 
+Q 360.972 198.91152 360.972 192.59136 
+L 360.972 148.35024 
+Q 360.972 142.03008 354.276 142.03008 
+L 273.924 142.03008 
+Q 267.228 142.03008 267.228 148.35024 
+L 267.228 192.59136 
+Q 267.228 198.91152 273.924 198.91152 
+L 273.924 198.91152 
+z
+" clip-path="url(#pa503197622)" style="fill: none; stroke: #14b8a6; stroke-width: 2.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 497.124 146.24352 
+L 557.946 146.24352 
+Q 564.642 146.24352 564.642 139.92336 
+L 564.642 95.68224 
+Q 564.642 89.36208 557.946 89.36208 
+L 497.124 89.36208 
+Q 490.428 89.36208 490.428 95.68224 
+L 490.428 139.92336 
+Q 490.428 146.24352 497.124 146.24352 
+L 497.124 146.24352 
+z
+" clip-path="url(#pa503197622)" style="fill: none; stroke: #d4a017; stroke-width: 2.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 106.849182 65.1348 
+Q 118.798906 65.1348 129.183383 65.1348 
+" clip-path="url(#pa503197622)" style="fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 123.183383 62.1348 
+L 129.183383 65.1348 
+L 123.183383 68.1348 
+z
+" clip-path="url(#pa503197622)" style="fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 240.769182 65.1348 
+Q 252.718906 65.1348 263.103383 65.1348 
+" clip-path="url(#pa503197622)" style="fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 257.103383 62.1348 
+L 263.103383 65.1348 
+L 257.103383 68.1348 
+z
+" clip-path="url(#pa503197622)" style="fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 363.529182 65.1348 
+Q 375.478906 65.1348 385.863383 65.1348 
+" clip-path="url(#pa503197622)" style="fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 379.863383 62.1348 
+L 385.863383 65.1348 
+L 379.863383 68.1348 
+z
+" clip-path="url(#pa503197622)" style="fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 431.28 96.101359 
+Q 431.28 117.803391 431.28 137.940174 
+" clip-path="url(#pa503197622)" style="fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 434.28 131.940174 
+L 431.28 137.940174 
+L 428.28 131.940174 
+z
+" clip-path="url(#pa503197622)" style="fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_13">
+    <path d="M 387.430818 170.4708 
+Q 375.481094 170.4708 365.096617 170.4708 
+" clip-path="url(#pa503197622)" style="fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 371.096617 173.4708 
+L 365.096617 170.4708 
+L 371.096617 167.4708 
+z
+" clip-path="url(#pa503197622)" style="fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_14">
+    <path d="M 314.1 139.504241 
+Q 314.1 117.802209 314.1 97.665426 
+" clip-path="url(#pa503197622)" style="fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 311.1 103.665426 
+L 314.1 97.665426 
+L 317.1 103.665426 
+z
+" clip-path="url(#pa503197622)" style="fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_15">
+    <path d="M 475.128135 75.756862 
+Q 490.828295 76.76309 501.227727 86.38335 
+" clip-path="url(#pa503197622)" style="fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 498.860512 80.106703 
+L 501.227727 86.38335 
+L 494.786081 84.511134 
+z
+" clip-path="url(#pa503197622)" style="fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="fill: currentColor; font: 700 12px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="57.42" y="61.07253" transform="rotate(-0 57.42 61.07253)">Dataset</text>
+   </g>
+   <g id="text_2">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="57.42" y="79.343166" transform="rotate(-0 57.42 79.343166)">example i</text>
+   </g>
+   <g id="text_3">
+    <text style="fill: currentColor; font: 700 12px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="185.76" y="61.07253" transform="rotate(-0 185.76 61.07253)">DataLoader</text>
+   </g>
+   <g id="text_4">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="185.76" y="79.343166" transform="rotate(-0 185.76 79.343166)">shuffled batches</text>
+   </g>
+   <g id="text_5">
+    <text style="fill: currentColor; font: 700 12px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="314.1" y="61.07253" transform="rotate(-0 314.1 61.07253)">Model</text>
+   </g>
+   <g id="text_6">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="314.1" y="79.343166" transform="rotate(-0 314.1 79.343166)">forward</text>
+   </g>
+   <g id="text_7">
+    <text style="fill: currentColor; font: 700 12px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="431.28" y="61.07253" transform="rotate(-0 431.28 61.07253)">Loss</text>
+   </g>
+   <g id="text_8">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="431.28" y="79.343166" transform="rotate(-0 431.28 79.343166)">compare with y</text>
+   </g>
+   <g id="text_9">
+    <text style="fill: currentColor; font: 700 12px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="431.28" y="166.40853" transform="rotate(-0 431.28 166.40853)">backward</text>
+   </g>
+   <g id="text_10">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="431.28" y="184.679166" transform="rotate(-0 431.28 184.679166)">fill .grad</text>
+   </g>
+   <g id="text_11">
+    <text style="fill: currentColor; font: 700 12px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="314.1" y="166.40853" transform="rotate(-0 314.1 166.40853)">Optimiser</text>
+   </g>
+   <g id="text_12">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="314.1" y="184.547057" transform="rotate(-0 314.1 184.547057)">step, zero_grad</text>
+   </g>
+   <g id="text_13">
+    <text style="fill: currentColor; font: 700 12px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="527.535" y="113.74053" transform="rotate(-0 527.535 113.74053)">Validate</text>
+   </g>
+   <g id="text_14">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="527.535" y="132.011166" transform="rotate(-0 527.535 132.011166)">each epoch</text>
+   </g>
+   <g id="text_15">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="252.72" y="56.18124" transform="rotate(-0 252.72 56.18124)">x, y</text>
+   </g>
+   <g id="text_16">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="375.48" y="56.18124" transform="rotate(-0 375.48 56.18124)">ŷ</text>
+   </g>
+   <g id="text_17">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="442.44" y="117.8028" transform="rotate(-0 442.44 117.8028)">L</text>
+   </g>
+   <g id="text_18">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="375.48" y="161.51724" transform="rotate(-0 375.48 161.51724)">∇θL</text>
+   </g>
+   <g id="text_19">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="342" y="117.8028" transform="rotate(-0 342 117.8028)">update θ</text>
+   </g>
+   <g id="text_20">
+    <text style="fill: currentColor; font: italic 10px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(129.467031 125.038787)">repeat for every batch</text>
+    <text style="fill: currentColor; font: italic 10px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(153.859219 136.2366)">= one epoch</text>
+   </g>
+   <g id="text_21">
+    <text style="fill: currentColor; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(507.603656 169.409194)">keep the</text>
+    <text style="fill: currentColor; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(498.575531 179.487225)">best weights</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pa503197622">
+   <rect x="7.2" y="7.2" width="558" height="210.672"/>
+  </clipPath>
+ </defs>
+</svg>

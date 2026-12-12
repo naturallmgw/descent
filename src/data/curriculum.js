@@ -81,10 +81,10 @@ export const T = [
 ['l22','Reinforcement learning basics','a','Agents, states, actions and rewards; Markov decision processes; the Bellman equation; Q-learning; exploration','A Q-learning agent that learns to cross a grid world','reinforcement-learning'],
 ]},
 {id:'d',code:'D',depth:'800 m',name:'Deep learning',short:'Deep learning',blurb:'Neural networks from a single neuron to transformers and diffusion. Each idea is built in NumPy first, so you see every number, then rewritten in PyTorch the way it is done in practice.',mods:[
-['d1','From neurons to networks','b','The perceptron; layers and the multilayer perceptron; activation functions and why they must be non-linear; universal approximation','A perceptron that learns AND, and why it cannot learn XOR'],
+['d1','From neurons to networks','b','The perceptron; layers and the multilayer perceptron; activation functions and why they must be non-linear; universal approximation','A perceptron that learns AND, and why it cannot learn XOR','neurons-to-networks'],
 ['d2','A neural network from scratch','i','The forward pass; loss; backpropagation as the chain rule; gradients for every weight; training with gradient descent','A two-layer network in NumPy that learns curved boundaries, then the same in PyTorch','backprop','m5'],
-['d3','PyTorch fundamentals','i','Tensors and devices; autograd; nn.Module; Dataset and DataLoader; the training loop; saving and loading','A clean, reusable PyTorch training loop for any model'],
-['d4','Losses and optimisers','i','MSE and cross-entropy; SGD, momentum, RMSProp and Adam; learning-rate schedules and warm-up','Compare optimisers on the same network and plot the curves'],
+['d3','PyTorch fundamentals','i','Tensors and devices; autograd; nn.Module; Dataset and DataLoader; the training loop; saving and loading','A clean, reusable PyTorch training loop for any model','pytorch-fundamentals'],
+['d4','Losses and optimisers','i','MSE and cross-entropy; SGD, momentum, RMSProp and Adam; learning-rate schedules and warm-up','Compare optimisers on the same network and plot the curves','losses-and-optimisers'],
 ['d5','Training deep networks','a','Weight initialisation (Xavier, He); vanishing and exploding gradients; batch normalisation; layer normalisation; gradient clipping','Train a 20-layer network that fails, then fix it'],
 ['d6','Regularisation','i','Weight decay; dropout; data augmentation; early stopping; label smoothing','Cut overfitting in half on a small image dataset'],
 ['d7','Convolutional networks','i','Convolution as pattern matching; kernels, padding and stride; pooling; receptive fields; parameter sharing','A convolution from scratch, then LeNet on handwritten digits'],

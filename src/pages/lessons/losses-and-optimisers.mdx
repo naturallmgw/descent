@@ -1,0 +1,506 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Losses and optimisers
+module: d4
+meta: About 70 minutes · MSE, MAE, Huber and cross-entropy · SGD, momentum, Nesterov, RMSProp, Adam, AdamW · schedules and warm-up · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'Training a network means choosing two things besides the network itself: what counts as a mistake (the loss) and how to step downhill (the optimiser). This lesson derives the common losses, builds SGD, momentum, RMSProp and Adam from scratch, races them on a deliberately awkward valley and on a real network, and shows how the learning rate and its schedule decide whether training works at all.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Four ways down the same valley
+
+<Fig name="d4-paths" wide caption="<b>Sixty steps on a ravine.</b> The loss $\tfrac12(w_1^2 + 50 w_2^2)$ is 50 times steeper across the valley than along it. Each panel starts at the black dot; the star is the minimum. Plain SGD must keep its rate small enough not to explode across the valley, so it crawls along it. Momentum builds up speed along the valley and overshoots. RMSProp scales each direction separately and heads straight along the floor, then walks along it at a fixed pace. Adam combines both ideas." />
+
+You met momentum, RMSProp and Adam on a smooth two-variable function in M6. This lesson adds what changes in deep learning: noisy mini-batch gradients, the stability limit that sets the learning rate, Nesterov, bias correction, AdamW, schedules, and a real network to train.
+
+Every optimiser here follows the gradient, the direction in which the loss rises fastest, the other way. They differ in two things: how much they remember of earlier gradients, and whether every weight gets the same step size. Real loss surfaces have ravines like this one in millions of directions at once, which is why those two choices matter so much.
+
+## <span class="sec-tag">The theory</span>What to minimise
+
+A loss turns the gap between a prediction $\hat y$ and a target $y$ into one number. The choice is not cosmetic: the loss decides which mistakes the model cares about, and its gradient is the only signal that reaches the weights.
+
+### Regression losses
+
+With residual $r = \hat y - y$ over $n$ examples:
+
+| loss | formula | gradient $\partial L / \partial \hat y_i$ | the best constant prediction |
+|---|---|---|---|
+| mean squared error (MSE) | $\frac1n \sum r_i^2$ | $\frac2n r_i$ | the mean |
+| mean absolute error (MAE) | $\frac1n \sum \lvert r_i\rvert$ | $\frac1n \operatorname{sign}(r_i)$ | the median |
+| Huber, threshold $\delta$ | $\tfrac12 r^2$ if $\lvert r\rvert<\delta$, else $\delta(\lvert r\rvert - \tfrac12\delta)$ | $\frac1n \operatorname{clip}(r_i, -\delta, \delta)$ | between the two |
+
+MSE is the negative log-likelihood of Gaussian noise (L2 and M9 showed this), so it is right when errors are bell-shaped. Its gradient grows with the error, so one wild outlier can pull harder than a hundred good points. MAE gives every point the same pull, whatever its error, which makes it robust but gives it a constant, jumpy gradient even at the optimum. Huber is squared near zero and linear far away: smooth where it matters, robust where it matters.
+
+### Classification: cross-entropy
+
+For classes $1 \dots C$ a network outputs scores (logits) $z$, and softmax turns them into probabilities $p_k = e^{z_k} / \sum_j e^{z_j}$. **Cross-entropy** is the negative log probability given to the true class $t$:
+
+$$
+L = -\log p_t, \qquad \frac{\partial L}{\partial z_k} = p_k - [k = t].
+$$
+
+That gradient is the whole reason classifiers use it. Softmax and log cancel, so the gradient is simply "predicted minus actual": close to $-1$ for the true class when the model is confidently wrong, close to 0 when it is right. Squared error on the probabilities has to pass through the softmax's slope as well, and that slope vanishes exactly when the model is confidently wrong. Cell 2 measures the difference, and M10 derives cross-entropy from information theory. Binary cross-entropy is the $C = 2$ case with a sigmoid, and its gradient is $p - y$.
+
+<Callout kind="core" title="Losses are likelihoods">
+MSE assumes Gaussian noise, MAE assumes Laplace noise, and cross-entropy assumes a categorical distribution. Minimising each is maximum likelihood (M9) under that assumption. When you choose a loss, you are stating what you believe about how the data was generated.
+</Callout>
+
+## <span class="sec-tag">The theory</span>How to step
+
+Write $g_t$ for the gradient of the loss on the current mini-batch at step $t$, and $\eta$ for the learning rate.
+
+**SGD.** $\theta \leftarrow \theta - \eta\, g_t$. Near a minimum the loss looks like a bowl with curvatures $h_1, \dots, h_d$ (the Hessian's eigenvalues, M4). Along a direction of curvature $h$, one step multiplies the error by $1 - \eta h$, so SGD is stable only if $\eta < 2 / h_{\max}$. The steepest direction sets the speed limit, and the flattest direction then moves at rate $\eta h_{\min}$. The ratio $h_{\max}/h_{\min}$, the **condition number**, is what makes training slow. The ravine above has condition number 50, so the limit is $\eta < 2/50 = 0.04$, and cell 3 shows $\eta = 0.041$ exploding.
+
+**Momentum.** Keep a velocity that remembers past gradients:
+
+$$
+v_t = \mu\, v_{t-1} + g_t, \qquad \theta \leftarrow \theta - \eta\, v_t.
+$$
+
+With $\mu = 0.9$, a gradient that keeps pointing the same way adds up to $1/(1-\mu) = 10$ times its size, while gradients that flip sign, the zig-zag across a ravine, largely cancel. Momentum is a heavy ball rolling downhill. **Nesterov momentum** takes the gradient at the point the velocity is about to carry you to, $\theta - \eta\mu v_{t-1}$, so it corrects an overshoot one step earlier.
+
+**Per-weight step sizes.** Different weights see gradients of very different sizes: an embedding for a rare word gets a gradient once in a while, a bias gets one every step. **AdaGrad** divides each weight's step by the root of its summed squared gradients. **RMSProp** uses a running average instead, so the step size does not shrink forever:
+
+$$
+s_t = \beta s_{t-1} + (1-\beta)\, g_t^2, \qquad \theta \leftarrow \theta - \eta\, \frac{g_t}{\sqrt{s_t} + \epsilon}.
+$$
+
+All operations are per weight. Steep directions, with big gradients, get divided by big numbers; flat ones by small numbers. Every weight moves at roughly the same speed, about $\eta$ per step.
+
+**Adam** is momentum plus RMSProp. It keeps running averages of the gradient and of its square:
+
+$$
+m_t = \beta_1 m_{t-1} + (1-\beta_1) g_t, \quad v_t = \beta_2 v_{t-1} + (1-\beta_2) g_t^2, \quad
+\theta \leftarrow \theta - \eta\, \frac{\hat m_t}{\sqrt{\hat v_t} + \epsilon},
+$$
+
+with defaults $\beta_1 = 0.9$, $\beta_2 = 0.999$, $\epsilon = 10^{-8}$. Both averages start at zero, so early on they are too small. **Bias correction** divides them by $1 - \beta^t$: at $t = 1$, $m_1 = 0.1\, g_1$ and $\hat m_1 = g_1$. Exercise 2 shows what happens without it.
+
+**AdamW.** Weight decay shrinks every weight a little each step, $\theta \leftarrow \theta - \eta\lambda\theta$. For SGD this is the same as adding $\tfrac{\lambda}{2}\lVert\theta\rVert^2$ to the loss (L2 regularisation, the ridge penalty of L3). For Adam it is not, because the L2 gradient $\lambda\theta$ would also be divided by $\sqrt{v}$, so weights with large gradients would barely be decayed. AdamW applies the decay directly, separately from the adaptive step. It is the default for transformers.
+
+<Callout kind="tip" title="Which optimiser?">
+Adam or AdamW with a learning rate around $10^{-3}$ is the safe first choice: it works with little tuning on almost anything. SGD with momentum, carefully tuned and scheduled, is still common for image models, where it often generalises slightly better. In both cases the learning rate matters more than the choice between them.
+</Callout>
+
+## <span class="sec-tag">The theory</span>The learning rate and its schedule
+
+The learning rate is the most important hyperparameter in deep learning. Too small and training crawls; too large and the loss jumps around or explodes. The good range spans roughly a factor of ten, and it is different for each optimiser: SGD on this lesson's network likes 0.1 to 1, Adam likes $10^{-3}$ to $10^{-2}$.
+
+The **learning-rate range test** finds it in one short run: start at a tiny rate, multiply it a little after every batch, and record the loss. The loss stays flat, then falls, then shoots up. A good rate sits a bit below the point where it shoots up, often a tenth of it.
+
+<Fig name="d4-schedules" caption="<b>Common schedules.</b> Step decay divides the rate at fixed epochs. Cosine decay lowers it smoothly to zero. Warm-up raises it from near zero over the first few epochs before decaying." />
+
+A **schedule** changes the rate during training. Early on, big steps make fast progress. Later, the noise of mini-batch gradients keeps a large-step optimiser bouncing around the minimum, and smaller steps let it settle. **Warm-up** solves a different problem: at the very start the weights are random, the gradients are large and unrepresentative, and Adam's running averages have seen only a few batches. A full-size step at that moment can throw the network into a region it never recovers from. Raising the rate gradually over the first few hundred or thousand steps avoids that, and is standard for transformers.
+
+## <span class="sec-tag">The code</span>Losses and optimisers in NumPy
+
+Everything below is NumPy. The optimisers share one interface, `step(params, grads)`, which updates a list of arrays in place, the same contract as `torch.optim`.
+
+<Run title="1. Three regression losses and four outliers">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+rng = np.random.default_rng(0)
+x = np.linspace(0, 10, 40)
+y = 2 * x + 1 + rng.normal(0, 0.5, 40)
+y[[5, 12, 30, 35]] += 25                              # four bad readings
+
+losses = {                                            # each returns (loss, d loss / d prediction)
+    "MSE":   lambda r: (np.mean(r**2), 2 * r / len(r)),
+    "MAE":   lambda r: (np.mean(np.abs(r)), np.sign(r) / len(r)),
+    "Huber": lambda r: (np.mean(np.where(np.abs(r) < 1, 0.5 * r**2, np.abs(r) - 0.5)),
+                        np.clip(r, -1, 1) / len(r)),
+}
+fits = {}
+for name, loss in losses.items():
+    w, b = 0.0, 0.0
+    for step in range(20000):
+        L, dr = loss(w * x + b - y)                   # r = prediction - target
+        w -= 0.02 * (dr * x).sum(); b -= 0.02 * dr.sum()
+    fits[name] = (w, b)
+    print(f"{name:5s}: slope {w:.2f}, intercept {b:.2f}")
+print("true line: slope 2.00, intercept 1.00")
+
+plt.scatter(x, y, s=14, color="grey")
+for name, (w, b) in fits.items():
+    plt.plot(x, w * x + b, label=name)
+plt.legend(); plt.title("The squared loss is pulled towards the outliers"); plt.show()
+```
+
+</Run>
+
+Four bad readings, each 25 too high, lift the squared-error line: its intercept is 3.03 instead of about 1. MAE and Huber both land within a few hundredths of the true line, slope 2.01 and 2.02, because a far-away point pulls on them no harder than a near one. If your data has outliers you cannot remove, Huber (`nn.HuberLoss` in PyTorch) is the usual compromise.
+
+<Run title="2. Why classifiers use cross-entropy, not squared error">
+
+```python
+sigmoid = lambda z: 1 / (1 + np.exp(-z))
+print("  z     p    dMSE/dz   dCE/dz      (the true label is 1)")
+for z in [-6, -2, 0, 2, 6]:
+    p = sigmoid(z)
+    print(f"{z:3d}  {p:.3f}  {2 * (p - 1) * p * (1 - p):8.4f}  {p - 1:7.3f}")
+
+# one neuron, confidently wrong, learning from one example
+for name, grad in [("MSE", lambda p: 2 * (p - 1) * p * (1 - p)), ("cross-entropy", lambda p: p - 1)]:
+    z, steps = -6.0, 0
+    while sigmoid(z) < 0.5:
+        z -= 1.0 * grad(sigmoid(z)); steps += 1
+    print(f"{name:13s}: {steps:4d} steps of size 1 to reach p = 0.5")
+```
+
+</Run>
+
+When the model says $p = 0.002$ for the true class, the squared-error gradient is $-0.0049$ and the cross-entropy gradient is $-0.998$: two hundred times stronger, at exactly the moment the model most needs to change. Starting from that confidently wrong answer, the neuron needs 214 steps to recover under squared error and 7 under cross-entropy. Notice also that the squared-error gradient is largest, $-0.25$, at $p = 0.5$, and shrinks again as the model gets more wrong.
+
+<Run title="3. Four optimisers from scratch, on a ravine">
+
+```python
+class SGD:                                            # momentum=0 gives plain SGD
+    def __init__(self, lr, momentum=0.0): self.lr, self.mu, self.v = lr, momentum, None
+    def step(self, params, grads):
+        if self.v is None: self.v = [np.zeros_like(p) for p in params]
+        for p, g, v in zip(params, grads, self.v):
+            v *= self.mu; v += g                      # v = mu * v + g
+            p -= self.lr * v
+
+class RMSProp:
+    def __init__(self, lr, beta=0.9, eps=1e-8): self.lr, self.beta, self.eps, self.s = lr, beta, eps, None
+    def step(self, params, grads):
+        if self.s is None: self.s = [np.zeros_like(p) for p in params]
+        for p, g, s in zip(params, grads, self.s):
+            s *= self.beta; s += (1 - self.beta) * g**2              # running mean of g squared
+            p -= self.lr * g / (np.sqrt(s) + self.eps)
+
+class Adam:
+    def __init__(self, lr, b1=0.9, b2=0.999, eps=1e-8):
+        self.lr, self.b1, self.b2, self.eps, self.m, self.v, self.t = lr, b1, b2, eps, None, None, 0
+    def step(self, params, grads):
+        if self.m is None: self.m = [np.zeros_like(p) for p in params]; self.v = [np.zeros_like(p) for p in params]
+        self.t += 1
+        for p, g, m, v in zip(params, grads, self.m, self.v):
+            m *= self.b1; m += (1 - self.b1) * g                     # first moment: the mean
+            v *= self.b2; v += (1 - self.b2) * g**2                  # second moment: the mean square
+            m_hat = m / (1 - self.b1**self.t); v_hat = v / (1 - self.b2**self.t)   # bias correction
+            p -= self.lr * m_hat / (np.sqrt(v_hat) + self.eps)
+
+f = lambda w: 0.5 * (w[0]**2 + 50 * w[1]**2)          # a ravine: 50 times steeper across than along
+grad_f = lambda w: np.array([w[0], 50 * w[1]])
+def descend(opt, steps=150):
+    w = [np.array([-9.0, 1.0])]; path = [w[0].copy()]
+    for _ in range(steps):
+        opt.step(w, [grad_f(w[0])]); path.append(w[0].copy())
+    return np.array(path)
+
+runs = {"SGD, lr 0.041": SGD(0.041), "SGD, lr 0.035": SGD(0.035), "momentum, lr 0.03": SGD(0.03, 0.9),
+        "RMSProp, lr 0.1": RMSProp(0.1), "Adam, lr 0.3": Adam(0.3)}
+print("loss after          10 steps   50 steps  150 steps")
+for name, opt in runs.items():
+    path = descend(opt)
+    print(f"{name:18s}" + "".join(f"{f(path[k]):11.2g}" for k in (10, 50, 150)))
+```
+
+</Run>
+
+The table shows each idea at work:
+
+- **SGD** at 0.041 is just over the limit of $2/50 = 0.04$, and the steep direction grows by a factor $\lvert 1 - 0.041 \times 50\rvert = 1.05$ every step until the loss passes $5 \times 10^{7}$. At 0.035 it is stable but slow: the gentle direction shrinks by only $1 - 0.035 = 0.965$ per step, so the loss is still about 1 after 50 steps.
+- **Momentum** at a smaller rate is far ahead after 10 steps (0.23) because speed builds up along the valley, then spends a while circling before it settles, reaching $10^{-5}$ by step 150.
+- **RMSProp** fixes the ravine's shape, but with a constant rate its steps never shrink, so it reaches the bottom at a walking pace and then jitters there (0.069 at step 150). In practice it is paired with a decaying schedule.
+- **Adam** gets both benefits and ends lowest, at $10^{-6}$.
+
+<Run title="4. The same optimisers on a real network">
+
+```python
+from sklearn.datasets import load_digits
+digits = load_digits()
+X, y = (digits.data / 16).astype(np.float32), digits.target
+perm = np.random.default_rng(0).permutation(len(X)); tr, va = perm[:1400], perm[1400:]
+
+def init(seed=0):                                     # 64 -> 64 ReLU -> 10, He initialisation
+    r = np.random.default_rng(seed)
+    return [r.normal(0, np.sqrt(2 / 64), (64, 64)).astype(np.float32), np.zeros(64, np.float32),
+            r.normal(0, np.sqrt(2 / 64), (64, 10)).astype(np.float32), np.zeros(10, np.float32)]
+def forward(P, x):
+    h = np.maximum(0, x @ P[0] + P[1]); return h, h @ P[2] + P[3]
+def softmax(z):
+    e = np.exp(z - z.max(1, keepdims=True)); return e / e.sum(1, keepdims=True)
+def loss_and_grads(P, x, t):
+    h, z = forward(P, x); p = softmax(z); n = len(t)
+    loss = -np.log(p[np.arange(n), t]).mean()
+    dz = p.copy(); dz[np.arange(n), t] -= 1; dz /= n                  # cross-entropy gradient: p - onehot
+    dh = dz @ P[2].T * (h > 0)
+    return loss, [x.T @ dh, dh.sum(0), h.T @ dz, dz.sum(0)]
+def evaluate(P, idx):
+    p = softmax(forward(P, X[idx])[1])
+    return -np.log(p[np.arange(len(idx)), y[idx]]).mean(), (p.argmax(1) == y[idx]).mean()
+def train(opt, epochs=15, seed=0, batch=64, schedule=None):
+    P = init(seed); r = np.random.default_rng(seed); hist = []
+    for ep in range(epochs):
+        if schedule: opt.lr = schedule(ep)
+        order = r.permutation(tr)
+        for s in range(0, len(order), batch):
+            b = order[s:s + batch]
+            _, G = loss_and_grads(P, X[b], y[b]); opt.step(P, G)
+        hist.append((evaluate(P, tr)[0], *evaluate(P, va)))
+    return np.array(hist)                              # columns: train loss, val loss, val accuracy
+
+configs = {"SGD 0.05": lambda: SGD(0.05), "SGD 0.5": lambda: SGD(0.5),
+           "momentum 0.05": lambda: SGD(0.05, 0.9), "RMSProp 1e-3": lambda: RMSProp(1e-3),
+           "Adam 1e-3": lambda: Adam(1e-3), "Adam 1e-2": lambda: Adam(1e-2)}
+print("after 15 epochs   train loss  val loss  val accuracy")
+for name, make in configs.items():
+    h = train(make())
+    plt.plot(range(1, 16), h[:, 1], label=name)
+    print(f"{name:15s}{h[-1, 0]:12.3f}{h[-1, 1]:10.3f}{h[-1, 2]:13.1%}")
+plt.yscale("log"); plt.xlabel("epoch"); plt.ylabel("validation loss"); plt.legend(); plt.show()
+```
+
+</Run>
+
+Every optimiser reaches 94–98% on this small network, and the ranking is mostly about the learning rate, not the algorithm. Plain SGD at 0.05 is clearly too slow (94.0%, and its training loss is still falling); ten times the rate gets it to 96.0%. Adam at its textbook default of $10^{-3}$ is also on the slow side here, while Adam at $10^{-2}$ is the best of the six at 98.2%. Momentum at 0.05 reaches 97.2%. Judging an optimiser by one learning rate each is the most common mistake in comparisons like this, which is what the next cell fixes.
+
+<Run title="5. Every optimiser has a good range of learning rates">
+
+```python
+grid = {"SGD": (lambda lr: SGD(lr), [0.03, 0.1, 0.3, 1.0]),
+        "momentum": (lambda lr: SGD(lr, 0.9), [0.01, 0.03, 0.1, 0.3]),
+        "RMSProp": (lambda lr: RMSProp(lr), [1e-4, 1e-3, 3e-3, 1e-2]),
+        "Adam": (lambda lr: Adam(lr), [1e-4, 1e-3, 3e-3, 1e-2])}
+for name, (make, rates) in grid.items():
+    results = [f"{lr:g}: {train(make(lr))[-1, 2]:.1%}" for lr in rates]
+    print(f"{name:9s}", " | ".join(results))
+
+# learning-rate range test: one short run, raising the rate a little every batch
+P = init(0); opt = SGD(1e-4, 0.9); r = np.random.default_rng(0)
+rates = np.geomspace(1e-4, 10, 100); batch_losses = []
+for lr in rates:
+    b = r.choice(tr, 64, replace=False); opt.lr = lr
+    L, G = loss_and_grads(P, X[b], y[b]); opt.step(P, G); batch_losses.append(L)
+batch_losses = np.array(batch_losses)
+best = rates[np.argmin(batch_losses)]
+print(f"range test: loss falls fastest up to lr about {best:.2f}, then blows up")
+plt.semilogx(rates, np.minimum(batch_losses, 6)); plt.xlabel("learning rate"); plt.ylabel("batch loss")
+plt.title("Range test for momentum SGD"); plt.show()
+```
+
+</Run>
+
+Swept properly, all four reach about 98% at their best rate (momentum 98.7%, Adam and RMSProp 98.2% and 98.0%, SGD 97.0%), and all four fall apart when the rate is ten times too small: Adam and RMSProp at $10^{-4}$ manage only 58–59% in 15 epochs. Notice how differently the good ranges sit: around 0.1–1 for SGD and $10^{-3}$–$10^{-2}$ for the adaptive methods, which divide by $\sqrt{v}$ and so take steps of about $\eta$ regardless of the gradient's size.
+
+The range test gets close to this from a single run of 100 batches. The batch loss falls fastest around a rate of 0.2–0.3 and then explodes once the rate passes about 1, so a tenth of the blow-up point, 0.1, is a safe pick, and the sweep confirms it (98.2%).
+
+<Run title="6. Learning-rate schedules">
+
+```python
+E = 30
+def make_schedules(base):
+    return {
+        "constant":           lambda ep: base,
+        "step (÷10 at 20)":   lambda ep: base * (0.1 if ep >= 20 else 1),
+        "cosine":             lambda ep: base * 0.5 * (1 + np.cos(np.pi * ep / E)),
+        "warm-up 3 + cosine": lambda ep: base * (ep + 1) / 3 if ep < 3
+                                         else base * 0.5 * (1 + np.cos(np.pi * (ep - 3) / (E - 3))),
+    }
+for base in (0.1, 1.0):
+    print(f"momentum SGD, peak lr {base}, 30 epochs, 3 seeds:  mean val accuracy (worst seed)")
+    for name, sched in make_schedules(base).items():
+        accs = [train(SGD(base, 0.9), epochs=E, seed=s, schedule=sched)[-1, 2] for s in range(3)]
+        print(f"   {name:20s} {np.mean(accs):6.1%}  ({min(accs):.1%})")
+```
+
+</Run>
+
+At a sensible peak rate of 0.1 the schedule barely matters on a problem this small: all four finish within half a point of each other, with step decay slightly ahead at 98.5%. On large models trained for days, decaying the rate typically gives a clear final gain, but you would not see it here.
+
+At a peak rate of 1.0 the picture changes completely. Starting at full speed, the first few batches throw the network somewhere it cannot recover from, and the three schedules without warm-up average 54–57%, with one run at 28%. The same peak rate reached gently over three epochs gives 92.9%. That is what warm-up is for: it lets you use a higher peak rate safely, and it matters most for large models such as transformers, where the early gradients are especially unreliable.
+
+## <span class="sec-tag">The code</span>The same in PyTorch
+
+For your own computer (`pip install torch scikit-learn`). Every optimiser above is one line in `torch.optim`, each with the same `zero_grad()` and `step()`, and schedules live in `torch.optim.lr_scheduler`. This version steps the schedule once per batch, as large models usually do, with a linear warm-up over 3 epochs and cosine decay after it.
+
+```python
+import math, torch
+from torch import nn
+from torch.utils.data import TensorDataset, DataLoader
+from sklearn.datasets import load_digits
+
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32); y = torch.tensor(digits.target)
+perm = torch.randperm(len(X), generator=torch.Generator().manual_seed(0))
+train_ds, val_ds = TensorDataset(X[perm[:1400]], y[perm[:1400]]), TensorDataset(X[perm[1400:]], y[perm[1400:]])
+val_loader = DataLoader(val_ds, batch_size=512)
+
+def accuracy(model):
+    model.eval()
+    with torch.no_grad():
+        return sum((model(xb).argmax(1) == yb).sum().item() for xb, yb in val_loader) / len(val_ds)
+
+def run(make_opt, epochs=30, warmup=3, seed=0):
+    torch.manual_seed(seed)
+    model = nn.Sequential(nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 10))
+    loader = DataLoader(train_ds, batch_size=64, shuffle=True)
+    opt = make_opt(model.parameters())
+    total = epochs * len(loader)
+    def lr_factor(step):                              # linear warm-up, then cosine decay, per batch
+        if step < warmup * len(loader): return (step + 1) / (warmup * len(loader))
+        progress = (step - warmup * len(loader)) / (total - warmup * len(loader))
+        return 0.5 * (1 + math.cos(math.pi * progress))
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_factor)
+    loss_fn = nn.CrossEntropyLoss()                   # for regression: nn.MSELoss(), nn.L1Loss(), nn.HuberLoss()
+    for epoch in range(epochs):
+        model.train()
+        for xb, yb in loader:
+            loss = loss_fn(model(xb), yb)
+            opt.zero_grad(); loss.backward(); opt.step()
+            sched.step()                              # the schedule moves once per batch
+    return accuracy(model)
+
+optimisers = {
+    "SGD":      lambda p: torch.optim.SGD(p, lr=0.5),
+    "momentum": lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9),
+    "Nesterov": lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, nesterov=True),
+    "RMSProp":  lambda p: torch.optim.RMSprop(p, lr=3e-3),
+    "Adam":     lambda p: torch.optim.Adam(p, lr=1e-2),
+    "AdamW":    lambda p: torch.optim.AdamW(p, lr=1e-2, weight_decay=0.1),
+}
+for name, make in optimisers.items():
+    print(f"{name:9s} validation accuracy after 30 epochs: {run(make):.1%}")
+```
+
+All six land between 95% and 97% on the 397 validation digits. That is a point or two below the NumPy runs because PyTorch's default initialisation and the random split differ (D3 explains the initialisation), not because of the optimisers. Built-in schedules worth knowing are `StepLR`, `CosineAnnealingLR` and `OneCycleLR`, which combines warm-up and decay in one.
+
+<Callout kind="warn" title="Where weight decay goes">
+`torch.optim.Adam(params, weight_decay=...)` adds an L2 term to the gradient, which interacts badly with the adaptive step. For decoupled weight decay, use `torch.optim.AdamW`.
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="optim"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Nesterov momentum
+
+Implement Nesterov momentum, which takes the gradient at the look-ahead point $\theta - \eta\mu v$, and compare it with ordinary momentum on the ravine at learning rates 0.02 and 0.03 with $\mu = 0.9$. Which is faster? Which is more fragile?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+class Nesterov(SGD):
+    def step(self, params, grads_at):                 # grads_at(params) returns gradients at any point
+        if self.v is None: self.v = [np.zeros_like(p) for p in params]
+        ahead = [p - self.lr * self.mu * v for p, v in zip(params, self.v)]
+        for p, g, v in zip(params, grads_at(ahead), self.v):
+            v *= self.mu; v += g
+            p -= self.lr * v
+
+def descend_nesterov(opt, steps=150):
+    w = [np.array([-9.0, 1.0])]; path = [w[0].copy()]
+    for _ in range(steps):
+        opt.step(w, lambda ps: [grad_f(ps[0])]); path.append(w[0].copy())
+    return np.array(path)
+
+print("loss after              10 steps   50 steps  150 steps")
+for lr in (0.02, 0.03):
+    for name, path in [("momentum", descend(SGD(lr, 0.9))), ("Nesterov", descend_nesterov(Nesterov(lr, 0.9)))]:
+        print(f"{name:9s} lr {lr}  " + "".join(f"{f(path[k]):11.2g}" for k in (10, 50, 150)))
+```
+
+</details>
+
+At 0.02 Nesterov is ahead (0.088 against 0.28 after 50 steps), because looking ahead damps the zig-zag across the valley one step earlier. At 0.03 it explodes, while ordinary momentum is fine. Looking ahead makes the steep direction effectively steeper: for this quadratic, momentum is stable while $\eta h < 2(1 + \mu) = 3.8$, Nesterov only while $\eta h < 2(1+\mu)/(1+2\mu) \approx 1.36$, and here $\eta h = 0.03 \times 50 = 1.5$. Faster but with a narrower safe range is a common trade-off.
+
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Adam without bias correction
+
+Remove the bias correction from Adam. How much bigger than $\eta$ is the step at steps 1, 10, 100 and 1,000? What happens on the ravine?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+class AdamNoCorrection(Adam):
+    def step(self, params, grads):
+        if self.m is None: self.m = [np.zeros_like(p) for p in params]; self.v = [np.zeros_like(p) for p in params]
+        for p, g, m, v in zip(params, grads, self.m, self.v):
+            m *= self.b1; m += (1 - self.b1) * g
+            v *= self.b2; v += (1 - self.b2) * g**2
+            p -= self.lr * m / (np.sqrt(v) + self.eps)
+
+for t in (1, 10, 100, 1000):                          # how much bigger the uncorrected step is
+    print(f"step {t:4d}: uncorrected step is {(1 - 0.9**t) / np.sqrt(1 - 0.999**t):.2f} times the corrected one")
+for name, opt in [("with correction", Adam(0.3)), ("without", AdamNoCorrection(0.3))]:
+    path = descend(opt)
+    first = np.abs(path[1] - path[0])
+    print(f"{name:16s} first step {first.round(2)}  loss after 10/50/150 steps:",
+          " ".join(f"{f(path[k]):.2g}" for k in (10, 50, 150)))
+```
+
+</details>
+
+Without correction, $m$ starts at $0.1\,g$ and $v$ at $0.001\,g^2$, so the first step is $0.1/\sqrt{0.001} = 3.16$ times the intended size. Because $v$'s average forgets more slowly than $m$'s, the ratio keeps growing to 6.5 around step 10 and only comes back near 1 after thousands of steps. That is the opposite of warm-up: the largest steps come exactly when the gradient estimates are worst. On this smooth ravine the bigger steps happen to help (0.033 against 0.17 at step 50), which is why the bug can go unnoticed; on a real network at a learning rate near the edge, the same oversized early steps are what make training diverge.
+
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>AdamW versus L2 in Adam
+
+Write AdamW (decay the weight matrices directly) and an "Adam with L2" that adds $\lambda\theta$ to the gradient instead. Train the digits network for 30 epochs at $\eta = 10^{-2}$ with each and compare validation accuracy and the size of the weights.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+class AdamW(Adam):
+    def __init__(self, lr, weight_decay=0.01, **kw):
+        super().__init__(lr, **kw); self.wd = weight_decay
+    def step(self, params, grads):
+        for p in params[0::2]:                         # decay the weight matrices, not the biases
+            p -= self.lr * self.wd * p
+        super().step(params, grads)
+
+class AdamL2(Adam):                                   # "weight decay" added to the gradient instead
+    def __init__(self, lr, weight_decay=0.01, **kw):
+        super().__init__(lr, **kw); self.wd = weight_decay
+    def step(self, params, grads):
+        grads = [g + self.wd * p if i % 2 == 0 else g for i, (p, g) in enumerate(zip(params, grads))]
+        super().step(params, grads)
+
+def train_and_measure(opt, epochs=30):
+    P = init(0); r = np.random.default_rng(0)
+    for ep in range(epochs):
+        order = r.permutation(tr)
+        for s in range(0, len(order), 64):
+            b = order[s:s + 64]; opt.step(P, loss_and_grads(P, X[b], y[b])[1])
+    return evaluate(P, va)[1], np.sqrt(sum((p**2).sum() for p in P[0::2]))
+
+for name, opt in [("Adam", Adam(1e-2)), ("Adam + L2 1e-2", AdamL2(1e-2, 1e-2)), ("AdamW 0.1", AdamW(1e-2, 0.1)), ("AdamW 1.0", AdamW(1e-2, 1.0))]:
+    acc, norm = train_and_measure(opt)
+    print(f"{name:15s} val accuracy {acc:.1%}, weight norm {norm:.1f}")
+```
+
+</details>
+
+With no decay the weight matrices grow to a norm of 24.4. L2 at $\lambda = 0.01$ shrinks them hard, to 8.5, and costs accuracy (97.0%): because the extra gradient $\lambda\theta$ is divided by $\sqrt v$, weights whose gradients are tiny are decayed far more strongly than the rest. AdamW decays every weight by the same fraction, $\eta\lambda$ per step; at $\lambda = 0.1$ it shrinks the norm to 19.1 with no loss in accuracy (98.2%), and at $\lambda = 1$ to 11.1 at 97.7%. On a dataset this small, decay does not raise accuracy; its benefit shows on larger models that would otherwise overfit (D6).
+
+</div>
+
+## Summary
+
+- **The loss is a modelling choice.** MSE assumes Gaussian noise and is pulled by outliers; MAE assumes Laplace noise and is robust; Huber is in between. Classifiers use **cross-entropy**, whose gradient $p - y$ stays strong when the model is confidently wrong.
+- **SGD** is stable only for $\eta < 2/h_{\max}$, so the steepest direction caps the rate and the flattest direction then crawls; the **condition number** sets the pace.
+- **Momentum** accumulates consistent gradients and cancels oscillating ones; **Nesterov** looks ahead and damps faster but has a narrower stable range.
+- **RMSProp** and **Adam** give every weight its own step size by dividing by a running root-mean-square gradient. Adam's **bias correction** keeps early steps the right size. **AdamW** decouples weight decay from the adaptive step.
+- **The learning rate matters more than the optimiser.** Compare optimisers at their own best rates; a **range test** finds a good rate in one short run.
+- **Schedules** lower the rate as training proceeds; **warm-up** raises it gently at the start so a higher peak rate is safe.
