@@ -73,7 +73,7 @@ function setup(box) {
   const ed = document.createElement('div'); ed.className = 'ed';
   ed.innerHTML = `<pre aria-hidden="true"><code></code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Python code, editable"></textarea>`;
   const ta = $('textarea', ed), hl = $('pre code', ed);
-  const paint = () => { hl.innerHTML = highlight(ta.value); ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+  const paint = () => { hl.innerHTML = highlight(ta.value); ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; ta.style.height = (ta.scrollHeight + ta.offsetHeight - ta.clientHeight) + 'px'; };
   ta.value = code;
   $('.run-src', box).replaceChildren(ed);
   paint();

@@ -236,6 +236,10 @@ pre:hover .copy, pre .copy:focus { opacity: 1; }
 .ed pre, .ed textarea { margin: 0; padding: 16px 18px; font: inherit; white-space: pre; tab-size: 4; overflow: hidden; border: 0; }
 .ed pre { position: absolute; inset: 0; pointer-events: none; color: var(--code-ink); }
 .ed textarea { position: relative; display: block; width: 100%; resize: none; background: transparent; color: transparent; caret-color: #ffd43b; outline: none; overflow-x: auto; min-height: 60px; }
+.ed textarea, .run-out, pre.astro-code { scrollbar-width: thin; scrollbar-color: #3b4261 transparent; }
+.ed textarea::-webkit-scrollbar, .run-out::-webkit-scrollbar { height: 8px; width: 8px; }
+.ed textarea::-webkit-scrollbar-thumb, .run-out::-webkit-scrollbar-thumb { background: #3b4261; border-radius: 4px; }
+.ed textarea::-webkit-scrollbar-track, .run-out::-webkit-scrollbar-track { background: transparent; }
 .ed textarea::selection { background: rgba(122,162,247,.35); color: transparent; }
 .ed:focus-within { box-shadow: inset 0 0 0 2px #3d59a1; }
 .tk-k { color: #bb9af7; } .tk-s { color: #9ece6a; } .tk-n { color: #ff9e64; } .tk-c { color: #565f89; font-style: italic; } .tk-b { color: #2ac3de; } .tk-f { color: #7aa2f7; } .tk-d { color: #e0af68; } .tk-o { color: #89ddff; } .tk-self { color: #f7768e; }
