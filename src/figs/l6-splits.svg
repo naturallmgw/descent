@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"  viewBox="0 0 572.4 230.616" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-12T13:32:03.967998</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 230.616 
+L 572.4 230.616 
+L 572.4 0 
+L 0 0 
+L 0 230.616 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 7.2 65.544 
+L 323.4 65.544 
+L 323.4 34.656 
+L 7.2 34.656 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 326.057143 65.544 
+L 429.685714 65.544 
+L 429.685714 34.656 
+L 326.057143 34.656 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #f97316; opacity: 0.35"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 432.342857 65.544 
+L 535.971429 65.544 
+L 535.971429 34.656 
+L 432.342857 34.656 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #ec4899; opacity: 0.35"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 7.2 118.74 
+L 89.571429 118.74 
+L 89.571429 101.58 
+L 7.2 101.58 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #f97316; opacity: 0.6"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 92.228571 118.74 
+L 174.6 118.74 
+L 174.6 101.58 
+L 92.228571 101.58 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 177.257143 118.74 
+L 259.628571 118.74 
+L 259.628571 101.58 
+L 177.257143 101.58 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 262.285714 118.74 
+L 344.657143 118.74 
+L 344.657143 101.58 
+L 262.285714 101.58 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 347.314286 118.74 
+L 429.685714 118.74 
+L 429.685714 101.58 
+L 347.314286 101.58 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 7.2 140.0184 
+L 89.571429 140.0184 
+L 89.571429 122.8584 
+L 7.2 122.8584 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 92.228571 140.0184 
+L 174.6 140.0184 
+L 174.6 122.8584 
+L 92.228571 122.8584 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #f97316; opacity: 0.6"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 177.257143 140.0184 
+L 259.628571 140.0184 
+L 259.628571 122.8584 
+L 177.257143 122.8584 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_13">
+    <path d="M 262.285714 140.0184 
+L 344.657143 140.0184 
+L 344.657143 122.8584 
+L 262.285714 122.8584 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_14">
+    <path d="M 347.314286 140.0184 
+L 429.685714 140.0184 
+L 429.685714 122.8584 
+L 347.314286 122.8584 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_15">
+    <path d="M 7.2 161.2968 
+L 89.571429 161.2968 
+L 89.571429 144.1368 
+L 7.2 144.1368 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_16">
+    <path d="M 92.228571 161.2968 
+L 174.6 161.2968 
+L 174.6 144.1368 
+L 92.228571 144.1368 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_17">
+    <path d="M 177.257143 161.2968 
+L 259.628571 161.2968 
+L 259.628571 144.1368 
+L 177.257143 144.1368 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #f97316; opacity: 0.6"/>
+   </g>
+   <g id="patch_18">
+    <path d="M 262.285714 161.2968 
+L 344.657143 161.2968 
+L 344.657143 144.1368 
+L 262.285714 144.1368 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_19">
+    <path d="M 347.314286 161.2968 
+L 429.685714 161.2968 
+L 429.685714 144.1368 
+L 347.314286 144.1368 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_20">
+    <path d="M 7.2 182.5752 
+L 89.571429 182.5752 
+L 89.571429 165.4152 
+L 7.2 165.4152 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_21">
+    <path d="M 92.228571 182.5752 
+L 174.6 182.5752 
+L 174.6 165.4152 
+L 92.228571 165.4152 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_22">
+    <path d="M 177.257143 182.5752 
+L 259.628571 182.5752 
+L 259.628571 165.4152 
+L 177.257143 165.4152 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_23">
+    <path d="M 262.285714 182.5752 
+L 344.657143 182.5752 
+L 344.657143 165.4152 
+L 262.285714 165.4152 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #f97316; opacity: 0.6"/>
+   </g>
+   <g id="patch_24">
+    <path d="M 347.314286 182.5752 
+L 429.685714 182.5752 
+L 429.685714 165.4152 
+L 347.314286 165.4152 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_25">
+    <path d="M 7.2 203.8536 
+L 89.571429 203.8536 
+L 89.571429 186.6936 
+L 7.2 186.6936 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_26">
+    <path d="M 92.228571 203.8536 
+L 174.6 203.8536 
+L 174.6 186.6936 
+L 92.228571 186.6936 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_27">
+    <path d="M 177.257143 203.8536 
+L 259.628571 203.8536 
+L 259.628571 186.6936 
+L 177.257143 186.6936 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_28">
+    <path d="M 262.285714 203.8536 
+L 344.657143 203.8536 
+L 344.657143 186.6936 
+L 262.285714 186.6936 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #3b82f6; opacity: 0.35"/>
+   </g>
+   <g id="patch_29">
+    <path d="M 347.314286 203.8536 
+L 429.685714 203.8536 
+L 429.685714 186.6936 
+L 347.314286 186.6936 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #f97316; opacity: 0.6"/>
+   </g>
+   <g id="patch_30">
+    <path d="M 535.971429 202.824 
+L 562.542857 202.824 
+L 562.542857 101.58 
+L 535.971429 101.58 
+z
+" clip-path="url(#pe6c2eaa6be)" style="fill: #ec4899; opacity: 0.35"/>
+   </g>
+   <g id="text_1">
+    <text style="fill: currentColor; font: 700 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="7.2" y="20.928" transform="rotate(-0 7.2 20.928)">Hold-out: three sets</text>
+   </g>
+   <g id="text_2">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="166.628571" y="52.721406" transform="rotate(-0 166.628571 52.721406)">training: fit the parameters</text>
+   </g>
+   <g id="text_3">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="379.2" y="52.721406" transform="rotate(-0 379.2 52.721406)">validation: choose</text>
+   </g>
+   <g id="text_4">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="485.485714" y="52.721406" transform="rotate(-0 485.485714 52.721406)">test: once, last</text>
+   </g>
+   <g id="text_5">
+    <text style="fill: currentColor; font: 700 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="7.2" y="89.568" transform="rotate(-0 7.2 89.568)">5-fold cross-validation on the training data (the test set stays locked away)</text>
+   </g>
+   <g id="text_6">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="440.314286" y="112.781406" transform="rotate(-0 440.314286 112.781406)">fold 1: score s1</text>
+   </g>
+   <g id="text_7">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="440.314286" y="134.059806" transform="rotate(-0 440.314286 134.059806)">fold 2: score s2</text>
+   </g>
+   <g id="text_8">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="440.314286" y="155.338206" transform="rotate(-0 440.314286 155.338206)">fold 3: score s3</text>
+   </g>
+   <g id="text_9">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="440.314286" y="176.616606" transform="rotate(-0 440.314286 176.616606)">fold 4: score s4</text>
+   </g>
+   <g id="text_10">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="440.314286" y="197.895006" transform="rotate(-0 440.314286 197.895006)">fold 5: score s5</text>
+   </g>
+   <g id="text_11">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(551.878549 160.465484) rotate(-90)">test</text>
+   </g>
+   <g id="text_12">
+    <text style="fill: currentColor; font: 10px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="7.2" y="218.268" transform="rotate(-0 7.2 218.268)">Cross-validation score = average of s1 … s5. Every example is used for validation exactly once.</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pe6c2eaa6be">
+   <rect x="7.2" y="7.2" width="558" height="216.216"/>
+  </clipPath>
+ </defs>
+</svg>

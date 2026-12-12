@@ -1,0 +1,308 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Evaluating models
+module: l5
+meta: About 50 minutes · Choosing the right number to trust · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'A single accuracy figure can hide a useless model. This lesson takes apart the ways a classifier can be right and wrong, with the confusion matrix, precision, recall, F1 and the ROC curve, and covers the regression metrics MAE, RMSE and R². It ends with the kind of metrics report a medical screening test would need before anyone should rely on it.'
+next: { href: 'lessons/bias-variance-and-validation/', label: 'Next lesson: bias, variance and validation' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Four ways to be right or wrong
+
+A yes/no classifier can be wrong in two different ways, and they rarely cost the same. Missing a cancer is not the same mistake as sending a healthy person for one more scan. The **confusion matrix** counts each kind separately.
+
+<Fig name="l5-confusion" wide caption="<b>The confusion matrix</b> for a screening test, with 'sick' as the positive class. Every metric in this lesson is a ratio of these four counts. Recall and specificity are read along a row (what happened to the truly sick or truly healthy); precision is read down a column (what a positive prediction is worth)." />
+
+Most classifiers output a **score**, and you choose a **threshold** above which you say "positive". Every threshold gives a different confusion matrix. The **ROC curve** shows them all at once.
+
+<Fig name="l5-roc" wide caption="<b>Thresholds and the ROC curve.</b> Left: the model's scores for healthy and sick people overlap, so any threshold makes both kinds of error; sliding it right trades false positives for false negatives. Right: each threshold is one point on the ROC curve. A perfect model hugs the top-left corner; random guessing lies on the diagonal. The area under the curve (AUC) sums up the whole curve in one number." />
+
+## <span class="sec-tag">The theory</span>Metrics for classification and regression
+
+### 1. Accuracy and its trap
+
+**Accuracy** is the share of predictions that are right, $(TP + TN)/n$. It is fine when classes are balanced and mistakes cost the same. When one class is rare it is misleading: if 1% of people have a disease, the model "nobody is sick" is 99% accurate and completely useless. Always compare with the majority-class baseline (L1).
+
+### 2. Precision, recall and F1
+
+With the rare, important class as **positive**:
+
+$$
+\text{precision} = \frac{TP}{TP + FP}, \qquad
+\text{recall} = \frac{TP}{TP + FN}, \qquad
+F_1 = \frac{2\cdot\text{precision}\cdot\text{recall}}{\text{precision} + \text{recall}}
+$$
+
+- **Recall** (sensitivity, true positive rate): of the real positives, how many did we find? Matters when missing one is costly: cancer screening, fraud.
+- **Precision** (positive predictive value): of the positives we flagged, how many were real? Matters when acting on a false alarm is costly: a spam filter that deletes real mail.
+- **Specificity**, $TN/(TN+FP)$: of the real negatives, how many did we clear?
+- **F1** is the harmonic mean of precision and recall. It is high only when both are; $F_\beta$ weights recall $\beta$ times as much as precision.
+
+Raising the threshold flags fewer cases, so precision usually goes up and recall goes down. There is no free lunch; you choose a point on the trade-off.
+
+### 3. Precision depends on how common the condition is
+
+Recall and specificity describe the test. Precision also depends on the **prevalence**, the share of positives in the population, through Bayes' theorem (M7). A test with 90% recall and 95% specificity, used where 1 person in 100 is sick, gives
+
+$$
+\text{precision} = \frac{0.9\times0.01}{0.9\times0.01 + 0.05\times0.99} \approx 0.15
+$$
+
+Most positives are false alarms. The same test in a clinic where half the patients are sick has a precision of about 0.95. A precision measured on one population does not carry over to another.
+
+### 4. ROC and AUC
+
+The **ROC curve** plots the true positive rate (recall) against the false positive rate ($1-$specificity) as the threshold moves from high to low. Its **AUC**, the area under it, has a neat meaning: it is the probability that a randomly chosen positive gets a higher score than a randomly chosen negative. AUC = 0.5 is guessing; AUC = 1 is perfect ranking.
+
+AUC doesn't depend on the threshold or the prevalence, which makes it good for comparing models. That is also its weakness: with rare positives, a high AUC can hide terrible precision. The **precision–recall curve** and its summary, **average precision**, focus on the positive class and are the better view when positives are rare.
+
+### 5. Metrics for probabilities
+
+If the probabilities themselves will be used, say to price a risk, measure them directly. **Log-loss** (L4) punishes confident mistakes. The **Brier score**, $\frac1n\sum(p_i - y_i)^2$, is the mean squared error of the probabilities. L18 covers calibration: whether a "70%" really happens 70% of the time.
+
+### 6. Regression metrics
+
+For numeric predictions with errors $e_i = y_i - \hat y_i$:
+
+$$
+\text{MAE} = \frac1n\sum|e_i|, \qquad
+\text{RMSE} = \sqrt{\frac1n\sum e_i^2}, \qquad
+R^2 = 1 - \frac{\sum e_i^2}{\sum (y_i - \bar y)^2}
+$$
+
+MAE and RMSE are in the target's own units. RMSE squares errors before averaging, so it punishes large errors more and is pulled up by outliers; it is always at least the MAE. $R^2$ is the share of the target's variance the model explains: 1 is perfect, 0 is no better than predicting the mean, and it can go negative on test data for a model worse than that.
+
+<Callout kind="core">
+
+**Choose the metric before you train, from the cost of each mistake.** Then report it on held-out data, with an interval (M9), next to a baseline. A metric chosen after looking at the results, or a single number without an interval, is how unreliable models get shipped.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Measure a screening test properly
+
+<Run title="1. The accuracy trap">
+
+```python
+import numpy as np
+from sklearn.datasets import make_classification
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from sklearn.dummy import DummyClassifier
+from sklearn.metrics import accuracy_score
+
+# a screening dataset: 5% of people have the condition (label 1)
+X, y = make_classification(n_samples=4000, n_features=10, n_informative=4, weights=[0.95],
+                           flip_y=0.01, class_sep=1.2, random_state=1)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.5, random_state=0, stratify=y)
+print("share positive in the test set:", round(y_te.mean(), 3))
+
+model = LogisticRegression().fit(X_tr, y_tr)
+nobody = DummyClassifier(strategy="most_frequent").fit(X_tr, y_tr)
+print("model accuracy:          ", accuracy_score(y_te, model.predict(X_te)))
+print("'nobody is sick' accuracy:", accuracy_score(y_te, nobody.predict(X_te)))
+```
+
+</Run>
+
+The model beats "nobody is sick" by less than one percentage point of accuracy. That sounds like nothing, yet the baseline finds no sick people at all, while the model finds some. Accuracy is the wrong lens here.
+
+<Run title="2. The confusion matrix, precision and recall">
+
+```python
+from sklearn.metrics import confusion_matrix, precision_score, recall_score, f1_score, classification_report
+
+pred = model.predict(X_te)
+tn, fp, fn, tp = confusion_matrix(y_te, pred).ravel()
+print(f"TP {tp}  FN {fn}  FP {fp}  TN {tn}")
+prec, rec = tp / (tp + fp), tp / (tp + fn)
+print(f"by hand: precision {prec:.3f}, recall {rec:.3f}, F1 {2*prec*rec/(prec+rec):.3f}, specificity {tn/(tn+fp):.3f}")
+print(f"sklearn: precision {precision_score(y_te, pred):.3f}, recall {recall_score(y_te, pred):.3f}, F1 {f1_score(y_te, pred):.3f}")
+print(classification_report(y_te, pred, target_names=["healthy", "sick"], digits=3))
+```
+
+</Run>
+
+At the default threshold of 0.5 the model catches only part of the sick people: its recall is low, although its precision is decent. For a screening test that is the wrong balance. The report also shows the metrics with "healthy" as the positive class, and the averages across classes: "macro" treats both classes equally, "weighted" by their size.
+
+<Run title="3. Choosing a threshold">
+
+```python
+scores = model.predict_proba(X_te)[:, 1]
+print("threshold  flagged  recall  precision  specificity")
+for t in (0.5, 0.3, 0.2, 0.1, 0.05):
+    p = (scores >= t).astype(int)
+    tn, fp, fn, tp = confusion_matrix(y_te, p).ravel()
+    print(f"{t:9.2f}  {tp+fp:7d}  {tp/(tp+fn):6.3f}  {tp/(tp+fp):9.3f}  {tn/(tn+fp):11.3f}")
+```
+
+</Run>
+
+Lowering the threshold flags more people: recall climbs, precision falls. At 0.1 the test catches about 70% of sick people, at the price of flagging seven times as many people as at 0.5. Which row is right depends on the cost of a missed case against the cost of an extra scan; that is a decision for the people who bear those costs, not for the model. Choose the threshold on validation data, not the test set (L6).
+
+<Run title="4. ROC and AUC, by hand and by library">
+
+```python
+import matplotlib.pyplot as plt
+from sklearn.metrics import roc_auc_score, roc_curve, average_precision_score, precision_recall_curve
+
+order = np.argsort(-scores)                       # highest score first
+tps = np.cumsum(y_te[order]); fps = np.cumsum(1 - y_te[order])
+tpr = np.r_[0, tps / tps[-1]]; fpr = np.r_[0, fps / fps[-1]]
+print("AUC by the trapezium rule:", round(np.trapezoid(tpr, fpr), 4))
+
+pos, neg = scores[y_te == 1], scores[y_te == 0]
+print("P(random positive outscores random negative):", round(np.mean(pos[:, None] > neg[None, :]), 4))
+print("roc_auc_score:", round(roc_auc_score(y_te, scores), 4))
+print("average precision:", round(average_precision_score(y_te, scores), 4), "  (a random model would score", round(y_te.mean(), 3), ")")
+
+fig, axs = plt.subplots(1, 2, figsize=(9, 3.6))
+f, t_, _ = roc_curve(y_te, scores); axs[0].plot(f, t_); axs[0].plot([0, 1], [0, 1], "--")
+axs[0].set_xlabel("false positive rate"); axs[0].set_ylabel("recall"); axs[0].set_title("ROC")
+pr, rc, _ = precision_recall_curve(y_te, scores); axs[1].plot(rc, pr); axs[1].axhline(y_te.mean(), ls="--")
+axs[1].set_xlabel("recall"); axs[1].set_ylabel("precision"); axs[1].set_title("Precision–recall")
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+All three AUC calculations agree, confirming its meaning as a ranking probability. The AUC looks strong, but the precision–recall curve tells the sobering part: to reach high recall, precision has to drop a long way, because sick people are rare. For rare positives, report both.
+
+<Run title="5. Regression metrics, and what an outlier does">
+
+```python
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+rng = np.random.default_rng(0)
+y_true = rng.normal(100, 15, 200)
+y_pred = y_true + rng.normal(0, 5, 200)            # errors of about 5
+
+def report(y_true, y_pred, label):
+    e = y_true - y_pred
+    mae, rmse = np.mean(np.abs(e)), np.sqrt(np.mean(e ** 2))
+    r2 = 1 - np.sum(e ** 2) / np.sum((y_true - y_true.mean()) ** 2)
+    print(f"{label:22s} MAE {mae:6.2f}   RMSE {rmse:6.2f}   R² {r2:.3f}")
+    assert np.isclose(r2, r2_score(y_true, y_pred)) and np.isclose(mae, mean_absolute_error(y_true, y_pred))
+
+report(y_true, y_pred, "typical errors")
+y_bad = y_pred.copy(); y_bad[0] += 100             # one prediction off by 100
+report(y_true, y_bad, "plus one huge mistake")
+report(y_true, np.full(200, y_true.mean()), "always predict the mean")
+```
+
+</Run>
+
+One bad prediction out of 200 barely moves the MAE but more than doubles the RMSE. Neither is "right": RMSE suits problems where big errors are disproportionately costly, MAE where every unit of error costs the same. Predicting the mean gives $R^2 = 0$ by definition.
+
+<Run title="6. Project: a metrics report for a screening test">
+
+```python
+t = 0.1                                            # the threshold from cell 3
+flag = (scores >= t).astype(int)
+tn, fp, fn, tp = confusion_matrix(y_te, flag).ravel()
+
+def boot_ci(stat, n_boot=2000, seed=0):
+    r = np.random.default_rng(seed); vals = []
+    for _ in range(n_boot):
+        i = r.integers(0, len(y_te), len(y_te))
+        vals.append(stat(y_te[i], scores[i]))
+    return np.percentile(vals, [2.5, 97.5])
+
+recall_at_t = lambda yt, s: np.mean(s[yt == 1] >= t)
+spec_at_t = lambda yt, s: np.mean(s[yt == 0] < t)
+print(f"Screening test report  (threshold {t}, {len(y_te)} people, {y_te.sum()} with the condition)")
+print(f"  confusion matrix: TP {tp}, FN {fn}, FP {fp}, TN {tn}")
+print(f"  sensitivity (recall) {tp/(tp+fn):.3f}   95% CI {boot_ci(recall_at_t).round(3)}")
+print(f"  specificity          {tn/(tn+fp):.3f}   95% CI {boot_ci(spec_at_t).round(3)}")
+print(f"  precision (PPV)      {tp/(tp+fp):.3f}   negative predictive value {tn/(tn+fn):.3f}")
+print(f"  ROC AUC {roc_auc_score(y_te, scores):.3f}   average precision {average_precision_score(y_te, scores):.3f}")
+sens, spec = tp/(tp+fn), tn/(tn+fp)
+for prev in (0.01, 0.05, 0.5):
+    ppv = sens * prev / (sens * prev + (1 - spec) * (1 - prev))
+    print(f"  if used where {prev:.0%} have the condition, precision would be about {ppv:.2f}")
+```
+
+</Run>
+
+A useful report states the threshold, the counts, sensitivity and specificity with intervals, and what a positive and a negative result are worth. The last lines apply section 3: the same test would produce mostly false alarms in a population where the condition is rarer, and mostly true alarms in a specialist clinic. The negative predictive value is very high, so a negative result is reassuring; a positive result means "investigate further", not "you are sick".
+
+## Check yourself
+
+<div class="quiz" data-q="metrics"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>F1 versus the arithmetic mean
+
+A model has precision 0.9 and recall 0.1. Compute the ordinary average and F1. Why is the harmonic mean used?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+p_, r_ = 0.9, 0.1
+print("average:", (p_ + r_) / 2, "  F1:", round(2 * p_ * r_ / (p_ + r_), 3))
+```
+
+The average is 0.5, which flatters a model that misses 90% of positives. F1 is 0.18: the harmonic mean is dragged towards the smaller of the two, so a model can't hide one bad number behind a good one.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>The best threshold for F1
+
+Find the threshold that maximises F1 on the screening scores, using `precision_recall_curve`. (In a real project you would do this on validation data.)
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+pr, rc, th = precision_recall_curve(y_te, scores)
+f1 = 2 * pr[:-1] * rc[:-1] / np.maximum(pr[:-1] + rc[:-1], 1e-12)
+k = np.argmax(f1)
+print(f"best threshold {th[k]:.3f}: precision {pr[k]:.3f}, recall {rc[k]:.3f}, F1 {f1[k]:.3f}")
+```
+
+The F1-optimal threshold is below 0.5, because positives are rare. F1 weights precision and recall equally, which may still not match the real costs.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Many classes
+
+Fit a logistic regression on the digits (L4) and print the confusion matrix. Which pair of digits is confused most often?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from sklearn.datasets import load_digits
+d = load_digits()
+a, b, c, e = train_test_split(d.data / 16, d.target, test_size=0.3, random_state=1)
+cm = confusion_matrix(e, LogisticRegression(max_iter=5000).fit(a, c).predict(b))
+off = cm.copy(); np.fill_diagonal(off, 0)
+i, j = np.unravel_index(off.argmax(), off.shape)
+print(cm)
+print(f"most common mistake: a true {i} predicted as {j}, {off[i, j]} times")
+```
+
+With many classes, the confusion matrix shows which specific classes get mixed up, which is far more useful for improving a model than one accuracy number.
+
+</details>
+</div>
+
+## Summary
+
+- **Accuracy** misleads when classes are imbalanced; always compare with a baseline.
+- The **confusion matrix** separates the two kinds of error. **Recall** asks how many positives were found, **precision** how many flagged cases were real, **F1** balances them.
+- The **threshold** trades recall against precision; choose it from the costs of each mistake, on validation data.
+- **ROC AUC** is the chance a positive outranks a negative; with rare positives, also report the **precision–recall** curve.
+- Precision depends on **prevalence**, so it does not transfer between populations.
+- For regression, **MAE** treats all errors alike, **RMSE** punishes large ones, and **R²** compares with predicting the mean.

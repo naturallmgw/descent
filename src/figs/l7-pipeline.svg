@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"  viewBox="0 0 628.2 258.336" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-12T13:36:48.646253</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 258.336 
+L 628.2 258.336 
+L 628.2 0 
+L 0 0 
+L 0 258.336 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 7.2 186.0864 
+L 96.48 186.0864 
+L 96.48 96.6432 
+L 7.2 96.6432 
+z
+" clip-path="url(#p4c45e01fd7)" style="fill: #94a3b8; opacity: 0.28"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 135.54 84.4464 
+L 247.14 84.4464 
+L 247.14 45.8232 
+L 135.54 45.8232 
+z
+" clip-path="url(#p4c45e01fd7)" style="fill: #3b82f6; opacity: 0.28"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 269.46 84.4464 
+L 414.54 84.4464 
+L 414.54 45.8232 
+L 269.46 45.8232 
+z
+" clip-path="url(#p4c45e01fd7)" style="fill: #3b82f6; opacity: 0.28"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 135.54 147.4632 
+L 247.14 147.4632 
+L 247.14 108.84 
+L 135.54 108.84 
+z
+" clip-path="url(#p4c45e01fd7)" style="fill: #8b5cf6; opacity: 0.28"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 269.46 147.4632 
+L 414.54 147.4632 
+L 414.54 108.84 
+L 269.46 108.84 
+z
+" clip-path="url(#p4c45e01fd7)" style="fill: #8b5cf6; opacity: 0.28"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 135.54 210.48 
+L 247.14 210.48 
+L 247.14 171.8568 
+L 135.54 171.8568 
+z
+" clip-path="url(#p4c45e01fd7)" style="fill: #14b8a6; opacity: 0.28"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 269.46 210.48 
+L 414.54 210.48 
+L 414.54 171.8568 
+L 269.46 171.8568 
+z
+" clip-path="url(#p4c45e01fd7)" style="fill: #14b8a6; opacity: 0.28"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 442.44 186.0864 
+L 520.56 186.0864 
+L 520.56 96.6432 
+L 442.44 96.6432 
+z
+" clip-path="url(#p4c45e01fd7)" style="fill: #d4a017; opacity: 0.28"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 537.3 173.8896 
+L 621 173.8896 
+L 621 108.84 
+L 537.3 108.84 
+z
+" clip-path="url(#p4c45e01fd7)" style="fill: #f97316; opacity: 0.28"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 127.17 216.5784 
+L 422.91 216.5784 
+L 422.91 23.4624 
+L 127.17 23.4624 
+L 127.17 216.5784 
+z
+" clip-path="url(#p4c45e01fd7)" style="fill: none; stroke-dasharray: 3.7,1.6; stroke-dashoffset: 0; stroke: currentColor; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 118.8 245.0376 
+L 626.58 245.0376 
+L 626.58 13.2984 
+L 118.8 13.2984 
+L 118.8 245.0376 
+z
+" clip-path="url(#p4c45e01fd7)" style="fill: none; stroke-dasharray: 1,1.65; stroke-dashoffset: 0; stroke: currentColor; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_1">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(29.551367 122.710363)">raw table</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(27.464336 133.348284)">(numbers,</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(25.431484 143.986206)">categories,</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(40.955078 154.624128)">text,</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(34.505469 165.26205)">blanks)</text>
+   </g>
+   <g id="text_2">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="191.34" y="67.756206" transform="rotate(-0 191.34 67.756206)">numeric columns</text>
+   </g>
+   <g id="text_3">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="342" y="67.756206" transform="rotate(-0 342 67.756206)">fill blanks → scale</text>
+   </g>
+   <g id="patch_13">
+    <path d="M 97.394277 139.585244 
+Q 116.010223 103.351006 134.013063 68.310124 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 130.045492 71.218453 
+L 134.013063 68.310124 
+L 133.959184 73.229178 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_14">
+    <path d="M 249.142588 65.33808 
+Q 258.301792 65.33808 266.119356 65.33808 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 261.719356 63.13808 
+L 266.119356 65.33808 
+L 261.719356 67.53808 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_15">
+    <path d="M 415.229667 67.217403 
+Q 428.49022 103.35204 441.288564 138.227168 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 441.838037 133.338602 
+L 441.288564 138.227168 
+L 437.707395 134.85445 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="text_4">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="191.34" y="130.773006" transform="rotate(-0 191.34 130.773006)">category columns</text>
+   </g>
+   <g id="text_5">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="342" y="130.773006" transform="rotate(-0 342 130.773006)">fill blanks → one-hot</text>
+   </g>
+   <g id="patch_16">
+    <path d="M 98.375306 140.73352 
+Q 116.007213 134.860768 132.36623 129.411984 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 127.496484 128.715152 
+L 132.36623 129.411984 
+L 128.886916 132.889682 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_17">
+    <path d="M 249.142588 128.35488 
+Q 258.301792 128.35488 266.119356 128.35488 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 261.719356 126.15488 
+L 266.119356 128.35488 
+L 261.719356 130.55488 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_18">
+    <path d="M 416.355271 129.201351 
+Q 428.491739 134.860651 439.412266 139.952951 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 436.354265 136.09956 
+L 439.412266 139.952951 
+L 434.494752 140.087317 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="text_6">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="191.34" y="193.789806" transform="rotate(-0 191.34 193.789806)">text column</text>
+   </g>
+   <g id="text_7">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="342" y="193.789806" transform="rotate(-0 342 193.789806)">TF-IDF word counts</text>
+   </g>
+   <g id="patch_19">
+    <path d="M 97.712545 142.942776 
+Q 116.010976 166.36949 133.483537 188.738877 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 132.508829 183.917058 
+L 133.483537 188.738877 
+L 129.041257 186.625552 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_20">
+    <path d="M 249.142588 191.37168 
+Q 258.301792 191.37168 266.119356 191.37168 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 261.719356 189.17168 
+L 266.119356 191.37168 
+L 261.719356 193.57168 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_21">
+    <path d="M 415.515751 189.622782 
+Q 428.490629 166.367112 440.811831 144.283068 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 436.746842 147.053602 
+L 440.811831 144.283068 
+L 440.589265 149.19738 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="text_8">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(467.00582 133.348284)">joined</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(464.353242 143.986206)">feature</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(466.016484 154.624128)">matrix</text>
+   </g>
+   <g id="patch_22">
+    <path d="M 522.558501 141.3648 
+Q 528.930528 141.3648 533.960915 141.3648 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 529.560915 139.1648 
+L 533.960915 141.3648 
+L 529.560915 143.5648 
+" style="fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="text_9">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="579.15" y="143.986206" transform="rotate(-0 579.15 143.986206)">model</text>
+   </g>
+   <g id="text_10">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="275.04" y="35.6592" transform="rotate(-0 275.04 35.6592)">ColumnTransformer</text>
+   </g>
+   <g id="text_11">
+    <text style="fill: currentColor; font: 10px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="369.9" y="236.9064" transform="rotate(-0 369.9 236.9064)">Pipeline: every step learns from training data only, inside each cross-validation fold</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p4c45e01fd7">
+   <rect x="7.2" y="7.2" width="613.8" height="243.936"/>
+  </clipPath>
+ </defs>
+</svg>

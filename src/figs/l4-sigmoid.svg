@@ -1,0 +1,691 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"  viewBox="0 0 782.51375 256.613281" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-12T13:27:50.706521</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 256.613281 
+L 782.51375 256.613281 
+L 782.51375 0 
+L 0 0 
+L 0 256.613281 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 46.339375 217.121406 
+L 390.493438 217.121406 
+L 390.493438 21.558281 
+L 46.339375 21.558281 
+L 46.339375 217.121406 
+z
+" style="fill: none"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <path d="M 84.330408 217.121406 
+L 84.330408 21.558281 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_2">
+      <defs>
+       <path id="m8612bcb27e" d="M 0 0 
+L 0 3.5 
+" style="stroke: currentColor; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#m8612bcb27e" x="84.330408" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_1">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="84.330408" y="232.479687" transform="rotate(-0 84.330408 232.479687)">−6</text>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_3">
+      <path d="M 129.025741 217.121406 
+L 129.025741 21.558281 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_4">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="129.025741" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_2">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="129.025741" y="232.479687" transform="rotate(-0 129.025741 232.479687)">−4</text>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_5">
+      <path d="M 173.721073 217.121406 
+L 173.721073 21.558281 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_6">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="173.721073" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_3">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="173.721073" y="232.479687" transform="rotate(-0 173.721073 232.479687)">−2</text>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_7">
+      <path d="M 218.416406 217.121406 
+L 218.416406 21.558281 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_8">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="218.416406" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_4">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="218.416406" y="232.479687" transform="rotate(-0 218.416406 232.479687)">0</text>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_9">
+      <path d="M 263.111739 217.121406 
+L 263.111739 21.558281 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_10">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="263.111739" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_5">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="263.111739" y="232.479687" transform="rotate(-0 263.111739 232.479687)">2</text>
+     </g>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_11">
+      <path d="M 307.807072 217.121406 
+L 307.807072 21.558281 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_12">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="307.807072" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_6">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="307.807072" y="232.479687" transform="rotate(-0 307.807072 232.479687)">4</text>
+     </g>
+    </g>
+    <g id="xtick_7">
+     <g id="line2d_13">
+      <path d="M 352.502405 217.121406 
+L 352.502405 21.558281 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_14">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="352.502405" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_7">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="352.502405" y="232.479687" transform="rotate(-0 352.502405 232.479687)">6</text>
+     </g>
+    </g>
+    <g id="text_8">
+     <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="218.416406" y="247.125625" transform="rotate(-0 218.416406 247.125625)">z = w·x + b  (the log-odds)</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_15">
+      <path d="M 46.339375 208.39444 
+L 390.493438 208.39444 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_16">
+      <defs>
+       <path id="mab12ccfc90" d="M 0 0 
+L -3.5 0 
+" style="stroke: currentColor; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#mab12ccfc90" x="46.339375" y="208.39444" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_9">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="39.339375" y="212.573581" transform="rotate(-0 39.339375 212.573581)">0.0</text>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_17">
+      <path d="M 46.339375 172.772601 
+L 390.493438 172.772601 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_18">
+      <g>
+       <use xlink:href="#mab12ccfc90" x="46.339375" y="172.772601" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_10">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="39.339375" y="176.951742" transform="rotate(-0 39.339375 176.951742)">0.2</text>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_19">
+      <path d="M 46.339375 137.150763 
+L 390.493438 137.150763 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_20">
+      <g>
+       <use xlink:href="#mab12ccfc90" x="46.339375" y="137.150763" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_11">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="39.339375" y="141.329904" transform="rotate(-0 39.339375 141.329904)">0.4</text>
+     </g>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_21">
+      <path d="M 46.339375 101.528925 
+L 390.493438 101.528925 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_22">
+      <g>
+       <use xlink:href="#mab12ccfc90" x="46.339375" y="101.528925" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_12">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="39.339375" y="105.708065" transform="rotate(-0 39.339375 105.708065)">0.6</text>
+     </g>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_23">
+      <path d="M 46.339375 65.907086 
+L 390.493438 65.907086 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_24">
+      <g>
+       <use xlink:href="#mab12ccfc90" x="46.339375" y="65.907086" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_13">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="39.339375" y="70.086227" transform="rotate(-0 39.339375 70.086227)">0.8</text>
+     </g>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_25">
+      <path d="M 46.339375 30.285248 
+L 390.493438 30.285248 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_26">
+      <g>
+       <use xlink:href="#mab12ccfc90" x="46.339375" y="30.285248" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_14">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="39.339375" y="34.464388" transform="rotate(-0 39.339375 34.464388)">1.0</text>
+     </g>
+    </g>
+    <g id="text_15">
+     <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="15.558281" y="119.339844" transform="rotate(-90 15.558281 119.339844)">σ(z) = P(y = 1)</text>
+    </g>
+   </g>
+   <g id="line2d_27">
+    <path d="M 61.982741 208.232173 
+L 83.938344 207.961683 
+L 98.052659 207.582345 
+L 109.03046 207.071043 
+L 117.655875 206.454469 
+L 124.713033 205.744794 
+L 130.986062 204.902985 
+L 136.474963 203.95517 
+L 141.179735 202.946744 
+L 145.884507 201.71805 
+L 149.80515 200.494515 
+L 153.725793 199.058962 
+L 157.646436 197.379425 
+L 161.567079 195.420951 
+L 164.703594 193.628204 
+L 167.840109 191.612899 
+L 170.976623 189.354606 
+L 174.113138 186.83303 
+L 177.249652 184.028658 
+L 180.386167 180.923542 
+L 183.522682 177.50223 
+L 186.659196 173.752804 
+L 189.795711 169.668017 
+L 192.932225 165.246429 
+L 196.06874 160.493501 
+L 199.989383 154.107424 
+L 203.910026 147.269638 
+L 208.614798 138.562199 
+L 214.103699 127.906262 
+L 229.002143 98.63369 
+L 233.706915 90.009215 
+L 237.627558 83.257176 
+L 241.548201 76.967477 
+L 244.684716 72.296458 
+L 247.82123 67.958845 
+L 250.957745 63.958279 
+L 254.09426 60.291764 
+L 257.230774 56.950775 
+L 260.367289 53.922408 
+L 263.503803 51.190493 
+L 266.640318 48.73661 
+L 269.776833 46.540982 
+L 272.913347 44.583226 
+L 276.049862 42.842958 
+L 279.970505 40.943199 
+L 283.891148 39.315164 
+L 287.811791 37.924471 
+L 292.516563 36.525031 
+L 297.221335 35.374303 
+L 302.710236 34.290954 
+L 308.199136 33.43403 
+L 314.472165 32.673711 
+L 321.529323 32.033294 
+L 330.154738 31.477306 
+L 341.132539 31.016537 
+L 355.246855 30.674861 
+L 374.850071 30.447514 
+L 374.850071 30.447514 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke: #3b82f6; stroke-width: 2.2; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_28">
+    <path d="M 46.339375 119.339844 
+L 390.493438 119.339844 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke-dasharray: 4.44,1.92; stroke-dashoffset: 0; stroke: #94a3b8; stroke-width: 1.2"/>
+   </g>
+   <g id="line2d_29">
+    <path d="M 218.416406 217.121406 
+L 218.416406 21.558281 
+" clip-path="url(#p9014588c6a)" style="fill: none; stroke-dasharray: 4.44,1.92; stroke-dashoffset: 0; stroke: #94a3b8; stroke-width: 1.2"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 46.339375 217.121406 
+L 46.339375 21.558281 
+" style="fill: none; stroke: currentColor; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 46.339375 217.121406 
+L 390.493437 217.121406 
+" style="fill: none; stroke: currentColor; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="text_16">
+    <text style="fill: currentColor; font: 10px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(225.120706 182.947892)">z = 0 gives 0.5:</text>
+    <text style="fill: currentColor; font: 10px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(225.120706 194.145705)">the decision boundary</text>
+   </g>
+   <g id="text_17">
+    <text style="fill: currentColor; font: 700 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="218.416406" y="15.558281" transform="rotate(-0 218.416406 15.558281)">The sigmoid squashes any score into a probability</text>
+   </g>
+  </g>
+  <g id="axes_2">
+   <g id="patch_5">
+    <path d="M 431.159688 217.121406 
+L 775.31375 217.121406 
+L 775.31375 21.558281 
+L 431.159688 21.558281 
+L 431.159688 217.121406 
+z
+" style="fill: none"/>
+   </g>
+   <g id="matplotlib.axis_3">
+    <g id="xtick_8">
+     <g id="line2d_30">
+      <path d="M 445.222916 217.121406 
+L 445.222916 21.558281 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_31">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="445.222916" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_18">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="445.222916" y="232.479687" transform="rotate(-0 445.222916 232.479687)">0.0</text>
+     </g>
+    </g>
+    <g id="xtick_9">
+     <g id="line2d_32">
+      <path d="M 508.428437 217.121406 
+L 508.428437 21.558281 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_33">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="508.428437" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_19">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="508.428437" y="232.479687" transform="rotate(-0 508.428437 232.479687)">0.2</text>
+     </g>
+    </g>
+    <g id="xtick_10">
+     <g id="line2d_34">
+      <path d="M 571.633958 217.121406 
+L 571.633958 21.558281 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_35">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="571.633958" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_20">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="571.633958" y="232.479687" transform="rotate(-0 571.633958 232.479687)">0.4</text>
+     </g>
+    </g>
+    <g id="xtick_11">
+     <g id="line2d_36">
+      <path d="M 634.839479 217.121406 
+L 634.839479 21.558281 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_37">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="634.839479" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_21">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="634.839479" y="232.479687" transform="rotate(-0 634.839479 232.479687)">0.6</text>
+     </g>
+    </g>
+    <g id="xtick_12">
+     <g id="line2d_38">
+      <path d="M 698.045 217.121406 
+L 698.045 21.558281 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_39">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="698.045" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_22">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="698.045" y="232.479687" transform="rotate(-0 698.045 232.479687)">0.8</text>
+     </g>
+    </g>
+    <g id="xtick_13">
+     <g id="line2d_40">
+      <path d="M 761.250522 217.121406 
+L 761.250522 21.558281 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_41">
+      <g>
+       <use xlink:href="#m8612bcb27e" x="761.250522" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_23">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="761.250522" y="232.479687" transform="rotate(-0 761.250522 232.479687)">1.0</text>
+     </g>
+    </g>
+    <g id="text_24">
+     <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="603.236719" y="247.125625" transform="rotate(-0 603.236719 247.125625)">predicted probability p of class 1</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_4">
+    <g id="ytick_7">
+     <g id="line2d_42">
+      <path d="M 431.159688 217.121406 
+L 775.31375 217.121406 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_43">
+      <g>
+       <use xlink:href="#mab12ccfc90" x="431.159688" y="217.121406" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_25">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="424.159688" y="221.300547" transform="rotate(-0 424.159688 221.300547)">0</text>
+     </g>
+    </g>
+    <g id="ytick_8">
+     <g id="line2d_44">
+      <path d="M 431.159688 178.008781 
+L 775.31375 178.008781 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_45">
+      <g>
+       <use xlink:href="#mab12ccfc90" x="431.159688" y="178.008781" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_26">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="424.159688" y="182.187922" transform="rotate(-0 424.159688 182.187922)">1</text>
+     </g>
+    </g>
+    <g id="ytick_9">
+     <g id="line2d_46">
+      <path d="M 431.159688 138.896156 
+L 775.31375 138.896156 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_47">
+      <g>
+       <use xlink:href="#mab12ccfc90" x="431.159688" y="138.896156" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_27">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="424.159688" y="143.075297" transform="rotate(-0 424.159688 143.075297)">2</text>
+     </g>
+    </g>
+    <g id="ytick_10">
+     <g id="line2d_48">
+      <path d="M 431.159688 99.783531 
+L 775.31375 99.783531 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_49">
+      <g>
+       <use xlink:href="#mab12ccfc90" x="431.159688" y="99.783531" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_28">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="424.159688" y="103.962672" transform="rotate(-0 424.159688 103.962672)">3</text>
+     </g>
+    </g>
+    <g id="ytick_11">
+     <g id="line2d_50">
+      <path d="M 431.159688 60.670906 
+L 775.31375 60.670906 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_51">
+      <g>
+       <use xlink:href="#mab12ccfc90" x="431.159688" y="60.670906" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_29">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="424.159688" y="64.850047" transform="rotate(-0 424.159688 64.850047)">4</text>
+     </g>
+    </g>
+    <g id="ytick_12">
+     <g id="line2d_52">
+      <path d="M 431.159688 21.558281 
+L 775.31375 21.558281 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: var(--line); stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_53">
+      <g>
+       <use xlink:href="#mab12ccfc90" x="431.159688" y="21.558281" style="fill: currentColor; stroke: currentColor; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_30">
+      <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="424.159688" y="25.737422" transform="rotate(-0 424.159688 25.737422)">5</text>
+     </g>
+    </g>
+    <g id="text_31">
+     <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="410.873281" y="119.339844" transform="rotate(-90 410.873281 119.339844)">loss</text>
+    </g>
+   </g>
+   <g id="line2d_54">
+    <path d="M 446.803054 9.890306 
+L 447.587183 25.650961 
+L 448.371311 36.853795 
+L 449.15544 45.551995 
+L 449.939569 52.66337 
+L 451.507826 63.890733 
+L 453.076083 72.603673 
+L 454.64434 79.724885 
+L 456.212598 85.747076 
+L 457.780855 90.964553 
+L 459.349112 95.567245 
+L 461.701498 101.591783 
+L 464.053884 106.811021 
+L 466.40627 111.415083 
+L 468.758656 115.533816 
+L 471.111042 119.259852 
+L 474.247557 123.732801 
+L 477.384071 127.746312 
+L 480.520586 131.386039 
+L 483.6571 134.715709 
+L 487.577744 138.514919 
+L 491.498387 141.977545 
+L 495.41903 145.158402 
+L 500.123802 148.662575 
+L 504.828574 151.878455 
+L 509.533346 154.849893 
+L 515.022246 158.053318 
+L 520.511147 161.014121 
+L 526.784176 164.144327 
+L 533.841334 167.3901 
+L 540.898491 170.38704 
+L 548.739778 173.467999 
+L 557.365193 176.598334 
+L 565.990608 179.496595 
+L 575.400152 182.43114 
+L 585.593824 185.379896 
+L 596.571625 188.325007 
+L 608.333555 191.252284 
+L 620.879613 194.150637 
+L 634.993929 197.173521 
+L 649.892373 200.12958 
+L 665.574946 203.01727 
+L 682.825776 205.965354 
+L 701.644864 208.946662 
+L 721.24808 211.828 
+L 742.419553 214.7185 
+L 759.670384 216.925353 
+L 759.670384 216.925353 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: #f97316; stroke-width: 2.2; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_55">
+    <path d="M 446.803054 216.925353 
+L 470.326913 213.884099 
+L 491.498387 210.928859 
+L 511.101603 207.977925 
+L 529.92069 204.918853 
+L 547.171521 201.887647 
+L 562.854094 198.91204 
+L 577.752538 195.858771 
+L 591.082725 192.908948 
+L 603.628783 189.913434 
+L 615.390713 186.880165 
+L 626.368514 183.819776 
+L 636.562186 180.746185 
+L 645.97173 177.677259 
+L 654.597145 174.635495 
+L 662.438431 171.648693 
+L 670.279718 168.414808 
+L 677.336876 165.256449 
+L 683.609905 162.217494 
+L 689.882934 158.922377 
+L 695.371835 155.792239 
+L 700.860735 152.389637 
+L 705.565507 149.217255 
+L 710.270279 145.764669 
+L 714.190922 142.634748 
+L 718.111565 139.232403 
+L 722.032209 135.505649 
+L 725.168723 132.245405 
+L 728.305238 128.688487 
+L 731.441752 124.775445 
+L 734.578267 120.426952 
+L 736.930653 116.815675 
+L 739.283039 112.836734 
+L 741.635425 108.40669 
+L 743.987811 103.410021 
+L 746.340197 97.680225 
+L 747.908454 93.333564 
+L 749.476711 88.442749 
+L 751.044968 82.851771 
+L 752.613226 76.326125 
+L 754.181483 68.489321 
+L 755.74974 58.678531 
+L 756.533869 52.66337 
+L 757.317998 45.551995 
+L 758.102126 36.853795 
+L 758.886255 25.650961 
+L 759.670384 9.890306 
+L 759.670384 9.890306 
+" clip-path="url(#p60d029e6e3)" style="fill: none; stroke: #8b5cf6; stroke-width: 2.2; stroke-linecap: square"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 431.159688 217.121406 
+L 431.159688 21.558281 
+" style="fill: none; stroke: currentColor; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 431.159688 217.121406 
+L 775.31375 217.121406 
+" style="fill: none; stroke: currentColor; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="text_32">
+    <text style="fill: currentColor; font: 700 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="603.236719" y="15.558281" transform="rotate(-0 603.236719 15.558281)">Log-loss: confident and wrong is expensive</text>
+   </g>
+   <g id="legend_1">
+    <g id="line2d_56">
+     <path d="M 520.89918 34.001797 
+L 530.39918 34.001797 
+L 539.89918 34.001797 
+" style="fill: none; stroke: #f97316; stroke-width: 2.2; stroke-linecap: square"/>
+    </g>
+    <g id="text_33">
+     <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="547.49918" y="37.326797" transform="rotate(-0 547.49918 37.326797)">true label 1: loss −log p</text>
+    </g>
+    <g id="line2d_57">
+     <path d="M 520.89918 47.946016 
+L 530.39918 47.946016 
+L 539.89918 47.946016 
+" style="fill: none; stroke: #8b5cf6; stroke-width: 2.2; stroke-linecap: square"/>
+    </g>
+    <g id="text_34">
+     <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="547.49918" y="51.271016" transform="rotate(-0 547.49918 51.271016)">true label 0: loss −log(1 − p)</text>
+    </g>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p9014588c6a">
+   <rect x="46.339375" y="21.558281" width="344.154063" height="195.563125"/>
+  </clipPath>
+  <clipPath id="p60d029e6e3">
+   <rect x="431.159688" y="21.558281" width="344.154063" height="195.563125"/>
+  </clipPath>
+ </defs>
+</svg>

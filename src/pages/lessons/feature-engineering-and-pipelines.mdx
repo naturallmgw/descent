@@ -1,0 +1,322 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Feature engineering and pipelines
+module: l7
+meta: About 55 minutes · Turning messy tables into model inputs, without cheating · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'Real data arrives as a table of numbers on different scales, categories, free text and blanks. Models need a clean matrix of numbers. This lesson covers scaling, encoding, filling gaps and building new features, then shows how to wrap every step in a pipeline so that none of them can peek at the validation data. It ends with a leak-free model for a mixed table of support tickets.'
+next: { href: '#map', label: 'Course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Same data, different numbers
+
+Many models compare examples by distance or penalise weights by size. Both depend on the units. Measure income in currency and age in years, and a difference of 1,000 in income swamps a difference of 30 years in age, although the age difference is probably far more meaningful.
+
+<Fig name="l7-scaling" wide caption="<b>Why scale.</b> Left: the same 60 people plotted with both axes in raw units at the same scale. All the spread is along income; age differences are invisible, and so they would be to a distance-based model. Right: after standardising each feature to mean 0 and standard deviation 1, both features contribute." />
+
+Each column type needs its own treatment, and every treatment learns something from the data: a mean, a list of categories, a vocabulary. Those must be learned from the training data only. A **pipeline** guarantees it.
+
+<Fig name="l7-pipeline" wide caption="<b>A pipeline for a mixed table.</b> A ColumnTransformer sends each group of columns through its own steps and joins the results. Wrapped with the model in a Pipeline, the whole chain is fitted on training data and simply applied to new data, inside every cross-validation fold." />
+
+## <span class="sec-tag">The theory</span>From raw columns to features
+
+### 1. Scaling numeric features
+
+- **Standardisation**: $z = (x - \mu)/\sigma$, mean 0 and standard deviation 1. The default for linear models, SVMs, kNN, PCA and neural networks.
+- **Min–max scaling**: $(x - \min)/(\max - \min)$, into $[0, 1]$. Useful when a bounded range matters, such as pixel values.
+- **Robust scaling**: subtract the median and divide by the interquartile range, so a few extreme values don't squash everything else.
+- **Log transform**: $\log(1 + x)$ for positive, right-skewed quantities such as income, prices or counts (M8). It turns multiplicative effects into additive ones.
+
+Tree-based models (L10 to L12) split on one feature at a time and only care about order, so they need no scaling.
+
+### 2. Encoding categories
+
+- **One-hot encoding**: one 0/1 column per category. Use it for unordered categories (colour, country). Set `handle_unknown="ignore"` so a category never seen in training becomes all zeros instead of an error.
+- **Ordinal encoding**: map ordered categories to integers (small < medium < large). Using it on unordered categories invents an order the model may take seriously.
+- **High-cardinality** columns (thousands of postcodes) make one-hot huge. Options are grouping rare categories into "other", **target encoding** (replace each category by the average label in it, computed within training folds only, because it uses the label), or hashing.
+
+### 3. Missing values
+
+First ask **why** a value is missing. If a blank means something ("no previous loans"), the fact that it is missing is itself information. Common approaches:
+
+- **Impute** with the median (numbers) or the most frequent value (categories), learned from training data.
+- Add a **missing indicator** column so the model can treat blanks differently.
+- More elaborate imputers predict each missing value from the other columns. Some models, such as scikit-learn's histogram gradient boosting, handle blanks themselves.
+
+Dropping every row with a blank is simple but can throw away most of the data and bias what remains.
+
+### 4. Text
+
+The simplest numeric view of text is a **bag of words**: count how often each word appears and ignore the order. **TF-IDF** weights each count by how rare the word is across documents,
+
+$$
+\text{tfidf}(t, d) = \text{tf}(t, d)\cdot\log\frac{1 + N}{1 + \text{df}(t)} + 1\text{ (scikit-learn's smoothed form)}
+$$
+
+so common words like "the" count for little. The vocabulary is learned from the training documents. Word pairs (bigrams) capture a little order. Neural language models (in the deep learning part) learn far richer representations.
+
+### 5. Building features
+
+Often the biggest gains come from features you construct with domain knowledge: a ratio (debt divided by income), a difference (days between order and delivery), parts of a date (weekday, hour, month), counts and aggregates per customer, or interactions (L3). A good feature makes the pattern simpler for the model, so a simple model can capture it.
+
+### 6. Pipelines and leakage
+
+Every step above **learns** something: a mean, a scale, a category list, a vocabulary, which features to keep. If you learn it from the whole dataset before cross-validation, the validation folds have influenced training. That is leakage (L6), and its effect can be dramatic: with many features and few examples, selecting the "best" features on all the data can produce a high cross-validated score from pure noise, as cell 4 shows.
+
+A scikit-learn `Pipeline` chains steps so that `fit` fits each one on the data it is given and `predict` only applies them. Pass the whole pipeline to `cross_val_score` and every step is refitted inside each fold. `ColumnTransformer` applies different steps to different columns. The fitted pipeline is also the thing you deploy: raw rows in, predictions out, with exactly the same transformations as in training.
+
+<Callout kind="core">
+
+**If a step looks at the data, it belongs inside the pipeline.** Scaling, imputing, encoding, vectorising, selecting features, reducing dimensions, balancing classes: all of them. The only things safe to do before splitting are ones that use no statistics of the data, such as fixing a typo or converting units.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Clean, encode, combine, without leaking
+
+<Run title="1. Three ways to scale">
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.preprocessing import StandardScaler, MinMaxScaler, RobustScaler
+
+rng = np.random.default_rng(0)
+income = np.r_[rng.normal(50_000, 12_000, 99), 2_000_000].reshape(-1, 1)   # one billionaire
+for scaler in (StandardScaler(), MinMaxScaler(), RobustScaler()):
+    z = scaler.fit_transform(income)[:, 0]
+    print(f"{type(scaler).__name__:15s} typical people span {np.ptp(z[:99]):7.3f};  the outlier sits at {z[99]:8.2f}")
+print("log10 of income, typical span:", round(np.ptp(np.log10(income[:99, 0])), 3), " outlier at", round(np.log10(income[99, 0]), 2))
+```
+
+</Run>
+
+One extreme value wrecks min–max scaling: everyone else is squeezed into a sliver near 0. Standardisation is also distorted, because the outlier inflates the standard deviation. Robust scaling leaves the typical people spread out, and a log transform tames the outlier itself.
+
+<Run title="2. Encoding categories">
+
+```python
+from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder
+train = pd.DataFrame({"colour": ["red", "green", "blue", "green"], "size": ["S", "M", "L", "M"]})
+new = pd.DataFrame({"colour": ["purple", "red"], "size": ["L", "S"]})
+
+ohe = OneHotEncoder(handle_unknown="ignore", sparse_output=False).fit(train[["colour"]])
+print("one-hot columns:", ohe.get_feature_names_out().tolist())
+print("new rows:\n", ohe.transform(new[["colour"]]))
+
+ordinal = OrdinalEncoder(categories=[["S", "M", "L"]]).fit(train[["size"]])
+print("sizes as ordered numbers:", ordinal.transform(new[["size"]]).ravel())
+
+print("pd.get_dummies on train and new separately gives different columns:",
+      pd.get_dummies(train["colour"]).columns.tolist(), "vs", pd.get_dummies(new["colour"]).columns.tolist())
+```
+
+</Run>
+
+The unseen colour "purple" becomes a row of zeros rather than an error. `pd.get_dummies` is handy for exploring but dangerous for modelling: applied separately to training and new data it produces different columns, which a model will silently misread. An encoder fitted once on training data always produces the same columns.
+
+<Run title="3. Filling blanks, and keeping the fact they were blank">
+
+```python
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import cross_val_score
+from sklearn.pipeline import make_pipeline
+
+n = 1000
+x = rng.normal(0, 1, (n, 3))
+y = (x[:, 0] + rng.normal(0, 1, n) > 0).astype(int)
+# blanks are not random: risky cases more often skipped the second question
+blank = rng.random(n) < np.where(y == 1, 0.5, 0.1)
+X = x.copy(); X[blank, 1] = np.nan
+print("share blank:", blank.mean().round(3))
+
+plain = make_pipeline(SimpleImputer(strategy="median"), LogisticRegression())
+flagged = make_pipeline(SimpleImputer(strategy="median", add_indicator=True), LogisticRegression())
+print("impute only:          ", cross_val_score(plain, X, y, cv=5).mean().round(3))
+print("impute + blank flag:  ", cross_val_score(flagged, X, y, cv=5).mean().round(3))
+```
+
+</Run>
+
+When whether a value is missing depends on the outcome, the blank itself is a clue. The indicator column lets the model use it, and accuracy rises noticeably. When blanks are truly random, the indicator simply gets a weight near zero.
+
+<Run title="4. The classic leak: selecting features before cross-validation">
+
+```python
+from sklearn.feature_selection import SelectKBest, f_classif
+X_noise = rng.normal(size=(100, 5000))            # 5,000 features of pure noise
+y_noise = rng.integers(0, 2, 100)                 # labels unrelated to them
+
+# wrong: pick the 20 'best' features using ALL the data, then cross-validate
+X_sel = SelectKBest(f_classif, k=20).fit_transform(X_noise, y_noise)
+wrong = cross_val_score(LogisticRegression(), X_sel, y_noise, cv=5).mean()
+
+# right: selection happens inside each training fold
+pipe = make_pipeline(SelectKBest(f_classif, k=20), LogisticRegression())
+right = cross_val_score(pipe, X_noise, y_noise, cv=5).mean()
+print(f"selection outside the folds: {wrong:.3f}    inside the pipeline: {right:.3f}")
+```
+
+</Run>
+
+There is nothing to learn here, yet selecting features on all the data first produces an impressive score: among 5,000 random columns, some happen to match the labels, including on the examples that later serve as validation. Inside the pipeline, the selection never sees the validation fold, and the score falls to chance where it belongs.
+
+<Run title="5. Project: a leak-free pipeline for support tickets">
+
+```python
+from sklearn.compose import ColumnTransformer
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.pipeline import Pipeline
+
+def make_tickets(n, rng):
+    calm = ["question about invoice", "how do I export data", "feature request for reports", "change my email address",
+            "thanks for the help", "where is the settings page", "billing date question", "add a team member"]
+    urgent = ["site is down", "cannot log in at all", "data is missing", "payment failed twice",
+              "outage for all users", "error on every page", "charged twice refund now", "security problem"]
+    tier = rng.choice(["free", "pro", "enterprise"], n, p=[0.5, 0.35, 0.15])
+    prev = rng.poisson(2, n).astype(float)
+    age = rng.gamma(2, 200, n)
+    base = -2.2 + 1.2 * (tier == "enterprise") + 0.5 * (tier == "pro") + 0.25 * prev
+    is_urgent = rng.random(n) < 1 / (1 + np.exp(-base))
+    text = [rng.choice(urgent if u and rng.random() < 0.8 else calm) + rng.choice(["", " please", " asap", " again"]) for u in is_urgent]
+    channel = rng.choice(["email", "chat", "phone"], n).astype(object)
+    channel[rng.random(n) < 0.1] = None
+    age[rng.random(n) < 0.15] = np.nan
+    return pd.DataFrame({"message": text, "tier": tier, "previous_tickets": prev,
+                         "account_age_days": age, "channel": channel}), is_urgent.astype(int)
+
+tickets, urgent = make_tickets(1500, rng)
+print(tickets.head(4).to_string()); print("share urgent:", urgent.mean().round(3))
+
+prep = ColumnTransformer([
+    ("num", make_pipeline(SimpleImputer(strategy="median", add_indicator=True), StandardScaler()),
+            ["previous_tickets", "account_age_days"]),
+    ("cat", make_pipeline(SimpleImputer(strategy="constant", fill_value="unknown"), OneHotEncoder(handle_unknown="ignore")),
+            ["tier", "channel"]),
+    ("text", TfidfVectorizer(ngram_range=(1, 2)), "message"),
+])
+model = Pipeline([("prep", prep), ("clf", LogisticRegression(C=2, max_iter=2000))])
+text_only = Pipeline([("prep", ColumnTransformer([("text", TfidfVectorizer(ngram_range=(1, 2)), "message")])),
+                      ("clf", LogisticRegression(C=2, max_iter=2000))])
+for name, pipe in (("text only", text_only), ("everything", model)):
+    auc = cross_val_score(pipe, tickets, urgent, cv=5, scoring="roc_auc").mean()
+    print(f"{name:10s}: cross-validated ROC AUC {auc:.3f}")
+```
+
+</Run>
+
+The data frame goes in raw, blanks and all. Each column group is cleaned by its own steps, the results are joined, and the model sees one numeric matrix. Because everything sits in one pipeline, cross-validation refits the imputers, the encoder and the vocabulary in every fold. The message text carries most of the signal, and the customer's tier and history add to it.
+
+<Run title="6. Using the fitted pipeline on new raw data">
+
+```python
+model.fit(tickets, urgent)
+fresh = pd.DataFrame({"message": ["site is down asap", "question about invoice", "brand new wording here"],
+                      "tier": ["enterprise", "free", "startup"],          # 'startup' was never seen
+                      "previous_tickets": [5, 0, np.nan],
+                      "account_age_days": [np.nan, 30, 400],
+                      "channel": ["phone", None, "fax"]})
+print(fresh.assign(p_urgent=model.predict_proba(fresh)[:, 1].round(3)).to_string())
+
+words = model.named_steps["prep"].named_transformers_["text"].get_feature_names_out()
+coefs = model.named_steps["clf"].coef_[0][-len(words):]
+print("words pushing towards urgent:", [str(w) for w in words[np.argsort(coefs)[-6:]][::-1]])
+```
+
+</Run>
+
+The fitted pipeline accepts raw rows with blanks, an unseen tier and an unseen channel, and applies exactly the transformations learned in training. That object, not a notebook of separate steps, is what you save and deploy. The most "urgent" words are the ones you would expect, a quick sanity check that the model learned something sensible.
+
+<Callout kind="warn">
+
+Two features to treat with suspicion: anything recorded **after** the moment you will make the prediction (a "resolved by" field when predicting urgency on arrival), and identifiers (ticket numbers, row order) that can correlate with the label by accident of how the data was collected.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="features"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Does scaling matter for this model?
+
+On the breast-cancer data (L1), compare 5-fold accuracy with and without `StandardScaler` for k-nearest neighbours and for a decision tree.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from sklearn.datasets import load_breast_cancer
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.tree import DecisionTreeClassifier
+Xc, yc = load_breast_cancer(return_X_y=True)
+for m in (KNeighborsClassifier(), DecisionTreeClassifier(random_state=0)):
+    raw = cross_val_score(m, Xc, yc, cv=5).mean()
+    scaled = cross_val_score(make_pipeline(StandardScaler(), m), Xc, yc, cv=5).mean()
+    print(f"{type(m).__name__:24s} raw {raw:.3f}   scaled {scaled:.3f}")
+```
+
+kNN improves clearly with scaling, because it measures distances. The tree's score doesn't change, because splitting on "area > 700" or on "standardised area > 0.3" makes the same decisions.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>A ratio feature
+
+Make 1,000 loan applicants with income and debt (both log-normal), where the chance of default depends on debt divided by income. Compare a logistic regression and a depth-3 decision tree, each with and without the ratio as an extra column.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from sklearn.tree import DecisionTreeClassifier
+r2 = np.random.default_rng(0)
+inc = r2.lognormal(10.8, 0.5, 1000); debt = r2.lognormal(10.0, 0.8, 1000)
+ratio = debt / inc
+default = (r2.random(1000) < 1 / (1 + np.exp(-8 * (ratio - 0.6)))).astype(int)
+for name, m in (("logistic", make_pipeline(StandardScaler(), LogisticRegression())),
+                ("tree", DecisionTreeClassifier(max_depth=3, random_state=0))):
+    for cols, Xf in (("raw", np.c_[inc, debt]), ("+ ratio", np.c_[inc, debt, ratio])):
+        print(f"{name:8s} {cols:8s} AUC {cross_val_score(m, Xf, default, cv=5, scoring='roc_auc').mean():.3f}")
+```
+
+The tree gains most: it can only split on one column at a time, so a rule like "debt above 0.6 times income" costs it a staircase of splits, while the ratio column gives it that rule in one split. The logistic regression gains little, because "debt minus 0.6 times income above zero" is a straight line it can already draw from the raw columns. Whether a feature helps depends on what the model can build for itself.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Inspect what the pipeline built
+
+Use `model.named_steps["prep"].get_feature_names_out()` on the fitted ticket model. How many features does the model see, and how many come from each column group?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+names_out = model.named_steps["prep"].get_feature_names_out()
+print("total features:", len(names_out))
+for group in ("num", "cat", "text"):
+    print(group, sum(n.startswith(group + "__") for n in names_out))
+```
+
+Five raw columns become about 150 features, nearly all of them words and word pairs from the TF-IDF vocabulary. Naming every output column makes the model inspectable.
+
+</details>
+</div>
+
+## Summary
+
+- **Scale** numeric features for distance-based and penalised models; use **robust** scaling or a **log** transform for outliers and skew. Trees don't need scaling.
+- **One-hot** encode unordered categories with `handle_unknown="ignore"`; use **ordinal** encoding only for ordered ones.
+- **Impute** blanks from training statistics, and add a **missing indicator** when missingness may mean something.
+- Turn text into numbers with **TF-IDF**; build **domain features** such as ratios and date parts.
+- Put every data-dependent step in a **Pipeline** with a **ColumnTransformer**, so cross-validation stays honest and deployment uses identical transformations.

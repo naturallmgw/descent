@@ -1,0 +1,309 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Regression in depth
+module: l3
+meta: About 55 minutes · Bending lines without breaking them · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'A straight line is often too simple, and the moment you give a linear model more freedom it starts to overfit. This lesson shows how to add curves with polynomial features, why correlated features make coefficients jump about, and how ridge, lasso and elastic net regularisation keep a flexible model honest. It ends with a house-price model you can read and trust.'
+next: { href: 'lessons/logistic-regression/', label: 'Next lesson: logistic regression' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Flexibility has a price
+
+A linear model can fit curves if you feed it powers of the input: $x, x^2, x^3, \dots$ The model is still linear in its weights, so everything from the previous lesson still works. But each extra power is extra freedom, and past a point that freedom goes into fitting noise.
+
+<Fig name="l3-poly" wide caption="<b>Choosing the degree.</b> 30 noisy points from a sine wave, fitted with polynomials of degree 0 to 12. Training error (blue) keeps falling. Error on new points (orange) falls until degree 3, stays flat for a while, then shoots up as the curve starts chasing individual points. The vertical axis is logarithmic." />
+
+**Regularisation** is the other way to control flexibility. Instead of taking features away, keep them all and charge the model for large weights. The two common charges have different shapes, and the shape decides whether weights shrink or vanish.
+
+<Fig name="l3-geometry" wide caption="<b>Why lasso sets weights to zero.</b> The blue ellipses are contours of the squared-error loss for two weights. A penalty is like a budget: the weights must stay inside the shaded region. The best point is where the smallest reachable ellipse touches the region. A circle (ridge) is usually touched on its curved side, so both weights shrink. A diamond (lasso) is usually touched at a corner, where one weight is exactly zero." />
+
+## <span class="sec-tag">The theory</span>Features, collinearity and penalties
+
+### 1. Polynomial and interaction features
+
+Linear regression predicts $\hat y = \mathbf w^\top\mathbf x + b$. Nothing stops $\mathbf x$ from containing transformed inputs. With one input $x$ and degree $k$:
+
+$$
+\hat y = w_1x + w_2x^2 + \dots + w_kx^k + b
+$$
+
+With several inputs, degree 2 also adds **interactions** $x_ix_j$, letting the effect of one feature depend on another: an extra bedroom adds more value to a large house than a small one. The number of features grows fast: degree 2 on 10 inputs gives 65 features, degree 3 gives 285. High powers of large numbers also overflow and make the problem badly conditioned, so **scale the inputs first**.
+
+### 2. Multicollinearity
+
+When two features carry almost the same information, such as floor area and number of rooms, the data can't tell which deserves the credit. In the normal equation $\mathbf w = (X^\top X)^{-1}X^\top\mathbf y$ (L2), the matrix $X^\top X$ becomes nearly singular (M2), with a tiny eigenvalue (M3). Inverting a tiny eigenvalue gives a huge number, so the weights become enormous and unstable: one large positive, its twin large negative, flipping with every resample. Predictions can still be fine, because the two errors cancel, but the coefficients mean nothing.
+
+The **variance inflation factor** measures it per feature: regress feature $j$ on all the others, take the $R^2_j$, and $\text{VIF}_j = 1/(1 - R^2_j)$. A VIF above about 10 is a warning.
+
+### 3. Ridge regression (L2)
+
+Ridge adds the sum of squared weights to the loss:
+
+$$
+\mathcal L_{\text{ridge}}(\mathbf w) = \lVert X\mathbf w - \mathbf y\rVert^2 + \alpha\lVert\mathbf w\rVert_2^2,
+\qquad \mathbf w = (X^\top X + \alpha I)^{-1}X^\top\mathbf y
+$$
+
+Adding $\alpha$ to every eigenvalue of $X^\top X$ means none is tiny any more, so the inverse is stable. Ridge shrinks all weights towards zero, most strongly along the directions the data say least about. Correlated twins end up sharing the credit roughly equally. From M9, ridge is MAP estimation with a Gaussian prior on the weights.
+
+### 4. Lasso (L1)
+
+Lasso charges the sum of absolute values instead:
+
+$$
+\mathcal L_{\text{lasso}}(\mathbf w) = \frac{1}{2n}\lVert X\mathbf w - \mathbf y\rVert^2 + \alpha\lVert\mathbf w\rVert_1
+$$
+
+The absolute value has a corner at zero, and the optimum often sits exactly on it, so lasso sets many weights to **exactly zero**: it selects features for you. It has no closed form; scikit-learn solves it by coordinate descent. Among correlated twins it tends to keep one and drop the other, somewhat arbitrarily.
+
+### 5. Elastic net
+
+Elastic net mixes the two: $\alpha\bigl(\rho\lVert\mathbf w\rVert_1 + \tfrac{1-\rho}{2}\lVert\mathbf w\rVert_2^2\bigr)$. It still produces zeros, but keeps correlated features together like ridge. It is a good default when you have many features and suspect only some matter.
+
+<Fig name="l3-paths" wide caption="<b>Regularisation paths.</b> Eight standardised features, where w1 and w2 are near-twins and only w1, w3, w5 and w8 truly matter. Reading right to left, the penalty grows. Ridge shrinks everything smoothly towards zero. Lasso drops weights to exactly zero one at a time, keeping the important ones longest." />
+
+### 6. Choosing α and reading coefficients
+
+The penalty strength $\alpha$ is a **hyperparameter**: it is not learned from the training loss (which always prefers $\alpha = 0$) but chosen by validation, usually cross-validation (L6). `RidgeCV`, `LassoCV` and `ElasticNetCV` do this for you.
+
+Penalties only make sense when features are on the same scale, otherwise a feature measured in grams is penalised differently from the same feature in kilograms. So always standardise before regularising.
+
+Reading a coefficient: $w_j$ is the change in prediction for a one-unit rise in feature $j$ **with every other feature held fixed**. That phrase matters. With collinear features, "rooms up by one, area unchanged" describes houses that barely exist, so that coefficient tells you little. And a coefficient is an association learned from the data, not proof that changing the feature would cause the change.
+
+## <span class="sec-tag">The code</span>From curves to a house-price model
+
+<Run title="1. Polynomial features, and choosing the degree">
+
+```python
+import numpy as np
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+from sklearn.linear_model import LinearRegression, Ridge, Lasso, RidgeCV, LassoCV, ElasticNetCV
+from sklearn.metrics import mean_squared_error
+
+rng = np.random.default_rng(1)
+f = lambda x: np.sin(2 * np.pi * x)
+x_tr = rng.random(30); y_tr = f(x_tr) + rng.normal(0, 0.25, 30)
+x_va = rng.uniform(x_tr.min(), x_tr.max(), 300); y_va = f(x_va) + rng.normal(0, 0.25, 300)
+
+for d in (1, 3, 6, 9, 12):
+    m = make_pipeline(PolynomialFeatures(d), StandardScaler(), LinearRegression())
+    m.fit(x_tr.reshape(-1, 1), y_tr)
+    tr = mean_squared_error(y_tr, m.predict(x_tr.reshape(-1, 1)))
+    va = mean_squared_error(y_va, m.predict(x_va.reshape(-1, 1)))
+    print(f"degree {d:2d}: training MSE {tr:.3f},  validation MSE {va:.3f}")
+```
+
+</Run>
+
+The noise has variance $0.25^2 = 0.0625$, so no model can beat about 0.06 on new data. Degree 3 gets close; degree 12 fits its training points better than the noise allows, which is the signature of overfitting.
+
+<Run title="2. Ridge rescues the wiggly model">
+
+```python
+X_tr, X_va = x_tr.reshape(-1, 1), x_va.reshape(-1, 1)
+for alpha in (0, 1e-4, 1e-2, 1, 100):
+    m = make_pipeline(PolynomialFeatures(12), StandardScaler(),
+                      Ridge(alpha=alpha) if alpha else LinearRegression()).fit(X_tr, y_tr)
+    w = m[-1].coef_
+    print(f"alpha {alpha:<7}: validation MSE {mean_squared_error(y_va, m.predict(X_va)):.3f},"
+          f"  largest weight {np.abs(w).max():10.1f}")
+```
+
+</Run>
+
+Unregularised, the degree-12 model balances huge weights against each other to thread through every point, the largest in the millions. A small penalty keeps all 12 features but forbids those huge weights, and validation error drops close to the degree-3 model's. Too large a penalty flattens the curve and underfits.
+
+<Run title="3. Collinearity makes coefficients unstable">
+
+```python
+n = 80
+area = rng.normal(100, 25, n)
+rooms = area / 25 + rng.normal(0, 0.15, n)        # almost a copy of area
+price = 3 * area + rng.normal(0, 20, n)           # only area really matters
+X = np.c_[area, rooms]
+
+def vif(X, j):
+    others = np.delete(X, j, axis=1)
+    r2 = LinearRegression().fit(others, X[:, j]).score(others, X[:, j])
+    return 1 / (1 - r2)
+print("VIF of area:", round(vif(X, 0), 1), "  correlation:", round(np.corrcoef(area, rooms)[0, 1], 3))
+
+ols_w, ridge_w = [], []
+for _ in range(200):
+    i = rng.integers(0, n, n)                                   # a bootstrap resample (M9)
+    Xs = StandardScaler().fit_transform(X[i])
+    ols_w.append(LinearRegression().fit(Xs, price[i]).coef_)
+    ridge_w.append(Ridge(alpha=10).fit(Xs, price[i]).coef_)
+for name, W in (("OLS  ", np.array(ols_w)), ("ridge", np.array(ridge_w))):
+    print(f"{name}: area weight {W[:, 0].mean():6.1f} ± {W[:, 0].std():5.1f},"
+          f"   rooms weight {W[:, 1].mean():6.1f} ± {W[:, 1].std():5.1f} (lowest {W[:, 1].min():.1f})")
+```
+
+</Run>
+
+Across resamples of the same data, ordinary least squares swings the credit between the twins, so each weight's spread is about five times ridge's and the rooms weight sometimes goes negative, as low as −33. Ridge splits the credit and keeps both weights steady. Neither tells you which feature "really" matters: when features move together, the data can't.
+
+<Run title="4. Lasso finds the features that matter">
+
+```python
+n, p = 200, 30
+X = rng.normal(size=(n, p))
+true_w = np.zeros(p); true_w[[0, 5, 12, 20]] = [4, -3, 2, 1.5]
+y = X @ true_w + rng.normal(0, 1, n)
+
+lasso = make_pipeline(StandardScaler(), LassoCV(cv=5, random_state=0)).fit(X, y)
+w = lasso[-1].coef_
+print("alpha chosen by cross-validation:", round(lasso[-1].alpha_, 4))
+print("features kept:", np.flatnonzero(np.abs(w) > 1e-8).tolist())
+print("their weights:", w[np.abs(w) > 1e-8].round(2).tolist())
+print("largest weight lasso gave a useless feature:", np.abs(np.delete(w, [0, 5, 12, 20])).max().round(3))
+```
+
+</Run>
+
+Lasso keeps the four real features with weights near their true values (slightly shrunk), and zeroes out most of the 26 useless ones. Cross-validation tends to choose an $\alpha$ a little too small for perfect selection, so a few useless features may survive with tiny weights. That trade-off favours prediction over neatness.
+
+<Run title="5. Project: a house-price model">
+
+```python
+def make_houses(n, rng):
+    area = np.clip(rng.normal(120, 35, n), 40, None)             # m²
+    rooms = np.round(area / 30 + rng.normal(0, 0.6, n)).clip(1)
+    age = rng.uniform(0, 80, n)                                   # years
+    dist = rng.gamma(2, 3, n)                                     # km to the centre
+    garden = (rng.random(n) < 0.4).astype(float)
+    junk = rng.normal(size=(n, 30))                               # 30 columns with no effect
+    price = 40 + 2.2 * area + 8 * rooms - 0.9 * age - 6 * dist + 25 * garden + rng.normal(0, 30, n)
+    X = np.c_[area, rooms, age, dist, garden, junk]
+    return X, price                                               # price in thousands
+
+names = ["area", "rooms", "age", "dist", "garden"] + [f"junk{i}" for i in range(30)]
+X_tr, y_tr = make_houses(100, rng)
+X_te, y_te = make_houses(2000, rng)
+
+models = {
+    "plain linear": make_pipeline(StandardScaler(), LinearRegression()),
+    "ridge (CV)":   make_pipeline(StandardScaler(), RidgeCV(alphas=np.logspace(-3, 3, 50))),
+    "lasso (CV)":   make_pipeline(StandardScaler(), LassoCV(cv=5, random_state=0)),
+    "elastic net":  make_pipeline(StandardScaler(), ElasticNetCV(l1_ratio=[.2, .5, .8], cv=5, random_state=0)),
+}
+for name, m in models.items():
+    m.fit(X_tr, y_tr)
+    rmse = lambda X, y: np.sqrt(mean_squared_error(y, m.predict(X)))
+    print(f"{name:13s} training RMSE {rmse(X_tr, y_tr):6.1f},  test RMSE {rmse(X_te, y_te):6.1f}")
+```
+
+</Run>
+
+With only 100 houses and 35 features, the plain linear model overfits: its training error is well below the noise level of 30 (thousand), its test error well above. Ridge doesn't help here, because its problem isn't collinearity but 30 useless features, and ridge shrinks useful and useless weights alike. Lasso, which can switch features off, gets close to the noise level, the best any model could do. Which penalty wins depends on the data, which is why elastic net and cross-validation exist.
+
+<Run title="6. Reading the coefficients">
+
+```python
+lasso = models["lasso (CV)"]
+scale = lasso[0].scale_
+raw = lasso[-1].coef_ / scale                    # undo the standardising: per unit of each feature
+print(f"{'feature':8s} {'per std':>9s} {'per unit':>9s}   true")
+truth = dict(area=2.2, rooms=8, age=-0.9, dist=-6, garden=25)
+for name, s_w, r_w in zip(names[:5], lasso[-1].coef_, raw):
+    print(f"{name:8s} {s_w:9.2f} {r_w:9.2f}   {truth[name]}")
+junk_w = lasso[-1].coef_[5:]
+print("junk features dropped:", sum(abs(junk_w) < 1e-8), "of 30;  largest junk weight per std:", abs(junk_w).max().round(2))
+```
+
+</Run>
+
+The standardised coefficients ("per std") say which features move the price most across typical houses. Dividing by each feature's standard deviation gives coefficients in real units: thousands per square metre, per room, per year, per kilometre. Area, age and distance come out close to the truth. Rooms is too high and garden too low: rooms is mostly area in disguise, exactly the collinearity of cell 3, and garden, a yes/no feature, is hard to pin down from 100 noisy houses. Lasso dropped most of the junk, and the junk it kept has small weights next to the real features.
+
+<Callout kind="warn">
+
+Regularised coefficients are **biased** towards zero on purpose: that is the price of stability. Use them for prediction and for a rough ranking. If you need an unbiased estimate of one effect with a confidence interval, refit an ordinary regression on the features you selected, ideally on fresh data, and be wary of reading causes into any of it.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="regdeep"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Ridge by hand
+
+Implement the ridge closed form $\mathbf w = (X^\top X + \alpha I)^{-1}X^\top\mathbf y$ on the standardised house features (centre $y$ too, so there is no intercept), and check it against scikit-learn's `Ridge(alpha=10, fit_intercept=False)`.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+Xs = StandardScaler().fit_transform(X_tr)
+yc = y_tr - y_tr.mean()
+w_hand = np.linalg.solve(Xs.T @ Xs + 10 * np.eye(Xs.shape[1]), Xs.T @ yc)
+w_sk = Ridge(alpha=10, fit_intercept=False).fit(Xs, yc).coef_
+print("largest difference:", np.abs(w_hand - w_sk).max())
+```
+
+They agree to about $10^{-14}$. Use `solve` rather than `inv`: it is faster and more accurate.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>An interaction
+
+Make data where $y = 2x_1 + 3x_2 + 4x_1x_2 + \text{noise}$. Fit a plain linear model and one with `PolynomialFeatures(2, interaction_only=True, include_bias=False)`, and compare their test $R^2$.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+Xi = rng.normal(size=(400, 2))
+yi = 2 * Xi[:, 0] + 3 * Xi[:, 1] + 4 * Xi[:, 0] * Xi[:, 1] + rng.normal(0, 1, 400)
+a, b = Xi[:300], Xi[300:]
+plain = LinearRegression().fit(a, yi[:300])
+inter = make_pipeline(PolynomialFeatures(2, interaction_only=True, include_bias=False), LinearRegression()).fit(a, yi[:300])
+print("plain R²:", round(plain.score(b, yi[300:]), 3), "  with the interaction:", round(inter.score(b, yi[300:]), 3))
+print("learned weights x1, x2, x1·x2:", inter[-1].coef_.round(2))
+```
+
+The plain model explains less than a third of the variation, because the effect of $x_1$ depends on $x_2$. With the interaction term it explains nearly all of it and recovers the weights 2, 3 and 4.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Lasso's α by hand
+
+On the 30-feature data from cell 4, fit `Lasso` for α from 0.01 to 1 and print how many features each keeps and the test MSE on 1,000 fresh points. Which α would you pick?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+Xn = rng.normal(size=(1000, 30)); yn = Xn @ true_w + rng.normal(0, 1, 1000)
+sc = StandardScaler().fit(X)
+for a in (0.01, 0.05, 0.1, 0.3, 1.0):
+    m = Lasso(alpha=a).fit(sc.transform(X), y)
+    print(f"alpha {a:<5}: {np.sum(np.abs(m.coef_) > 1e-8):2d} features,"
+          f"  test MSE {mean_squared_error(yn, m.predict(sc.transform(Xn))):.3f}")
+```
+
+Small α keeps many useless features; large α keeps only the strongest and shrinks them so much that error rises. The best test error comes in between, around α = 0.05 to 0.1, with close to the four true features.
+
+</details>
+</div>
+
+## Summary
+
+- **Polynomial and interaction features** let a linear model fit curves and combined effects; scale before expanding.
+- More flexibility always lowers training error, but validation error eventually rises: choose flexibility by **validation**.
+- **Collinear** features make ordinary least-squares coefficients unstable and meaningless, though predictions can be fine.
+- **Ridge** (L2) shrinks weights and stabilises them; **lasso** (L1) sets many to exactly zero; **elastic net** mixes both.
+- Choose the penalty **α by cross-validation**, standardise first, and read coefficients as associations with everything else held fixed.

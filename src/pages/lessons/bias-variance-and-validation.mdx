@@ -1,0 +1,309 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Bias, variance and validation
+module: l6
+meta: About 55 minutes · Why models fail on new data, and how to catch it · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'Every model''s error on new data splits into three parts: bias from being too simple, variance from being too sensitive to the particular training set, and noise that nothing can remove. This lesson derives that split, then builds the tools that keep you honest about it: validation sets, k-fold cross-validation, learning curves and splits that respect groups.'
+next: { href: 'lessons/feature-engineering-and-pipelines/', label: 'Next lesson: feature engineering and pipelines' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Two ways to miss
+
+Imagine training the same kind of model on many different samples of data from the same source. A **biased** model misses in the same direction every time, because it is too simple to represent the truth. A model with high **variance** lands somewhere different every time, because it bends to every quirk of whichever sample it got. You want neither, but making a model more flexible lowers one and raises the other.
+
+<Fig name="l6-tradeoff" wide caption="<b>The bias–variance trade-off, measured.</b> A k-nearest-neighbour model (L8) averages the k closest training points, so a large k is smooth and simple and k = 1 is as flexible as possible. Each point here comes from 400 simulated training sets. Bias² falls as the model gets more flexible, variance rises, and the expected error on new data, their sum plus the noise, is lowest in between, at k = 7 here." />
+
+You can't see bias and variance directly on real data, because you only have one training set. What you can see is the gap between training and validation scores, and how both change as you add data: the **learning curve**.
+
+<Fig name="l6-curves" wide caption="<b>Learning curves diagnose the problem.</b> Left: training and validation scores meet at a mediocre level, so more data won't help; the model needs more flexibility. Middle: a perfect training score and a big gap, so the model memorises; it needs constraints or more data. Right: a small gap at a high level. The shaded band is the spread across cross-validation folds." />
+
+## <span class="sec-tag">The theory</span>Decomposing error, and estimating it honestly
+
+### 1. The bias–variance decomposition
+
+Suppose $y = f(x) + \varepsilon$ with noise of mean 0 and variance $\sigma^2$. Train a model on a random training set $D$ to get $\hat f_D$. At a fixed input $x$, average the squared error over training sets and noise. Add and subtract the average prediction $\bar f(x) = \mathbb E_D[\hat f_D(x)]$ and the cross terms vanish, leaving
+
+$$
+\mathbb E\bigl[(y - \hat f_D(x))^2\bigr] =
+\underbrace{\bigl(\bar f(x) - f(x)\bigr)^2}_{\text{bias}^2}
++ \underbrace{\mathbb E_D\bigl[(\hat f_D(x) - \bar f(x))^2\bigr]}_{\text{variance}}
++ \underbrace{\sigma^2}_{\text{noise}}
+$$
+
+This is the same split as an estimator's MSE in M9, applied to a whole function. More flexible models (higher-degree polynomials, deeper trees, smaller $k$, weaker regularisation) lower bias and raise variance. More training data lowers variance without raising bias. Regularisation, averaging many models (L11) and early stopping are all ways to buy lower variance with a little bias.
+
+<Callout kind="note">
+
+Very large neural networks sometimes break the simple U shape: past the point where they can fit the training data perfectly, test error can fall again ("double descent"). The decomposition still holds; what changes is how variance behaves for such models. The practical rule survives: measure on held-out data rather than guessing.
+
+</Callout>
+
+### 2. Training, validation and test sets
+
+Any decision made by looking at a score fits that score a little. So you need separate data for separate jobs:
+
+- **Training set**: fit the parameters.
+- **Validation set**: make choices, such as the degree, $\alpha$, $k$, the threshold or which model to use.
+- **Test set**: estimate the final model's performance, **once**.
+
+If you choose among 50 models by their test score, the winner's test score is optimistic: some of its edge is luck on that particular test set. That is why the test set is used last.
+
+### 3. k-fold cross-validation
+
+A single validation split wastes data and is noisy (L1, exercise 2). **k-fold cross-validation** splits the training data into $k$ folds, trains $k$ times, each time validating on a different fold, and averages the $k$ scores. Every example is used for validation exactly once. $k = 5$ or $10$ is usual. The spread of the fold scores gives a rough sense of how much the estimate could move.
+
+<Fig name="l6-splits" wide caption="<b>Hold-out and cross-validation.</b> Top: one split into three sets. Bottom: 5-fold cross-validation rotates the validation fold (orange) through the training data, while the test set stays untouched until the end." />
+
+Variants matter:
+
+- **Stratified** k-fold keeps the class proportions the same in every fold; essential for imbalanced classes.
+- **Group** k-fold keeps all rows from one group (a patient, a user, a house) in the same fold. If one patient's scans appear in both training and validation, the model can recognise the patient instead of the disease, and the score is inflated.
+- **Time-series** splits always validate on data later than the training data (L19). Shuffling time-ordered data lets the model peek at the future.
+
+### 4. Data leakage
+
+**Leakage** is any way information from the validation or test data, or from the future, reaches training. It produces wonderful validation scores and models that fail in use. Common forms:
+
+- a feature that is only known after the outcome (a "treatment given" column when predicting diagnosis);
+- preprocessing (scaling, imputing, selecting features) fitted on all the data before splitting (L7);
+- duplicates or near-duplicates on both sides of the split;
+- groups or time ignored in the split.
+
+The defence is to split first, then do every data-dependent step inside the training fold only. A score that looks too good to be true usually is.
+
+### 5. Reading learning curves
+
+Plot training and validation scores against the training-set size:
+
+- **High bias**: both scores low and close together. More data won't help; use a more flexible model or better features.
+- **High variance**: training score far above validation. More data, regularisation, a simpler model or averaging will help.
+- **Validation still rising at the right edge**: more data would help.
+
+<Callout kind="core">
+
+**Validation is the experiment that decides everything else.** Each later lesson's knobs, from tree depth to learning rate, are set by cross-validation, and a mistake in the split silently invalidates every number that follows. When a result surprises you, check the split before anything else.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Measure, split and diagnose
+
+<Run title="1. Bias and variance by simulation">
+
+```python
+import numpy as np
+from sklearn.neighbors import KNeighborsRegressor
+
+rng = np.random.default_rng(0)
+f = lambda x: np.sin(2 * np.pi * x); sigma = 0.3
+x_grid = np.linspace(0.05, 0.95, 60).reshape(-1, 1)
+print("   k    bias²   variance   bias²+var+noise   measured error")
+for k in (40, 15, 7, 3, 1):
+    preds, errs = [], []
+    for _ in range(300):                                   # 300 independent training sets
+        x = rng.random((60, 1)); y = f(x[:, 0]) + rng.normal(0, sigma, 60)
+        p = KNeighborsRegressor(k).fit(x, y).predict(x_grid)
+        preds.append(p)
+        errs.append(np.mean((f(x_grid[:, 0]) + rng.normal(0, sigma, 60) - p) ** 2))  # fresh noisy targets
+    P = np.array(preds)
+    bias2 = np.mean((P.mean(axis=0) - f(x_grid[:, 0])) ** 2); var = np.mean(P.var(axis=0))
+    print(f"{k:4d}  {bias2:7.4f}  {var:9.4f}  {bias2 + var + sigma**2:16.4f}  {np.mean(errs):15.4f}")
+```
+
+</Run>
+
+The decomposition checks out: bias² plus variance plus noise ($0.09$) matches the error measured directly on fresh data. At $k = 40$ the model averages across most of the wave and is badly biased; at $k = 1$ it copies single noisy points and its variance alone equals the noise.
+
+<Run title="2. Train, validate, then test once">
+
+```python
+from sklearn.datasets import make_moons
+from sklearn.model_selection import train_test_split
+from sklearn.neighbors import KNeighborsClassifier
+
+X, y = make_moons(2000, noise=0.35, random_state=1)
+X_tmp, X_test, y_tmp, y_test = train_test_split(X, y, test_size=0.2, random_state=0)
+X_tr, X_val, y_tr, y_val = train_test_split(X_tmp, y_tmp, test_size=0.25, random_state=0)
+print("sizes:", len(X_tr), len(X_val), len(X_test))
+
+val_scores = {k: KNeighborsClassifier(k).fit(X_tr, y_tr).score(X_val, y_val) for k in (1, 3, 9, 25, 75, 200)}
+for k, s in val_scores.items(): print(f"k = {k:3d}: validation accuracy {s:.3f}")
+best_k = max(val_scores, key=val_scores.get)
+final = KNeighborsClassifier(best_k).fit(X_tmp, y_tmp)        # refit on train + validation
+print(f"chosen k = {best_k};  test accuracy, measured once: {final.score(X_test, y_test):.3f}")
+```
+
+</Run>
+
+The validation set chooses $k$; the test set only reports. Refitting the chosen model on training plus validation data before testing is standard, because more data can only help.
+
+<Run title="3. k-fold cross-validation, by hand and with scikit-learn">
+
+```python
+from sklearn.model_selection import KFold, StratifiedKFold, cross_val_score
+
+model = KNeighborsClassifier(25)
+scores = []
+for tr_idx, va_idx in KFold(5, shuffle=True, random_state=0).split(X_tmp):
+    scores.append(model.fit(X_tmp[tr_idx], y_tmp[tr_idx]).score(X_tmp[va_idx], y_tmp[va_idx]))
+print("by hand:     ", np.round(scores, 3), " mean", round(np.mean(scores), 4))
+sk = cross_val_score(model, X_tmp, y_tmp, cv=KFold(5, shuffle=True, random_state=0))
+print("scikit-learn:", sk.round(3), " mean", round(sk.mean(), 4))
+strat = cross_val_score(model, X_tmp, y_tmp, cv=StratifiedKFold(10, shuffle=True, random_state=0))
+print(f"stratified 10-fold: mean {strat.mean():.3f}, standard deviation across folds {strat.std():.3f}")
+```
+
+</Run>
+
+The fold scores vary by three or four percentage points, a reminder that any single split's number has that much noise in it. With a classifier, scikit-learn uses stratified folds by default when you pass `cv=5`.
+
+<Run title="4. Learning curves">
+
+```python
+import matplotlib.pyplot as plt
+from sklearn.model_selection import learning_curve
+from sklearn.linear_model import LogisticRegression
+from sklearn.tree import DecisionTreeClassifier
+
+fig, axs = plt.subplots(1, 2, figsize=(9, 3.4), sharey=True)
+for ax, m, title in zip(axs, (LogisticRegression(), DecisionTreeClassifier(random_state=0)),
+                        ("straight line", "unlimited tree")):
+    sizes, tr, va = learning_curve(m, X_tmp, y_tmp, train_sizes=np.linspace(0.1, 1, 8), cv=5)
+    ax.plot(sizes, tr.mean(1), "o-", label="training"); ax.plot(sizes, va.mean(1), "s-", label="validation")
+    ax.set_title(title); ax.set_xlabel("training examples")
+    print(f"{title:14s}: training {tr.mean(1)[-1]:.3f}, validation {va.mean(1)[-1]:.3f}")
+axs[0].set_ylabel("accuracy"); axs[0].legend(); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The straight line's scores meet at about 0.84: high bias. The tree's training score is perfect while validation sits below it: high variance. Neither will be fixed by the same remedy, which is why you diagnose before you treat.
+
+<Run title="5. Project: three broken models">
+
+```python
+from sklearn.ensemble import RandomForestClassifier
+rng = np.random.default_rng(3)
+Xb, yb = make_moons(1500, noise=0.35, random_state=3)
+leak = (yb + rng.normal(0, 0.05, len(yb))).reshape(-1, 1)        # a feature that secretly encodes the label
+Xb_leaky = np.c_[Xb, leak]
+X_new, y_new = make_moons(1500, noise=0.35, random_state=4)
+X_new_leaky = np.c_[X_new, rng.normal(0.5, 0.5, (1500, 1))]      # in real use, the leaked value isn't known yet
+
+cases = {
+    "A: straight line":          (LogisticRegression(), Xb, X_new),
+    "B: unlimited tree":         (DecisionTreeClassifier(random_state=0), Xb, X_new),
+    "C: forest with leaky column": (RandomForestClassifier(random_state=0), Xb_leaky, X_new_leaky),
+    "fixed: forest, no leak":    (RandomForestClassifier(min_samples_leaf=5, random_state=0), Xb, X_new),
+}
+for name, (m, Xtrain, Xfresh) in cases.items():
+    tr = m.fit(Xtrain, yb).score(Xtrain, yb)
+    cv = cross_val_score(m, Xtrain, yb, cv=5).mean()
+    fresh = m.fit(Xtrain, yb).score(Xfresh, y_new)
+    print(f"{name:28s} training {tr:.3f}   cross-validation {cv:.3f}   new data {fresh:.3f}")
+```
+
+</Run>
+
+Model A underfits: training and validation are equal and both mediocre. Model B overfits: perfect on training, worse on validation. Model C is the dangerous one: cross-validation says it is nearly perfect, and on new data, where the leaked column carries no information, it collapses. Cross-validation cannot catch leakage, because the leak is present in every fold. Only thinking about what each feature would really be at prediction time can.
+
+<Run title="6. Splitting by group">
+
+```python
+from sklearn.model_selection import GroupKFold
+rng = np.random.default_rng(0)
+n_patients, scans_each = 60, 10
+patient_effect = rng.normal(0, 2, (n_patients, 5))               # each patient looks distinctive
+label_per_patient = rng.integers(0, 2, n_patients)               # the label is unrelated to the features
+Xg = np.repeat(patient_effect, scans_each, axis=0) + rng.normal(0, 0.3, (n_patients * scans_each, 5))
+yg = np.repeat(label_per_patient, scans_each)
+groups = np.repeat(np.arange(n_patients), scans_each)
+
+m = KNeighborsClassifier(3)
+print("ordinary 5-fold:", round(cross_val_score(m, Xg, yg, cv=KFold(5, shuffle=True, random_state=0)).mean(), 3))
+print("group 5-fold:   ", round(cross_val_score(m, Xg, yg, cv=GroupKFold(5), groups=groups).mean(), 3))
+```
+
+</Run>
+
+The labels here are pure noise, so no model can genuinely beat 50%. Ordinary cross-validation reports near-perfect accuracy anyway, because each patient's other scans are in the training folds and the model simply recognises the patient. Splitting by patient gives the honest answer: no better than chance. (It comes out below 50% here; with only 60 patients the estimate is noisy.)
+
+## Check yourself
+
+<div class="quiz" data-q="biasvar"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>How many folds?
+
+Run `cross_val_score` on the moons data with the k = 25 classifier for 3, 5, 10 and 20 folds. How do the mean and the spread of the fold scores change?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for folds in (3, 5, 10, 20):
+    s = cross_val_score(KNeighborsClassifier(25), X_tmp, y_tmp, cv=StratifiedKFold(folds, shuffle=True, random_state=0))
+    print(f"{folds:2d} folds: mean {s.mean():.3f}, spread across folds {s.std():.3f}")
+```
+
+The mean barely moves. The spread across folds grows with more folds, because each validation fold is smaller and so noisier; that spread is not the uncertainty of the mean itself. More folds also means more training runs. Five or ten is the usual compromise.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>The optimism of picking the best
+
+Make 200 "models" that are pure coin flips, score each on the same 100-example validation set, and look at the best score. Then score that best model on a fresh set.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+rng = np.random.default_rng(1)
+y_val_ = rng.integers(0, 2, 100); y_fresh = rng.integers(0, 2, 100)
+guesses_val = rng.integers(0, 2, (200, 100)); guesses_fresh = rng.integers(0, 2, (200, 100))
+scores_ = (guesses_val == y_val_).mean(axis=1)
+best = scores_.argmax()
+print("best validation score:", scores_[best], "  the same model on fresh data:", (guesses_fresh[best] == y_fresh).mean())
+```
+
+The best of 200 coin-flippers scores well above 50% on validation by luck alone, and falls back to about 50% on fresh data. Choosing among many models on one set inflates the winner's score, which is why the final test set must not be used for choosing.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Fixing high variance
+
+The unlimited tree in cell 4 overfits. Use cross-validation to choose `max_depth` from 1 to 15 and report the best depth and score.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+res = {d: cross_val_score(DecisionTreeClassifier(max_depth=d, random_state=0), X_tmp, y_tmp, cv=5).mean() for d in range(1, 16)}
+best_d = max(res, key=res.get)
+print("best depth:", best_d, " cross-validated accuracy:", round(res[best_d], 3),
+      "  unlimited:", round(cross_val_score(DecisionTreeClassifier(random_state=0), X_tmp, y_tmp, cv=5).mean(), 3))
+```
+
+A shallow tree, depth 2 here, beats the unlimited one by about six points: limiting depth trades a little bias for a big cut in variance. L10 and L17 go further.
+
+</details>
+</div>
+
+## Summary
+
+- Expected error on new data = **bias²** + **variance** + **noise**. Flexibility lowers bias and raises variance; more data lowers variance.
+- Use a **training** set to fit, a **validation** set (or cross-validation) to choose, and a **test** set once to report.
+- **k-fold cross-validation** uses every example for validation once; use **stratified** folds for classes, **group** folds for repeated subjects and **time** splits for time series.
+- **Learning curves** tell high bias (scores meet low) from high variance (a big gap).
+- **Leakage** gives great validation scores and failure in use; cross-validation can't detect it, so split first and think about each feature.

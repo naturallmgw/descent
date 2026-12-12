@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"  viewBox="0 0 525.464766 252.792" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-12T13:29:45.883694</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 252.792 
+L 525.464766 252.792 
+L 525.464766 0 
+L 0 0 
+L 0 252.792 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 137.772 135.564923 
+L 258.3 135.564923 
+L 258.3 39.291231 
+L 137.772 39.291231 
+z
+" clip-path="url(#pc9ff11defe)" style="fill: #14b8a6; opacity: 0.25"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 263.322 135.564923 
+L 383.85 135.564923 
+L 383.85 39.291231 
+L 263.322 39.291231 
+z
+" clip-path="url(#pc9ff11defe)" style="fill: #ec4899; opacity: 0.25"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 137.772 236.423077 
+L 258.3 236.423077 
+L 258.3 140.149385 
+L 137.772 140.149385 
+z
+" clip-path="url(#pc9ff11defe)" style="fill: #d4a017; opacity: 0.25"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 263.322 236.423077 
+L 383.85 236.423077 
+L 383.85 140.149385 
+L 263.322 140.149385 
+z
+" clip-path="url(#pc9ff11defe)" style="fill: #3b82f6; opacity: 0.25"/>
+   </g>
+   <g id="text_1">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="198.036" y="78.259154" transform="rotate(-0 198.036 78.259154)">True positive (TP)</text>
+   </g>
+   <g id="text_2">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="198.036" y="103.473692" transform="rotate(-0 198.036 103.473692)">sick, flagged sick</text>
+   </g>
+   <g id="text_3">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="323.586" y="78.259154" transform="rotate(-0 323.586 78.259154)">False negative (FN)</text>
+   </g>
+   <g id="text_4">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="323.586" y="103.473692" transform="rotate(-0 323.586 103.473692)">sick, told healthy</text>
+   </g>
+   <g id="text_5">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="198.036" y="179.117308" transform="rotate(-0 198.036 179.117308)">False positive (FP)</text>
+   </g>
+   <g id="text_6">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="198.036" y="204.331846" transform="rotate(-0 198.036 204.331846)">healthy, flagged sick</text>
+   </g>
+   <g id="text_7">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="323.586" y="179.117308" transform="rotate(-0 323.586 179.117308)">True negative (TN)</text>
+   </g>
+   <g id="text_8">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="323.586" y="204.331846" transform="rotate(-0 323.586 204.331846)">healthy, told healthy</text>
+   </g>
+   <g id="text_9">
+    <text style="fill: currentColor; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="198.036" y="27.830077" transform="rotate(-0 198.036 27.830077)">predicted: sick</text>
+   </g>
+   <g id="text_10">
+    <text style="fill: currentColor; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="323.586" y="27.830077" transform="rotate(-0 323.586 27.830077)">predicted: healthy</text>
+   </g>
+   <g id="text_11">
+    <text style="fill: currentColor; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(88.777125 84.446569)">actually</text>
+    <text style="fill: currentColor; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(109.998609 96.204272)">sick</text>
+   </g>
+   <g id="text_12">
+    <text style="fill: currentColor; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(88.777125 185.304723)">actually</text>
+    <text style="fill: currentColor; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(90.786891 197.062426)">healthy</text>
+   </g>
+   <g id="text_13">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(396.405 74.016516)">Recall (sensitivity)</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(396.405 84.654438)">= TP / (TP + FN)</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(396.405 95.292359)">of the sick, how many</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(396.405 105.930281)">did we catch?</text>
+   </g>
+   <g id="text_14">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(396.405 167.997977)">Specificity</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(396.405 178.635899)">= TN / (TN + FP)</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(396.405 189.273821)">of the healthy, how many</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(396.405 199.911743)">did we clear?</text>
+   </g>
+   <g id="text_15">
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(7.2 16.710746)">Precision = TP / (TP + FP):</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(7.2 27.348668)">of those flagged,</text>
+    <text style="fill: currentColor; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(7.2 37.98659)">how many are sick?</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pc9ff11defe">
+   <rect x="7.2" y="7.2" width="502.2" height="238.392"/>
+  </clipPath>
+ </defs>
+</svg>

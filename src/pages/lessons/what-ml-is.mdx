@@ -1,0 +1,263 @@
+---
+layout: ../../layouts/Lesson.astro
+title: What machine learning is
+module: l1
+meta: About 40 minutes · The whole idea in one lesson · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'A normal program is rules a person wrote. A machine learning program writes its own rules from examples: you show it inputs with the right answers, it adjusts its numbers until its answers match, and then it answers new inputs it has never seen. This lesson sets out the vocabulary and the one idea everything else rests on: a model is only good if it works on data it did not learn from.'
+next: { href: 'lessons/linear-regression/', label: 'Next lesson: linear regression and gradient descent' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Three ways to learn
+
+Machine learning splits into three families by what the data gives you.
+
+<Fig name="l1-types" wide caption="<b>The three families.</b> Supervised learning has an answer (a label) for every training example and learns to predict it. Unsupervised learning has no answers and looks for structure, such as groups. Reinforcement learning has no fixed dataset at all: an agent (the blue dot) acts, receives rewards, and learns which actions pay off." />
+
+Most practical machine learning is supervised: predicting a price, a diagnosis, the next word. The catch is that fitting the examples you have is easy. A model that bends to pass through every training point has learned the noise along with the pattern, and it fails on anything new.
+
+<Fig name="l1-fit" wide caption="<b>Fitting is not learning.</b> The same 15 points fitted by three models. The straight line is too simple to follow the wave. The degree-4 curve finds the pattern. The degree-10 curve has the lowest training error of all, yet on new points from the same source its error is more than 60 times worse than the degree-4 curve's." />
+
+## <span class="sec-tag">The theory</span>The vocabulary of learning
+
+### 1. Data: features and labels
+
+A dataset is a table. Each row is an **example** (also called a sample or an instance): a patient, an email, a house. Each column used as input is a **feature**. In supervised learning one extra column is the **label** or **target**, the answer to predict. By convention the features form a matrix $X$ with one row per example, and the labels form a vector $\mathbf y$:
+
+$$
+X \in \mathbb R^{n\times d}, \qquad \mathbf y \in \mathbb R^n \text{ or a set of classes}
+$$
+
+with $n$ examples and $d$ features. When the label is a number (a price), the task is **regression**. When it is a category (spam or not spam), it is **classification**.
+
+### 2. A model is a function with adjustable numbers
+
+A **model** is a function $f(\mathbf x;\boldsymbol\theta)$ that maps features to a prediction, with **parameters** $\boldsymbol\theta$ to be learned. A linear model has one weight per feature; a neural network has millions. The **architecture** (linear, tree, network) is your choice; the parameters are the machine's.
+
+### 3. A loss says how wrong the model is
+
+A **loss function** scores one prediction against the true label: squared error for regression, cross-entropy for classification. Averaged over the training set it gives the training loss:
+
+$$
+\mathcal L(\boldsymbol\theta) = \frac1n\sum_{i=1}^n \ell\bigl(f(\mathbf x_i;\boldsymbol\theta),\ y_i\bigr)
+$$
+
+**Training** means finding the $\boldsymbol\theta$ that makes this as small as possible, usually by gradient descent (M6). As M9 and M10 showed, these losses are negative log-likelihoods, so training is maximum likelihood estimation.
+
+### 4. Generalisation: the real goal
+
+Nobody needs predictions for the training data; you already have its answers. The goal is low error on **new** data from the same source, called **generalisation**. You can't measure that with the training data, because a model can memorise it. So you hold some data back:
+
+- the **training set** is used to fit the parameters;
+- the **test set** is used once, at the end, to estimate performance on new data.
+
+A model that does much better on training data than on test data is **overfitting**: it has learned quirks of its particular examples. One that does badly on both is **underfitting**: it is too simple to capture the pattern. L6 treats this trade-off properly, with a third set for choosing between models.
+
+<Callout kind="core">
+
+**The test set is a promise you make to yourself.** The moment you use it to make a decision, such as which model to keep or which features to use, it stops being an honest estimate of performance on new data, because you have tuned towards it. Look at it as late, and as rarely, as you can.
+
+</Callout>
+
+### 5. The workflow
+
+Almost every supervised project follows the same steps:
+
+1. Frame the problem: what is one example, what is the label, and what would a useful prediction let you do?
+2. Collect and clean the data; split off a test set **first**.
+3. Build a **baseline**: the simplest thing that could work, such as always predicting the most common class. Any model must beat it.
+4. Train models, compare them on validation data, and improve features and settings.
+5. Evaluate the final model once on the test set, then watch it in use, because the world drifts.
+
+### 6. The other families
+
+**Unsupervised learning** finds structure without labels: clustering groups similar examples (L14), dimensionality reduction squeezes many features into a few (L15), and anomaly detection flags the unusual (L16). **Reinforcement learning** (L22) learns a policy, a rule for choosing actions, by trial and error against rewards. Between them sits **self-supervised learning**, where the labels come from the data itself, such as predicting the next word of a sentence: that is how large language models are trained.
+
+## <span class="sec-tag">The code</span>Your first models
+
+<Run title="1. A complete model in eight lines">
+
+```python
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+
+X, y = load_breast_cancer(return_X_y=True)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, random_state=0, stratify=y)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+print("test accuracy:", round(model.score(X_test, y_test), 3))
+```
+
+</Run>
+
+That is the whole shape of supervised learning: load, split, fit on training data, score on test data. The data are measurements of cell nuclei from breast biopsies, and the label says whether the tumour was malignant or benign. The model gets about 96% of the held-back cases right.
+
+<Run title="2. Look at the data">
+
+```python
+import numpy as np
+data = load_breast_cancer()
+print("X shape:", data.data.shape, "  (examples, features)")
+print("first five features:", [str(f) for f in data.feature_names[:5]])
+print("first example:", data.data[0, :5].round(2).tolist())
+print("classes:", [str(c) for c in data.target_names], "  counts:", np.bincount(data.target))
+```
+
+</Run>
+
+569 examples, 30 features, two classes: 212 malignant (0) and 357 benign (1). Always look at the shape, the columns and the class balance before modelling.
+
+<Run title="3. Always compare with a baseline">
+
+```python
+from sklearn.dummy import DummyClassifier
+baseline = DummyClassifier(strategy="most_frequent").fit(X_train, y_train)
+print("baseline accuracy (always say 'benign'):", round(baseline.score(X_test, y_test), 3))
+```
+
+</Run>
+
+A model that ignores the data and always answers "benign" is already 63% accurate. Our 96% means something only next to that number, and on a dataset where 99% of cases are one class, "99% accurate" can mean the model learned nothing (L5 and L18).
+
+<Run title="4. Memorising versus learning">
+
+```python
+from sklearn.tree import DecisionTreeClassifier
+for depth in (None, 3, 1):
+    tree = DecisionTreeClassifier(max_depth=depth, random_state=0).fit(X_train, y_train)
+    print(f"max depth {str(depth):4s}: training accuracy {tree.score(X_train, y_train):.3f},"
+          f"  test accuracy {tree.score(X_test, y_test):.3f}")
+```
+
+</Run>
+
+An unlimited tree keeps splitting until it gets every training example right: 100% on training data, but worse on the test set than a tree of depth 3, which was not allowed to memorise. A tree of depth 1, one question, underfits a little. The gap between training and test scores is the first thing to check on any model.
+
+<Run title="5. What fitting actually does">
+
+```python
+import matplotlib.pyplot as plt
+rng = np.random.default_rng(0)
+x = rng.uniform(0, 10, 50)
+y_line = 2.5 * x + rng.normal(0, 3, 50)          # the true slope is 2.5
+
+slopes = np.linspace(0, 5, 201)
+losses = [np.mean((w * x - y_line) ** 2) for w in slopes]
+best = slopes[np.argmin(losses)]
+print("slope with the lowest mean squared error:", round(best, 3))
+
+from sklearn.linear_model import LinearRegression
+lr = LinearRegression(fit_intercept=False).fit(x.reshape(-1, 1), y_line)
+print("scikit-learn's answer:", lr.coef_.round(3))
+
+plt.figure(figsize=(6.5, 3.2)); plt.plot(slopes, losses); plt.axvline(best, ls="--", color="tab:orange")
+plt.xlabel("slope w"); plt.ylabel("training loss"); plt.show()
+```
+
+</Run>
+
+Training is a search for the parameter values with the lowest loss. Here there is one parameter, so trying 201 values works. With millions of parameters you need the gradient to point the way, which is the next lesson.
+
+<Run title="6. Learning without labels">
+
+```python
+from sklearn.datasets import load_iris
+from sklearn.cluster import KMeans
+from sklearn.metrics import adjusted_rand_score
+
+iris = load_iris()
+groups = KMeans(n_clusters=3, n_init=10, random_state=0).fit_predict(iris.data)   # never sees the species
+print("group sizes:", np.bincount(groups))
+print("agreement with the real species (1 = perfect, 0 = chance):",
+      round(adjusted_rand_score(iris.target, groups), 3))
+```
+
+</Run>
+
+k-means was given only flower measurements, never the species, yet the three groups it found largely match the three species. That is unsupervised learning: structure found without answers. It is not perfect, because two of the species overlap in their measurements.
+
+<Callout kind="tip">
+
+scikit-learn gives every model the same three methods: `fit(X, y)` to train, `predict(X)` to answer, and `score(X, y)` to evaluate. Once you know them you can swap a logistic regression for a random forest by changing one line, which is how you will compare models throughout this track.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="whatml"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Swap the model
+
+Replace the logistic regression in cell 1 with a k-nearest-neighbours classifier (`from sklearn.neighbors import KNeighborsClassifier`). Does it still beat the baseline? What happens if you leave out the scaler?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from sklearn.neighbors import KNeighborsClassifier
+with_scaler = make_pipeline(StandardScaler(), KNeighborsClassifier()).fit(X_train, y_train)
+without = KNeighborsClassifier().fit(X_train, y_train)
+print("kNN with scaling:", round(with_scaler.score(X_test, y_test), 3),
+      "  without:", round(without.score(X_test, y_test), 3))
+```
+
+Both beat the 63% baseline, but scaling helps: kNN measures distances, and without scaling the features with the biggest numbers (areas in the hundreds or thousands) drown out the rest. L7 and L8 come back to this.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>How much does the split matter?
+
+Repeat cell 1 with 20 different `random_state` values for the split. How much does the test accuracy move?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+scores = []
+for seed in range(20):
+    a, b, c, d = train_test_split(X, y, test_size=0.25, random_state=seed, stratify=y)
+    scores.append(make_pipeline(StandardScaler(), LogisticRegression()).fit(a, c).score(b, d))
+print(f"from {min(scores):.3f} to {max(scores):.3f},  mean {np.mean(scores):.3f}")
+```
+
+The score moves by a few percentage points depending only on which 143 cases landed in the test set. One split is a noisy measurement, which is why L6 uses cross-validation, averaging over several splits.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Supervised or not?
+
+For each task, say which family it belongs to and what the label would be: (a) grouping shoppers by what they buy; (b) predicting tomorrow's electricity demand; (c) a robot learning to walk; (d) flagging unusual card payments when you have no examples of fraud.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# not run: answers only
+```
+
+(a) Unsupervised clustering, no label. (b) Supervised regression; the label is the demand, known for past days. (c) Reinforcement learning; the reward is distance walked without falling. (d) Unsupervised anomaly detection; with labelled fraud cases it would become supervised classification.
+
+</details>
+</div>
+
+## Summary
+
+- Machine learning fits a **model**, a function with adjustable **parameters**, to examples, by minimising a **loss**.
+- **Supervised** learning has labels (regression for numbers, classification for categories); **unsupervised** learning finds structure without them; **reinforcement** learning learns from rewards.
+- The goal is **generalisation** to new data, measured on a **test set** the model never trained on.
+- **Overfitting** is doing well on training data and badly on new data; **underfitting** is doing badly on both.
+- Always compare with a **baseline**, and keep the test set for the very end.
