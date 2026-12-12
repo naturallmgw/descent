@@ -1,0 +1,286 @@
+---
+layout: ../../layouts/Lesson.astro
+title: k-nearest neighbours
+module: l8
+meta: About 45 minutes · The simplest model that works · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'To label a new example, find the training examples most like it and let them vote. That is the whole of k-nearest neighbours: no training step, no parameters, just a memory and a way to measure distance. It is a strong baseline, it makes the bias–variance trade-off visible in a single number, and its failure in many dimensions teaches one of the most important ideas in machine learning.'
+next: { href: 'lessons/naive-bayes/', label: 'Next lesson: naive Bayes' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Ask the neighbours
+
+Each point below is a training example of one of two classes. To classify any spot on the plane, kNN finds the $k$ closest training points and takes the majority class. Shading every spot this way draws the model's decision boundary.
+
+<Fig name="l8-boundaries" wide caption="<b>One knob, from memorising to smoothing.</b> With k = 1 every training point claims its own little territory: 100% right on the training data, but the boundary chases noise and only 86% of new points are classified correctly. With k = 15 the boundary follows the real shape of the two classes (90% on new data). With k = 100 it averages over half the data and becomes too blunt (81%)." />
+
+Small $k$ means low bias and high variance; large $k$ means the reverse (L6). Choosing $k$ by cross-validation is choosing a point on that trade-off.
+
+## <span class="sec-tag">The theory</span>Distance, votes and dimensions
+
+### 1. The algorithm
+
+Given training examples $(x_i, y_i)$ and a new point $x$:
+
+1. compute the distance $d(x, x_i)$ to every training example;
+2. take the $k$ examples with the smallest distances, the neighbourhood $N_k(x)$;
+3. **classification**: predict the most common class in $N_k(x)$; the class shares are probability estimates, $\hat p(c \mid x) = \frac{1}{k}\sum_{i \in N_k(x)} \mathbb{1}[y_i = c]$;
+4. **regression**: predict the average, $\hat y = \frac{1}{k}\sum_{i \in N_k(x)} y_i$.
+
+"Training" is just storing the data. All the work happens at prediction time, which is why kNN is called a **lazy** learner and why it can be slow on big datasets.
+
+### 2. Measuring distance
+
+The usual choice is the **Euclidean** distance, $\lVert x - x' \rVert_2 = \sqrt{\sum_j (x_j - x'_j)^2}$. Others:
+
+- **Manhattan** ($L_1$): $\sum_j |x_j - x'_j|$, less dominated by one large difference;
+- **Minkowski**: $\big(\sum_j |x_j - x'_j|^p\big)^{1/p}$, which covers both ($p = 1, 2$);
+- **cosine distance**: $1 - \cos\theta$, for text and embeddings where direction matters more than length (M1).
+
+Every one of these adds up differences across features, so **features on bigger scales dominate**. Standardise first (L7), unless the units really are comparable.
+
+### 3. Choosing k, and weighting the vote
+
+$k = 1$ has zero training error and the highest variance. As $k$ grows the prediction averages more examples: smoother, more stable, but eventually blurring real structure. For two classes, odd $k$ avoids ties. A common refinement is to **weight** each neighbour by $1/d$, so closer neighbours count more.
+
+<Callout kind="core">
+
+**kNN is a direct estimate of the conditional probability.** The best possible classifier, the Bayes classifier, predicts the class with the highest $p(c \mid x)$. kNN estimates that probability by the class shares in a small region around $x$. With enough data and $k$ growing slowly, the estimate converges and 1-NN's error is guaranteed to be at most twice the best possible error. The catch is the phrase "enough data".
+
+</Callout>
+
+### 4. The curse of dimensionality
+
+The idea of a "neighbourhood" breaks down as the number of features grows. Two facts show why:
+
+- **Everything is far away.** To capture a fraction $r$ of uniformly spread data in $d$ dimensions, a cube-shaped neighbourhood needs side length $r^{1/d}$. For 1% of the data in 10 dimensions, that is $0.01^{1/10} \approx 0.63$ of each feature's whole range. The "local" neighbourhood is not local.
+- **Everything is equally far away.** In high dimensions, the nearest and farthest points end up at almost the same distance, so "nearest" carries little information.
+
+<Fig name="l8-curse" caption="<b>Distances concentrate.</b> For a random point and 500 others spread uniformly in a cube, the nearest is 100 times closer than the farthest in 2 dimensions (ratio 0.01). In 1,000 dimensions the ratio is 0.89: the nearest neighbour is barely nearer than the farthest." />
+
+Real data usually lies near a lower-dimensional structure (images of digits do not fill pixel space), which is why kNN still works on some high-dimensional problems. But adding irrelevant features hurts it badly, as cell 4 shows, and feature selection or dimensionality reduction (L15) often has to come first.
+
+### 5. Making it fast
+
+Brute force computes $n$ distances per query, $O(nd)$. **KD-trees** split space along one feature at a time so that whole regions can be skipped; **ball trees** use nested spheres and cope better with more dimensions. Both work well in low dimensions and degrade towards brute force as $d$ grows. For millions of high-dimensional vectors, such as embeddings, approximate nearest-neighbour indexes trade a little accuracy for large speed-ups.
+
+## <span class="sec-tag">The code</span>kNN from scratch, then in practice
+
+<Run title="1. kNN in a dozen lines">
+
+```python
+import numpy as np
+from sklearn.datasets import make_moons
+from sklearn.neighbors import KNeighborsClassifier
+
+X, y = make_moons(200, noise=0.3, random_state=0)            # training data
+X_new, y_new = make_moons(1000, noise=0.3, random_state=1)   # new data from the same source
+
+def knn_predict(X_train, y_train, X_query, k):
+    # squared distances from every query to every training point, shape (queries, train)
+    d2 = ((X_query[:, None, :] - X_train[None, :, :]) ** 2).sum(axis=2)
+    nearest = np.argsort(d2, axis=1)[:, :k]          # indices of the k closest
+    votes = y_train[nearest]                          # their labels
+    return (votes.mean(axis=1) > 0.5).astype(int)     # majority vote for 0/1 labels
+
+for k in (1, 15, 101):
+    mine = knn_predict(X, y, X_new, k)
+    sk = KNeighborsClassifier(k).fit(X, y).predict(X_new)
+    print(f"k = {k:3d}: accuracy on new data {np.mean(mine == y_new):.3f}   agrees with scikit-learn on {np.mean(mine == sk):.1%} of points")
+```
+
+</Run>
+
+The whole model is a distance matrix, a sort and a vote. With an odd $k$ there are no ties and the result matches scikit-learn exactly. Notice that $k = 1$ does worse on new data than $k = 15$, even though it is perfect on the training data.
+
+<Run title="2. Choosing k with cross-validation">
+
+```python
+import matplotlib.pyplot as plt
+from sklearn.model_selection import cross_val_score
+ks = np.arange(1, 102, 2)
+cv = [cross_val_score(KNeighborsClassifier(k), X, y, cv=10).mean() for k in ks]
+best = ks[int(np.argmax(cv))]
+print("best k by 10-fold CV:", best, " CV accuracy", round(max(cv), 3))
+print("accuracy on the new data with that k:", KNeighborsClassifier(best).fit(X, y).score(X_new, y_new))
+plt.figure(figsize=(6.5, 3)); plt.plot(ks, cv); plt.axvline(best, ls="--", color="tab:orange")
+plt.xlabel("k  (larger = smoother)"); plt.ylabel("CV accuracy"); plt.show()
+```
+
+</Run>
+
+The curve is noisy, because 200 examples is not many, but its shape is the familiar one: poor at $k = 1$, a broad plateau in the middle, then a decline as the vote averages over too much of the data. Any $k$ on the plateau is a reasonable choice.
+
+<Run title="3. Scale first: wine chemistry">
+
+```python
+from sklearn.datasets import load_wine
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+Xw, yw = load_wine(return_X_y=True)
+print("feature ranges:", Xw.min(0).round(1)[[4, 12]], "to", Xw.max(0).round(1)[[4, 12]], "(magnesium, proline)")
+print("other features, e.g. hue:", Xw[:, 10].min().round(2), "to", Xw[:, 10].max().round(2))
+raw = cross_val_score(KNeighborsClassifier(5), Xw, yw, cv=5).mean()
+scaled = cross_val_score(make_pipeline(StandardScaler(), KNeighborsClassifier(5)), Xw, yw, cv=5).mean()
+print(f"kNN on raw features: {raw:.3f}    after standardising: {scaled:.3f}")
+```
+
+</Run>
+
+Proline runs from about 280 to 1,680, while hue stays between about 0.5 and 1.7. On raw features the distance is almost entirely proline and magnesium, and the other eleven measurements are ignored. Standardising lets all thirteen count, and accuracy jumps by more than twenty points.
+
+<Run title="4. The curse in action: adding useless features">
+
+```python
+rng = np.random.default_rng(0)
+for extra in (0, 2, 10, 50, 200):
+    Xa = np.hstack([X, rng.normal(0, 1, (len(X), extra))])          # moons + noise columns
+    acc = cross_val_score(make_pipeline(StandardScaler(), KNeighborsClassifier(15)), Xa, y, cv=10).mean()
+    print(f"{extra:4d} noise features: CV accuracy {acc:.3f}")
+```
+
+</Run>
+
+The two real features still hold all the information, but every noise feature adds random amounts to every distance. With 200 of them, the "nearest" neighbours are nearest largely by chance, and accuracy falls from 89% to 68%. A linear model or a tree could learn to ignore the noise; kNN has no way to, because it weighs every feature equally.
+
+<Run title="5. kNN for regression, and distance weighting">
+
+```python
+from sklearn.neighbors import KNeighborsRegressor
+from sklearn.model_selection import KFold
+x1 = np.sort(rng.uniform(0, 10, 80)); y1 = np.sin(x1) + rng.normal(0, 0.25, 80)
+grid = np.linspace(0, 10, 400).reshape(-1, 1)
+plt.figure(figsize=(7, 3.2)); plt.scatter(x1, y1, s=12, color="gray")
+for k, w in ((1, "uniform"), (5, "uniform"), (20, "uniform"), (20, "distance")):
+    m = KNeighborsRegressor(k, weights=w).fit(x1.reshape(-1, 1), y1)
+    err = cross_val_score(KNeighborsRegressor(k, weights=w), x1.reshape(-1, 1), y1, cv=KFold(5, shuffle=True, random_state=0),
+                          scoring="neg_root_mean_squared_error").mean()
+    plt.plot(grid, m.predict(grid), label=f"k={k}, {w}  (CV RMSE {-err:.2f})")
+plt.legend(fontsize=8); plt.show()
+```
+
+</Run>
+
+A kNN regression curve is a moving average: a step function that jumps whenever the set of neighbours changes. One neighbour copies the noise (cross-validated RMSE 0.30). Five neighbours do best (0.28). Twenty neighbours flatten the peaks and troughs of the wave (0.44). Weighting those twenty by closeness rescues most of that (0.29), because the nearest few dominate again.
+
+<Run title="6. Project: reading handwritten digits">
+
+```python
+from sklearn.datasets import load_digits
+from sklearn.model_selection import train_test_split
+digits = load_digits()
+Xd, yd = digits.data, digits.target                      # 1,797 images of 8×8 pixels, 64 features
+Xtr, Xte, ytr, yte = train_test_split(Xd, yd, test_size=0.3, random_state=0, stratify=yd)
+
+def knn_multiclass(X_train, y_train, X_query, k):
+    d2 = (X_query ** 2).sum(1)[:, None] - 2 * X_query @ X_train.T + (X_train ** 2).sum(1)[None, :]
+    nearest = np.argsort(d2, axis=1)[:, :k]
+    return np.array([np.bincount(row, minlength=10).argmax() for row in y_train[nearest]])
+
+pred = knn_multiclass(Xtr, ytr, Xte, k=3)
+print("test accuracy, from scratch:", round(np.mean(pred == yte), 4))
+print("test accuracy, scikit-learn:", round(KNeighborsClassifier(3).fit(Xtr, ytr).score(Xte, yte), 4))
+wrong = np.where(pred != yte)[0]
+print("mistakes:", len(wrong), "of", len(yte), "  e.g. true -> predicted:", [(int(yte[i]), int(pred[i])) for i in wrong[:6]])
+fig, axes = plt.subplots(1, 6, figsize=(7, 1.5))
+for ax, i in zip(axes, wrong[:6]):
+    ax.imshow(Xte[i].reshape(8, 8), cmap="gray_r"); ax.set_title(f"{yte[i]}→{pred[i]}", fontsize=9); ax.axis("off")
+plt.show()
+```
+
+</Run>
+
+Sixty-four pixel features, no training at all, and 98.5% of unseen digits are read correctly (8 mistakes in 540): similar images really are close in pixel space. The distance trick $\lVert a - b\rVert^2 = \lVert a\rVert^2 - 2a\cdot b + \lVert b\rVert^2$ turns the distance computation into one matrix product, which is how fast kNN implementations work. The few mistakes are digits that genuinely look alike at this resolution.
+
+<Callout kind="tip">
+
+kNN is a good first model when you have few features and a sensible distance: it has one setting, it needs no assumptions about the shape of the boundary, and its mistakes are easy to explain ("these are the five most similar cases"). For many features, large datasets or a need for fast predictions, other models usually win.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="knn"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Manhattan distance
+
+Change `knn_predict` from cell 1 to use the Manhattan ($L_1$) distance, and compare its accuracy on `X_new` with the Euclidean version for $k = 15$.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def knn_predict_l1(X_train, y_train, X_query, k):
+    d = np.abs(X_query[:, None, :] - X_train[None, :, :]).sum(axis=2)
+    nearest = np.argsort(d, axis=1)[:, :k]
+    return (y_train[nearest].mean(axis=1) > 0.5).astype(int)
+
+print("Euclidean:", np.mean(knn_predict(X, y, X_new, 15) == y_new))
+print("Manhattan:", np.mean(knn_predict_l1(X, y, X_new, 15) == y_new))
+```
+
+On two well-scaled features the two distances pick almost the same neighbours, so the accuracies are within a point of each other. The choice matters more with many features or outliers.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>kNN regression by hand
+
+Write `knn_regress(x_train, y_train, x_query, k)` for one feature and check it against `KNeighborsRegressor` on the data from cell 5.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def knn_regress(x_train, y_train, x_query, k):
+    d = np.abs(x_query[:, None] - x_train[None, :])
+    return y_train[np.argsort(d, axis=1)[:, :k]].mean(axis=1)
+
+q = np.array([0.5, 3.0, 7.7])
+print(knn_regress(x1, y1, q, 10).round(4))
+print(KNeighborsRegressor(10).fit(x1.reshape(-1, 1), y1).predict(q.reshape(-1, 1)).round(4))
+```
+
+The two agree. The prediction is simply the mean of the ten nearest $y$ values.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>How slow is lazy?
+
+Time predictions for 1,000 queries against training sets of 1,000, 10,000 and 50,000 points in 2 dimensions, with `algorithm="brute"` and `algorithm="kd_tree"`.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import time
+for n in (1_000, 10_000, 50_000):
+    Xb = rng.random((n, 2)); yb = (Xb[:, 0] > 0.5).astype(int); Q = rng.random((1000, 2))
+    for algo in ("brute", "kd_tree"):
+        m = KNeighborsClassifier(5, algorithm=algo).fit(Xb, yb)
+        t = time.perf_counter(); m.predict(Q); print(f"n={n:6d} {algo:8s} {time.perf_counter() - t:.3f}s")
+```
+
+On a small training set brute force is actually faster, because it is one big array operation. But its time grows with the training set, while the KD-tree's barely changes, because in 2 dimensions the tree can rule out most points without measuring them. Your exact times depend on the machine.
+
+</details>
+</div>
+
+## Summary
+
+- kNN predicts from the **k most similar training examples**: a majority vote for classes, an average for numbers.
+- It has **no training step**; all the cost is at prediction time. KD-trees and ball trees speed it up in low dimensions.
+- **k** sets the bias–variance trade-off: small k memorises, large k over-smooths. Choose it by cross-validation.
+- Distances add up over features, so **scale** them, and beware **irrelevant features**.
+- In **many dimensions** neighbourhoods stop being local and distances concentrate: the curse of dimensionality.

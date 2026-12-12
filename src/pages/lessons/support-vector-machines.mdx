@@ -1,0 +1,304 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Support vector machines
+module: l13
+meta: About 60 minutes · The widest street between the classes · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'Many lines separate two classes. A support vector machine picks the one with the widest margin, the street between the classes with no points on it. Only the points at the edge of the street, the support vectors, decide where it goes. A small change to the maths lets the street have a few points on it, and the kernel trick lets it curve, without ever computing the curved features.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A street between two classes
+
+<Fig name="l13-margin" wide caption="<b>Linear SVMs on the same 80 points.</b> The solid line is the decision boundary; the dashed lines are the edges of the margin; circled points are the support vectors. Left, C = 100: the SVM insists on few margin violations, so the street is narrow (width 0.83) and rests on 4 points. Right, C = 0.05: violations are cheap, so the street is wide (width 2.64), many points sit inside it, and 21 points help to position it. Both classify 79 of the 80 points correctly." />
+
+Logistic regression (L4) uses every point to place its boundary, each weighted by how uncertain it is. An SVM places its boundary using only the points that are hard: the ones on or inside the margin. Points far from the boundary have no effect at all, which makes the boundary robust to where the easy points happen to fall.
+
+## <span class="sec-tag">The theory</span>Margins, hinge loss and kernels
+
+### 1. The hard-margin SVM
+
+Use labels $y_i \in \{-1, +1\}$ and a linear score $f(x) = w^\top x + b$; predict the sign. The distance from a point to the line $f(x) = 0$ is $|f(x)| / \lVert w \rVert$ (M1). Scale $w$ and $b$ so that the closest points have $y_i f(x_i) = 1$. Then the margin, the gap between the lines $f = -1$ and $f = +1$, has width $2 / \lVert w\rVert$, and maximising it means:
+
+$$
+\min_{w,\,b}\ \tfrac12 \lVert w \rVert^2 \quad\text{subject to}\quad y_i (w^\top x_i + b) \ge 1 \ \text{ for every } i.
+$$
+
+### 2. Soft margins and the hinge loss
+
+Real data overlaps, and then no $w$ satisfies every constraint. Let each point violate its constraint by a **slack** $\xi_i \ge 0$, and pay $C$ per unit of slack:
+
+$$
+\min_{w,\,b}\ \tfrac12 \lVert w\rVert^2 + C\sum_i \xi_i,\qquad y_i f(x_i) \ge 1 - \xi_i,\ \ \xi_i \ge 0 .
+$$
+
+At the optimum, $\xi_i = \max(0,\, 1 - y_i f(x_i))$, which is the **hinge loss**. So a soft-margin SVM is simply
+
+$$
+\min_{w,\,b}\ \sum_i \max\big(0,\ 1 - y_i f(x_i)\big) + \frac{1}{2C}\lVert w\rVert^2 ,
+$$
+
+hinge loss plus an L2 penalty (L3). The hinge is zero for points safely on the right side, beyond the margin, so those points contribute nothing: that is why only the support vectors matter. Compare log loss, which is never exactly zero, so every point contributes a little.
+
+**C** is the inverse of the regularisation strength. Large C: violations are expensive, a narrow margin, low bias and high variance. Small C: a wide margin that tolerates violations, more bias and less variance. Choose it by cross-validation.
+
+### 3. The dual problem
+
+Solving the constrained problem with Lagrange multipliers $\alpha_i \ge 0$ (one per constraint) gives an equivalent **dual** problem:
+
+$$
+\max_{\alpha}\ \sum_i \alpha_i - \tfrac12 \sum_{i,j} \alpha_i \alpha_j\, y_i y_j\, x_i^\top x_j
+\quad\text{subject to}\quad 0 \le \alpha_i \le C,\ \ \sum_i \alpha_i y_i = 0,
+$$
+
+with solution $w = \sum_i \alpha_i y_i x_i$. Two facts make this form special:
+
+1. $\alpha_i > 0$ only for the support vectors, so $f(x) = \sum_{i \in \text{SV}} \alpha_i y_i\, x_i^\top x + b$ is a sum over a few training points.
+2. The data appears **only through dot products** $x_i^\top x_j$.
+
+### 4. The kernel trick
+
+The second fact is the key. To get a curved boundary, map each point to new features $\phi(x)$ and fit a linear SVM there: the boundary is a plane in the new space, but curved in the original one. The figure below lifts two rings with the feature $x_1^2 + x_2^2$, after which a flat plane separates them.
+
+Because the dual needs only dot products, we never need $\phi(x)$ itself, only a **kernel** $k(x, z) = \phi(x)^\top \phi(z)$, which is often far cheaper to compute. For example, in two dimensions,
+
+$$
+(x^\top z)^2 = \phi(x)^\top \phi(z) \quad\text{with}\quad \phi(x) = \big(x_1^2,\ x_2^2,\ \sqrt2\, x_1 x_2\big),
+$$
+
+and in general the polynomial kernel $(x^\top z + c)^d$ corresponds to all monomials up to degree $d$, which number in the millions for modest $d$ and $p$, yet the kernel costs one dot product. The most used kernel, the **RBF** (Gaussian) kernel,
+
+$$
+k(x, z) = \exp\!\big(-\gamma\, \lVert x - z\rVert^2\big),
+$$
+
+corresponds to an infinite-dimensional $\phi$. It measures similarity: 1 for identical points, falling towards 0 with distance. The decision function $f(x) = \sum_{i\in\text{SV}} \alpha_i y_i\, k(x_i, x) + b$ is then a weighted sum of bumps centred on the support vectors. $\gamma$ sets how narrow the bumps are: large $\gamma$ gives wiggly boundaries that can wrap individual points (overfitting), small $\gamma$ gives smooth ones.
+
+<Fig name="l13-kernel" wide caption="<b>The kernel idea on two rings.</b> Left: no line separates the classes in two dimensions. Middle: add the feature x₁² + x₂², the squared distance from the centre, and the inner ring sits below the outer one, so a flat plane separates them. Right: an SVM with an RBF kernel finds a closed boundary between the rings directly, without anyone choosing that feature." />
+
+<Callout kind="core">
+
+**When to use an SVM.** SVMs shine on small and medium data sets with many features, such as text or measurements, and they were state of the art for many tasks before deep learning. Two cautions. Always **scale the features**, because the margin and the RBF kernel are both built on distances. And kernel SVMs scale badly: training time grows roughly between $n^2$ and $n^3$, so beyond some tens of thousands of rows, use a linear SVM or another model.
+
+</Callout>
+
+### 5. Outputs are scores, not probabilities
+
+$f(x)$ is a signed distance from the boundary, not a probability. scikit-learn's `SVC(probability=True)` fits a logistic curve to the scores with internal cross-validation (Platt scaling), which is slower and can disagree slightly with `predict`. When you need ranking only, use `decision_function`; L18 covers calibration properly.
+
+## <span class="sec-tag">The code</span>Margins, hinges and kernels
+
+<Run title="1. A linear SVM and its support vectors">
+
+```python
+import numpy as np
+from sklearn.svm import SVC
+from sklearn.datasets import make_blobs
+X, y01 = make_blobs(80, centers=[[-1.6, -1.2], [1.6, 1.2]], cluster_std=0.95, random_state=3)
+y = 2 * y01 - 1
+svm = SVC(kernel="linear", C=100).fit(X, y)
+w, b = svm.coef_[0], svm.intercept_[0]
+print("w =", w.round(3), " b =", round(b, 3), " margin width 2/|w| =", round(2 / np.linalg.norm(w), 3))
+print("support vectors:", len(svm.support_), "of", len(y))
+scores = y * (X @ w + b)
+print("y·f(x) for the support vectors:", np.sort(scores[svm.support_]).round(2))
+print("smallest y·f(x) among the other points:", round(np.sort(np.delete(scores, svm.support_))[0], 2))
+```
+
+</Run>
+
+Three support vectors sit exactly on the edges of the margin, with $y \cdot f(x) = 1$. The fourth has $-2.09$: it is on the wrong side of the boundary, the one orange point among the blues in the figure, and C = 100 makes it pull on the boundary too. Every other point has $y \cdot f(x) > 1$ (the smallest is 1.08): it is safely outside the street, and deleting it would not move the boundary at all.
+
+<Run title="2. A linear SVM from scratch: hinge loss and subgradient descent">
+
+```python
+from sklearn.preprocessing import StandardScaler
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import train_test_split
+Xb, yb01 = load_breast_cancer(return_X_y=True); yb = 2 * yb01 - 1
+Xbtr, Xbte, ybtr, ybte = train_test_split(Xb, yb, test_size=0.3, random_state=0, stratify=yb)
+sc = StandardScaler().fit(Xbtr); Ztr, Zte = sc.transform(Xbtr), sc.transform(Xbte)
+
+def objective(w, b, C): return np.maximum(0, 1 - ybtr * (Ztr @ w + b)).sum() + np.dot(w, w) / (2 * C)
+C, n = 1.0, len(ybtr); w = np.zeros(Ztr.shape[1]); b = 0.0
+for epoch in range(1, 1001):
+    lr = 0.003 / np.sqrt(epoch)
+    viol = ybtr * (Ztr @ w + b) < 1                       # points inside the margin or misclassified
+    grad_w = w / C - (ybtr[viol, None] * Ztr[viol]).sum(0)  # subgradient of the objective
+    grad_b = -ybtr[viol].sum()
+    w -= lr * grad_w; b -= lr * grad_b
+    if epoch in (1, 10, 100, 1000):
+        print(f"epoch {epoch:3d}: objective {objective(w, b, C):7.2f}, points inside the margin {viol.sum()}, test accuracy {np.mean(np.sign(Zte @ w + b) == ybte):.3f}")
+sk = SVC(kernel="linear", C=C).fit(Ztr, ybtr)
+print(f"scikit-learn: objective {objective(sk.coef_[0], sk.intercept_[0], C):7.2f}, test accuracy {sk.score(Zte, ybte):.3f}, support vectors {len(sk.support_)}")
+```
+
+</Run>
+
+The hinge loss has a corner at 1, so it has no gradient there; we use a **subgradient** instead, which counts only the points with $y f(x) < 1$. Each step pushes $w$ towards the points that are inside the margin or misclassified, and shrinks it by the penalty term. The objective falls fast at first and then slowly: after 1,000 passes it is 17.5, against 14.2 for scikit-learn's exact solution. The corner in the hinge makes plain gradient descent zig-zag near the optimum, which is why dedicated solvers exist. The test accuracy is already as good (0.965 against 0.953 on 171 test cases, a difference of two). scikit-learn's `SVC` solves the dual with a specialised method (SMO); `LinearSVC` and `SGDClassifier(loss="hinge")` solve the primal, as we did.
+
+<Run title="3. What C does">
+
+```python
+from sklearn.model_selection import cross_val_score
+from sklearn.pipeline import make_pipeline
+Xo, yo = make_blobs(400, centers=[[-1, -1], [1, 1]], cluster_std=1.3, random_state=0)
+print("C        support vectors   margin width   5-fold CV accuracy")
+for C in (0.001, 0.01, 0.1, 1, 10, 100):
+    m = SVC(kernel="linear", C=C).fit(Xo, yo)
+    cv = cross_val_score(SVC(kernel="linear", C=C), Xo, yo, cv=5).mean()
+    print(f"{C:<8}      {len(m.support_):3d}           {2 / np.linalg.norm(m.coef_):6.2f}         {cv:.3f}")
+```
+
+</Run>
+
+On heavily overlapping classes, C = 0.001 gives a margin 5.69 wide with most of the data inside it, so 346 of the 400 points are support vectors. As C grows the street narrows to 1.65 and about 150 points support it, mostly the ones in the overlap. Cross-validated accuracy stays between 0.845 and 0.858 throughout, because a straight line is the right shape for this data and every C finds nearly the same line.
+
+<Run title="4. The kernel trick, checked by hand">
+
+```python
+from sklearn.datasets import make_circles
+Xr, yr = make_circles(300, factor=0.4, noise=0.1, random_state=0)
+print("linear SVM on the rings:  train accuracy", round(SVC(kernel="linear").fit(Xr, yr).score(Xr, yr), 3))
+
+phi = lambda X: np.c_[X[:, 0] ** 2, X[:, 1] ** 2, np.sqrt(2) * X[:, 0] * X[:, 1]]
+print("linear SVM on phi(x):     train accuracy", round(SVC(kernel="linear").fit(phi(Xr), yr).score(phi(Xr), yr), 3))
+
+a, c = Xr[0], Xr[1]
+print("phi(a)·phi(c) =", round(phi(a[None])[0] @ phi(c[None])[0], 6), "   (a·c)^2 =", round((a @ c) ** 2, 6))
+poly = SVC(kernel="poly", degree=2, coef0=0, gamma=1).fit(Xr, yr)
+print("SVM with kernel (a·c)^2:  train accuracy", round(poly.score(Xr, yr), 3))
+```
+
+</Run>
+
+A linear SVM on the raw rings does little better than guessing. Mapping each point to three new features makes the rings linearly separable. The kernel line shows the trick: the dot product of the mapped points equals the squared dot product of the originals, so an SVM with the kernel $(a \cdot c)^2$ gets the same result as the explicit mapping without ever building $\phi$. Here $\phi$ has only 3 features, so the saving is small; for a degree-5 polynomial on 100 features the mapping would have tens of millions.
+
+<Run title="5. The RBF kernel: gamma and C">
+
+```python
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_moons
+Xm, ym = make_moons(300, noise=0.3, random_state=1)
+Xmtr, Xmte, ymtr, ymte = train_test_split(Xm, ym, test_size=0.5, random_state=0)
+fig, axs = plt.subplots(1, 3, figsize=(12, 3.6))
+gx, gy = np.meshgrid(np.linspace(-2, 3, 250), np.linspace(-1.7, 2.2, 250))
+for ax, g in zip(axs, (0.1, 1, 50)):
+    m = SVC(kernel="rbf", gamma=g, C=1).fit(Xmtr, ymtr)
+    Z = m.decision_function(np.c_[gx.ravel(), gy.ravel()]).reshape(gx.shape)
+    ax.contourf(gx, gy, Z > 0, alpha=0.15, cmap="coolwarm"); ax.contour(gx, gy, Z, levels=[0], colors="k")
+    ax.scatter(*Xmtr.T, c=ymtr, s=10, cmap="coolwarm")
+    ax.set_title(f"gamma {g}: train {m.score(Xmtr, ymtr):.2f}, test {m.score(Xmte, ymte):.2f}", fontsize=10)
+plt.tight_layout(); plt.show()
+for g in (0.1, 1, 50):
+    m = SVC(kernel="rbf", gamma=g, C=1).fit(Xmtr, ymtr)
+    print(f"gamma {g:4}: {len(m.support_):3d} support vectors, train {m.score(Xmtr, ymtr):.3f}, test {m.score(Xmte, ymte):.3f}")
+```
+
+</Run>
+
+Small $\gamma$ makes each support vector's bump wide, so the boundary is smooth, almost a line: it underfits the moons (train 0.827). $\gamma = 1$ curves with the data and gets the best test accuracy, 0.907, with the fewest support vectors. Large $\gamma$ makes the bumps narrow, so the boundary wraps around individual points: training accuracy rises to 0.967 and test accuracy falls to 0.860, and almost every training point becomes a support vector. $\gamma$ and C interact, so they are tuned together (cell 6).
+
+<Run title="6. A tuned SVM on real data">
+
+```python
+from sklearn.model_selection import GridSearchCV
+raw = SVC(kernel="rbf").fit(Xbtr, ybtr)
+print(f"RBF SVM without scaling: test accuracy {raw.score(Xbte, ybte):.3f}")
+pipe = make_pipeline(StandardScaler(), SVC(kernel="rbf"))
+grid = GridSearchCV(pipe, {"svc__C": [0.1, 1, 10, 100], "svc__gamma": [0.001, 0.01, 0.1, 1]}, cv=5).fit(Xbtr, ybtr)
+print("best settings:", grid.best_params_, " CV accuracy", round(grid.best_score_, 3))
+best = grid.best_estimator_
+print(f"tuned SVM with scaling: test accuracy {best.score(Xbte, ybte):.3f}, {len(best[-1].support_)} support vectors of {len(ybtr)} training rows")
+```
+
+</Run>
+
+Without scaling, a few features measured in the hundreds or thousands dominate every distance, and the RBF kernel sees little else: 0.906. Scaling inside a pipeline and searching C and $\gamma$ together with cross-validation lifts that to 0.953, with a classifier that keeps only 40 of the 398 training rows. The search chose a small $\gamma$ and a large C, a smooth, nearly linear boundary, which matches cell 2: on this data a linear SVM does as well.
+
+## Check yourself
+
+<div class="quiz" data-q="svm"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Hinge loss against log loss
+
+Plot the hinge loss $\max(0, 1 - m)$ and the log loss $\log_2(1 + e^{-m})$ against the margin $m = y f(x)$ for $m$ from −2 to 3. Where do they differ most, and what does that mean for which points matter?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+m = np.linspace(-2, 3, 200)
+plt.figure(figsize=(6, 3.3))
+plt.plot(m, np.maximum(0, 1 - m), label="hinge loss (SVM)")
+plt.plot(m, np.log2(1 + np.exp(-m)), label="log loss (logistic regression)")
+plt.xlabel("margin y·f(x)"); plt.legend(); plt.show()
+print("losses at margin 2:", 0.0, round(float(np.log2(1 + np.exp(-2))), 3), "  at margin 3:", 0.0, round(float(np.log2(1 + np.exp(-3))), 3))
+```
+
+For badly misclassified points both grow roughly linearly, so neither is as harsh as AdaBoost's exponential loss. The difference is on the right: the hinge loss is exactly zero once $m \ge 1$, so confidently correct points stop mattering. Log loss keeps a small positive value, so every point pulls a little on the boundary. That is why an SVM depends only on its support vectors.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Support vectors are all that matter
+
+Refit the C = 100 linear SVM from cell 1 using only its support vectors. Is the boundary the same? Then drop one non-support point, refit on the rest, and compare.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+sv = svm.support_
+only_sv = SVC(kernel="linear", C=100).fit(X[sv], y[sv])
+print("all points:       w", svm.coef_[0].round(3), " b", svm.intercept_.round(3))
+print("support vectors:  w", only_sv.coef_[0].round(3), " b", only_sv.intercept_.round(3))
+other = np.setdiff1d(np.arange(len(y)), sv)[0]
+keep = np.delete(np.arange(len(y)), other)
+dropped = SVC(kernel="linear", C=100).fit(X[keep], y[keep])
+print("one point dropped: w", dropped.coef_[0].round(3), " b", dropped.intercept_.round(3))
+```
+
+All three boundaries are the same, up to the solver's tolerance in the third decimal. The other 76 points carry no information the SVM uses. That sparsity also makes prediction fast: only the support vectors are kept.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>SVM regression
+
+Support vector regression ignores errors smaller than $\varepsilon$ and pays linearly beyond. Fit `SVR(kernel="rbf", C=10, epsilon=e)` to 100 noisy points from a sine curve for $\varepsilon$ of 0.05, 0.2 and 0.5, and count the support vectors.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from sklearn.svm import SVR
+r = np.random.default_rng(0)
+xs = np.sort(r.uniform(0, 6, 100)); ys = np.sin(xs) + r.normal(0, 0.2, 100)
+for e in (0.05, 0.2, 0.5):
+    m = SVR(kernel="rbf", C=10, epsilon=e).fit(xs[:, None], ys)
+    print(f"epsilon {e}: {len(m.support_)} support vectors, RMSE against the true curve {np.sqrt(np.mean((m.predict(xs[:, None]) - np.sin(xs)) ** 2)):.3f}")
+```
+
+Points inside the $\varepsilon$-tube around the curve cost nothing, so they are not support vectors. With $\varepsilon = 0.05$, 80 of the 100 points are outside the tube and the fit chases noise (error 0.069 against the true curve). With 0.2, about the noise level, 37 support vectors give the best fit (0.031). With 0.5 the tube is wider than the noise, only 5 points support it, and the curve can no longer follow the data (0.152).
+
+</details>
+</div>
+
+## Summary
+
+- An SVM chooses the boundary with the **widest margin**; only the **support vectors**, on or inside the margin, decide it.
+- The soft-margin SVM minimises **hinge loss plus an L2 penalty**; **C** trades margin width against violations.
+- The **dual** form uses the data only through dot products, so a **kernel** $k(x, z) = \phi(x)^\top\phi(z)$ gives curved boundaries without computing $\phi$.
+- The **RBF kernel** builds the boundary from bumps around support vectors; **γ** sets their width, and γ and C are tuned together.
+- **Scale your features**, and prefer linear SVMs or other models once data reaches tens of thousands of rows.

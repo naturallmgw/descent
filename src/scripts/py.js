@@ -38,7 +38,7 @@ function loadPy() {
     s.onload = async () => {
       try {
         const py = await window.loadPyodide({ indexURL: CDN });
-        await py.runPythonAsync(`import os, warnings\nos.environ['MPLBACKEND'] = 'AGG'\nwarnings.filterwarnings('ignore', message='.*non-interactive.*')\nwarnings.filterwarnings('ignore', message='.*Matplotlib is building the font cache.*')`);
+        await py.runPythonAsync(`import os, warnings\nos.environ['MPLBACKEND'] = 'AGG'\nwarnings.filterwarnings('ignore', message='.*non-interactive.*')\nwarnings.filterwarnings('ignore', message='.*Matplotlib is building the font cache.*')\nwarnings.filterwarnings('ignore', message='.*as_object_map.*')`);
         res(py);
       } catch (e) { rej(e); }
     };

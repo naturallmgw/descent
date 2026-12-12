@@ -1,0 +1,313 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Naive Bayes
+module: l9
+meta: About 50 minutes · Bayes' theorem turned into a classifier · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'Naive Bayes classifies by asking, for each class, how likely the observed features would be if the example belonged to it, then weighing that by how common the class is. One bold simplification, that features are independent once you know the class, makes it trainable by counting. It is fast, needs little data, and remains a strong baseline for text.'
+next: { href: 'lessons/decision-trees/', label: 'Next lesson: decision trees' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Belief, evidence, updated belief
+
+Suppose 20% of your email is spam. The word "prize" appears in 20% of spam but only 1% of genuine mail. An email arrives containing "prize". How likely is it to be spam?
+
+<Fig name="l9-update" wide caption="<b>Bayes' theorem as an update.</b> Start from the prior: 80% of mail is genuine. Multiply each class's prior by how likely the evidence is under that class: 0.8 × 0.01 = 0.008 for genuine mail and 0.2 × 0.20 = 0.04 for spam. Rescale so they sum to 1: the email is spam with probability 0.04 / 0.048, about 83%." />
+
+A naive Bayes classifier does exactly this, with many features at once, for every class, and picks the class with the highest posterior.
+
+## <span class="sec-tag">The theory</span>From Bayes' theorem to a classifier
+
+### 1. Bayes' theorem for classes
+
+For a class $c$ and features $x = (x_1, \dots, x_d)$ (M7):
+
+$$
+P(c \mid x) = \frac{P(c)\, P(x \mid c)}{P(x)}, \qquad P(x) = \sum_{c'} P(c')\, P(x \mid c').
+$$
+
+$P(c)$ is the **prior**, $P(x \mid c)$ the **likelihood** of the features under class $c$, and $P(c \mid x)$ the **posterior**. $P(x)$ is the same for every class, so to pick the most probable class you only need the numerator:
+
+$$
+\hat y = \arg\max_c \; P(c)\, P(x \mid c).
+$$
+
+### 2. The naive assumption
+
+Estimating $P(x \mid c)$ for all features jointly is hopeless: with 10,000 possible words there are more combinations than atoms in the universe. Naive Bayes assumes that **features are independent given the class**:
+
+$$
+P(x \mid c) = \prod_{j=1}^{d} P(x_j \mid c).
+$$
+
+Now each factor can be estimated on its own, by counting. The assumption is almost always false ("free" and "prize" appear together in spam far more than independence predicts), yet the classifier often works well: it only has to rank the classes correctly, not get the probabilities right.
+
+### 3. Work in logs
+
+Multiplying hundreds of probabilities below 1 underflows to zero in floating point. Take logs and the product becomes a sum, a linear score per class:
+
+$$
+\log P(c) + \sum_{j} \log P(x_j \mid c).
+$$
+
+This also shows that naive Bayes is a **linear classifier** in disguise, close kin to logistic regression (L4), with weights set by counting rather than by optimisation.
+
+### 4. Variants for different features
+
+- **Multinomial NB** for counts, such as how often each word appears. For word $w$ in class $c$:
+$$
+P(w \mid c) = \frac{\text{count}(w, c) + \alpha}{\sum_{w'} \text{count}(w', c) + \alpha V},
+$$
+where $V$ is the vocabulary size and $\alpha$ is the smoothing constant.
+- **Bernoulli NB** for yes/no features (does the word appear at all?), which also counts the absence of words.
+- **Gaussian NB** for continuous features: within each class, each feature gets a normal distribution with its own mean $\mu_{jc}$ and variance $\sigma^2_{jc}$ (M8), so $P(x_j \mid c) = \mathcal N(x_j; \mu_{jc}, \sigma^2_{jc})$.
+
+<Fig name="l9-gaussian" wide caption="<b>Gaussian naive Bayes in one dimension.</b> Each class's normal curve is scaled by its prior. Where the two products cross, at x = 5.21 here, the posterior P(B | x) passes 50% and the predicted class changes. Because the two classes have different spreads, the boundary is not halfway between the means, and in more dimensions it is curved." />
+
+### 5. Laplace smoothing
+
+If the word "refund" never appeared in a training headline about sport, the raw estimate is $P(\text{refund} \mid \text{sport}) = 0$, and a single occurrence would make the whole product zero, whatever the other words say. **Laplace (add-one) smoothing** adds $\alpha = 1$ to every count, so unseen words get a small probability instead. Smaller $\alpha$ trusts the counts more; it is a hyperparameter to tune.
+
+<Callout kind="core">
+
+**Why naive Bayes needs so little data.** A model that learns interactions between features needs examples of each combination. Naive Bayes needs only one estimate per feature per class, so a few hundred examples can be enough. That is high bias (it cannot represent interactions) bought for low variance, which is the right trade when data is scarce and features are many, as in text.
+
+</Callout>
+
+### 6. Strengths and weaknesses
+
+Strengths: training is one pass of counting, prediction is a dot product, it scales to millions of features, handles many classes naturally, and works well for text. Weaknesses: correlated features are counted as independent evidence, so its probabilities are **overconfident** (cell 6), and it cannot learn interactions. With plenty of data, logistic regression usually overtakes it.
+
+## <span class="sec-tag">The code</span>Counting your way to a classifier
+
+<Run title="1. Bayes' theorem by hand">
+
+```python
+import numpy as np
+prior = {"not spam": 0.8, "spam": 0.2}
+p_prize = {"not spam": 0.01, "spam": 0.20}           # P('prize' | class)
+joint = {c: prior[c] * p_prize[c] for c in prior}
+evidence = sum(joint.values())                       # P('prize'), the normaliser
+posterior = {c: joint[c] / evidence for c in prior}
+print("P(prize) =", round(evidence, 4))
+print({c: round(p, 3) for c, p in posterior.items()})
+
+# a second word, 'meeting', is common in genuine mail: P = 0.10 vs 0.01
+p_meeting = {"not spam": 0.10, "spam": 0.01}
+joint2 = {c: prior[c] * p_prize[c] * p_meeting[c] for c in prior}   # the naive assumption
+print("with 'prize' and 'meeting':", {c: round(v / sum(joint2.values()), 3) for c, v in joint2.items()})
+```
+
+</Run>
+
+"Prize" alone pushes the email to 83% spam. Adding "meeting", which is ten times more likely in genuine mail, multiplies in a second likelihood ratio and swings it back to about 33%. Each word moves the odds by its own likelihood ratio, independently of the others: that is the naive assumption in action.
+
+<Run title="2. Multinomial naive Bayes from scratch">
+
+```python
+from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.naive_bayes import MultinomialNB
+docs = ["win a free prize now", "free money prize claim", "claim your free reward",
+        "meeting moved to monday", "project meeting notes", "lunch on monday with the team"]
+labels = np.array([1, 1, 1, 0, 0, 0])                # 1 = spam
+vec = CountVectorizer(); Xc = vec.fit_transform(docs).toarray(); vocab = vec.get_feature_names_out()
+
+def fit_mnb(X, y, alpha=1.0):
+    classes = np.unique(y)
+    log_prior = np.log(np.array([np.mean(y == c) for c in classes]))
+    counts = np.array([X[y == c].sum(axis=0) for c in classes]) + alpha      # smoothed word counts
+    log_lik = np.log(counts / counts.sum(axis=1, keepdims=True))             # log P(word | class)
+    return classes, log_prior, log_lik
+
+def predict_log_scores(model, X):
+    classes, log_prior, log_lik = model
+    return X @ log_lik.T + log_prior                 # one linear score per class
+
+model = fit_mnb(Xc, labels)
+test = vec.transform(["free prize meeting", "team lunch monday", "claim prize"]).toarray()
+scores = predict_log_scores(model, test)
+probs = np.exp(scores - scores.max(1, keepdims=True)); probs /= probs.sum(1, keepdims=True)
+print("mine, P(spam):        ", probs[:, 1].round(3))
+print("scikit-learn, P(spam):", MultinomialNB(alpha=1.0).fit(Xc, labels).predict_proba(test)[:, 1].round(3))
+print("most spammy words:", [str(w) for w in vocab[np.argsort(model[2][1] - model[2][0])[-4:]][::-1]])
+```
+
+</Run>
+
+Training is counting words per class, adding $\alpha$ and normalising. Prediction is a matrix product: each document's word counts times the log-probabilities, plus the log prior. The probabilities match scikit-learn's to the last digit. Subtracting the largest score before exponentiating is the same stability trick as in softmax (M10).
+
+<Run title="3. Why logs: underflow">
+
+```python
+rng = np.random.default_rng(0)
+p_words = rng.uniform(0.001, 0.05, 400)              # 400 word probabilities in a long email
+print("product of 400 probabilities:", np.prod(p_words))
+print("sum of their logs:           ", np.log(p_words).sum().round(1))
+```
+
+</Run>
+
+The true product is about $10^{-670}$, far below the smallest number a 64-bit float can hold (about $10^{-308}$), so it rounds to exactly zero and every class would tie. The sum of logs is an ordinary number. Every real implementation works in log space.
+
+<Run title="4. Gaussian naive Bayes on flowers">
+
+```python
+from sklearn.datasets import load_iris
+from sklearn.naive_bayes import GaussianNB
+from sklearn.model_selection import train_test_split, cross_val_score
+iris = load_iris(); Xi, yi = iris.data, iris.target
+Xtr, Xte, ytr, yte = train_test_split(Xi, yi, test_size=0.3, random_state=0, stratify=yi)
+
+classes = np.unique(ytr)
+mu = np.array([Xtr[ytr == c].mean(0) for c in classes])
+var = np.array([Xtr[ytr == c].var(0) for c in classes])
+log_prior = np.log(np.bincount(ytr) / len(ytr))
+def gnb_scores(X):
+    # sum over features of log N(x; mu, var), for every class
+    ll = -0.5 * (np.log(2 * np.pi * var)[None] + (X[:, None, :] - mu[None]) ** 2 / var[None]).sum(2)
+    return ll + log_prior
+pred = classes[np.argmax(gnb_scores(Xte), axis=1)]
+print("per-class means of petal length:", mu[:, 2].round(2))
+print("from scratch, test accuracy:", round(np.mean(pred == yte), 3))
+print("scikit-learn, test accuracy:", round(GaussianNB().fit(Xtr, ytr).score(Xte, yte), 3))
+print("5-fold CV accuracy:", cross_val_score(GaussianNB(), Xi, yi, cv=5).mean().round(3))
+```
+
+</Run>
+
+"Training" is computing a mean and a variance for each feature in each class: twelve of each here. Prediction adds up four log-densities per class. That tiny model classifies the flowers about as well as anything else does.
+
+<Run title="5. Project: a classifier for news headlines">
+
+```python
+from sklearn.pipeline import make_pipeline
+from sklearn.linear_model import LogisticRegression
+topics = {
+  "sport":    "match goal coach league season win final cup striker injury title team score fans transfer",
+  "tech":     "app software chip phone launch update data ai startup security users cloud device robot apps",
+  "politics": "election minister vote parliament policy party campaign law government leader bill tax court reform",
+  "health":   "hospital doctors vaccine study patients cancer diet virus trial drug sleep heart nurses care",
+}
+shared = "new big report says first plans after year city record why how amid latest top could warns".split()
+words = {t: w.split() for t, w in topics.items()}
+def headline(topic, rng):
+    w = list(rng.choice(words[topic], rng.integers(1, 3))) + list(rng.choice(shared, rng.integers(2, 5)))
+    if rng.random() < 0.6:                                               # often a word borrowed from another topic
+        w.append(rng.choice(words[rng.choice([t for t in topics if t != topic])]))
+    rng.shuffle(w); return " ".join(w)
+names = list(topics)
+y_news = rng.integers(0, 4, 2000)
+X_news = [headline(names[t], rng) for t in y_news]
+print("examples:", [f"{names[y_news[i]]}: '{X_news[i]}'" for i in range(3)])
+
+for n_train in (40, 200, 1600):
+    nb = make_pipeline(CountVectorizer(), MultinomialNB())
+    lr = make_pipeline(CountVectorizer(), LogisticRegression(max_iter=2000))
+    res = []
+    for m in (nb, lr):
+        m.fit(X_news[:n_train], y_news[:n_train]); res.append(m.score(X_news[1600:], y_news[1600:]))
+    print(f"trained on {n_train:4d} headlines: naive Bayes {res[0]:.3f}   logistic regression {res[1]:.3f}")
+
+nb = make_pipeline(CountVectorizer(), MultinomialNB()).fit(X_news[:1600], y_news[:1600])
+new = ["coach warns injury could end season", "new ai chip launch", "minister says vaccine trial plans", "city hospital record year"]
+for h, p in zip(new, nb.predict_proba(new)):
+    print(f"{h:38s} -> {names[p.argmax()]:8s} ({p.max():.0%})")
+```
+
+</Run>
+
+Both models learn quickly and finish level, at about 82% on unseen headlines. That is close to the ceiling for this data: a headline like "top chip city" has one topic word, and many headlines borrow a word from another topic, so some are genuinely ambiguous. Naive Bayes reaches the same accuracy as an optimised model by counting alone, in one pass. The probabilities are honest about ambiguity: the mixed "minister says vaccine trial plans" gets 77%, and "city hospital record year", with one topic word among common ones, only 64%.
+
+<Run title="6. The cost of naivety: overconfident probabilities">
+
+```python
+# copy every feature five times: no new information, but naive Bayes counts it five times
+X_dup = np.hstack([Xi] * 5)
+for name, data in (("original 4 features", Xi), ("each feature copied 5 times", X_dup)):
+    g = GaussianNB().fit(data, yi)
+    conf = g.predict_proba(data).max(1)
+    print(f"{name:28s} accuracy {g.score(data, yi):.3f}   average confidence {conf.mean():.3f}   share above 99.9%: {np.mean(conf > 0.999):.2f}")
+```
+
+</Run>
+
+Duplicating features adds no information, yet naive Bayes treats each copy as fresh, independent evidence and multiplies its likelihood in again, so its confidence soars. Real features are rarely duplicates, but they are often correlated, with the same effect in milder form. Use naive Bayes for its rankings and decisions; if you need trustworthy probabilities, calibrate them (L18).
+
+## Check yourself
+
+<div class="quiz" data-q="nb"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>What does smoothing do?
+
+Refit the headline classifier from cell 5 with `alpha` set to 0.01, 0.1, 1 and 10, trained on only 100 headlines. Which works best?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for a in (0.01, 0.1, 1, 10):
+    m = make_pipeline(CountVectorizer(), MultinomialNB(alpha=a)).fit(X_news[:100], y_news[:100])
+    print(f"alpha {a:5}: test accuracy {m.score(X_news[1600:], y_news[1600:]):.3f}")
+```
+
+With 100 headlines, light smoothing ($\alpha$ = 0.01 or 0.1) does best here, at about 61%. $\alpha = 10$ adds ten imaginary occurrences of every word to every topic, which drowns the real counts and drops accuracy to 48%. On other data a very small $\alpha$ can overtrust rare words instead. Like $k$ in kNN, it is a knob to set by validation.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Bernoulli instead of multinomial
+
+`BernoulliNB` uses only whether each word appears. Compare it with `MultinomialNB` on the headlines, trained on 1,600.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from sklearn.naive_bayes import BernoulliNB
+for clf in (MultinomialNB(), BernoulliNB()):
+    m = make_pipeline(CountVectorizer(), clf).fit(X_news[:1600], y_news[:1600])
+    print(type(clf).__name__, round(m.score(X_news[1600:], y_news[1600:]), 3))
+```
+
+Headlines are short and words rarely repeat, so presence and count carry almost the same information and the two score within a point of each other (82.0% and 82.5%). On long documents, where counts vary a lot, the multinomial version usually does better.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Find the decision boundary
+
+Using the 1D setting of the second figure (class A: mean 4.3, sd 0.6, prior 0.6; class B: mean 6.0, sd 0.8, prior 0.4), find numerically where $P(B \mid x) = 0.5$.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from scipy.stats import norm
+xs = np.linspace(2, 9, 70001)
+pa, pb = 0.6 * norm.pdf(xs, 4.3, 0.6), 0.4 * norm.pdf(xs, 6.0, 0.8)
+inside = (xs > 4.3) & (xs < 6.0)
+print("boundary:", round(xs[inside][np.argmin(np.abs(pa - pb)[inside])], 3))
+```
+
+The boundary is at about 5.21, nearer class A's mean than halfway (5.15 would be halfway), because class B's wider spread and smaller prior shift the crossing point. Because the spreads differ, the two curves cross a second time far out in the tails: with unequal variances the boundary is quadratic, not a single straight cut.
+
+</details>
+</div>
+
+## Summary
+
+- Naive Bayes picks the class with the largest **prior × likelihood**, by Bayes' theorem.
+- The **naive assumption**, features independent given the class, turns the likelihood into a product of one-feature terms, each estimated by **counting**.
+- Work in **log space**: the score per class is a sum, so naive Bayes is a linear classifier.
+- **Multinomial** NB for word counts, **Bernoulli** for presence, **Gaussian** for continuous features; **Laplace smoothing** stops unseen words zeroing everything.
+- It is fast and strong with **little data and many features**, but its probabilities are **overconfident** when features are correlated.

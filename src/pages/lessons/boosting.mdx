@@ -1,0 +1,316 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Boosting
+module: l12
+meta: About 60 minutes · Small trees, each fixing the last one's mistakes · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'A random forest grows many deep trees independently and averages them. Boosting does the opposite: it grows small trees one after another, each trained to fix what the ensemble so far gets wrong, and adds them up. Gradient boosting turns that idea into gradient descent in the space of functions. Its modern implementations, XGBoost, LightGBM, CatBoost and scikit-learn''s HistGradientBoosting, are usually the strongest models for tabular data.'
+next: { href: 'lessons/support-vector-machines/', label: 'Next lesson: support vector machines' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Fitting what is left over
+
+<Fig name="l12-boost" wide caption="<b>Gradient boosting with depth-2 trees and learning rate 0.1.</b> Left: the model starts as a flat line at the mean of y. Each new small tree is fitted to the current residuals, and a tenth of it is added. After 10 trees the model has the broad shape; after 50 it follows the wiggles; after 200 it is close to the data. Middle and right: the residuals the next tree will be fitted to. After 10 trees they still carry a clear pattern, which the next trees will learn. After 200 they look like noise." />
+
+Each tree on its own is weak, with at most four leaves. Bagging could not help such trees: averaging many copies of a biased model leaves it biased. Boosting reduces **bias**, by adding new trees exactly where the current model is wrong. That is the reverse of bagging, which reduces variance.
+
+## <span class="sec-tag">The theory</span>From reweighting to gradient descent
+
+### 1. AdaBoost
+
+The first successful boosting algorithm (Freund and Schapire, 1997) works on labels $y_i \in \{-1, +1\}$ with weak learners $h_m(x) \in \{-1, +1\}$, usually stumps. Start with equal weights $w_i = 1/n$. For $m = 1, \dots, M$:
+
+1. Fit $h_m$ to the training data, weighting example $i$ by $w_i$.
+2. Compute its weighted error $\varepsilon_m = \sum_i w_i\,[h_m(x_i) \ne y_i]$.
+3. Give it a say $\alpha_m = \tfrac12 \ln\dfrac{1-\varepsilon_m}{\varepsilon_m}$: large when the error is small, zero when it is 0.5 (no better than guessing).
+4. Reweight: $w_i \leftarrow w_i\, e^{-\alpha_m y_i h_m(x_i)}$, then normalise. Misclassified examples gain weight, so the next learner concentrates on them.
+
+The final classifier is the sign of the weighted vote $F(x) = \sum_m \alpha_m h_m(x)$. AdaBoost turns out to be minimising the **exponential loss** $\sum_i e^{-y_i F(x_i)}$ one learner at a time, which leads to the general idea.
+
+### 2. Gradient boosting: gradient descent on functions
+
+Choose any differentiable loss $L(y, F(x))$. Build $F$ as a sum $F_M(x) = F_0 + \nu\sum_{m=1}^{M} h_m(x)$. At each step, compute the **negative gradient** of the loss for each training example,
+
+$$
+r_{im} = -\frac{\partial L(y_i, F)}{\partial F}\bigg|_{F = F_{m-1}(x_i)},
+$$
+
+fit a small regression tree $h_m$ to the pairs $(x_i, r_{im})$, and update $F_m = F_{m-1} + \nu\, h_m$.
+
+This is gradient descent (M5), but the thing being moved is the function's values at the training points, and the tree is how the step generalises to new points. For squared loss $L = \tfrac12 (y - F)^2$, the negative gradient is $y_i - F(x_i)$: **the residual**. So "fit the residuals" (the figure) is gradient boosting with squared loss. For log loss in binary classification, with $F$ the log-odds and $p = \sigma(F)$, it is $y_i - p_i$: the gap between the label and the predicted probability.
+
+### 3. Shrinkage and the number of trees
+
+The **learning rate** $\nu$ (also called shrinkage) scales each tree's contribution. Small $\nu$ means many small steps: more trees are needed, but the result generalises better, because no single tree can commit the model to its own noise. Unlike a forest, boosting **does overfit** if you keep adding trees, because every new tree fits the training residuals more closely. So the number of trees is chosen on validation data, usually by **early stopping**: stop when the validation loss hasn't improved for a set number of rounds.
+
+<Fig name="l12-shrinkage" caption="<b>Learning rate against number of trees</b>, on the curve from the figure above with a large validation set. With learning rate 1.0 the validation error bottoms out after 7 trees and then rises as the model fits noise. With 0.1 it falls more slowly, reaches a lower minimum after 58 trees, and degrades more gently. Training error (dotted) only falls." />
+
+### 4. The settings that matter
+
+| setting | what it controls | typical start |
+|---|---|---|
+| learning rate | size of each step | 0.05–0.1 |
+| number of trees | how far to descend | early stopping on validation data |
+| tree depth or number of leaves | how complex each correction can be; depth $d$ allows interactions between up to $d$ features | depth 3–8, or 31 leaves |
+| subsampling | fit each tree on a random fraction of rows or columns (**stochastic gradient boosting**) | 0.5–0.9 |
+| regularisation | minimum examples per leaf, L2 penalty on leaf values | library defaults |
+
+<Callout kind="core">
+
+**Forests and boosting, side by side.** A forest averages deep, independent trees to cut variance; adding trees never hurts and it needs little tuning. Boosting adds shallow, sequential trees to cut bias; it usually reaches higher accuracy but needs its learning rate and stopping point chosen with care. Both inherit trees' strengths: no scaling needed, mixed feature types, interactions found automatically.
+
+</Callout>
+
+### 5. The modern libraries
+
+**XGBoost**, **LightGBM** and **CatBoost** add three big ideas to plain gradient boosting. They use the second derivative of the loss as well as the first (a Newton step, M5) to set leaf values. They **bin** each feature into at most a few hundred histogram buckets, so finding a split means scanning buckets rather than sorting values, which makes training on millions of rows fast. And they handle missing values and categorical features directly. scikit-learn's `HistGradientBoostingClassifier` and `HistGradientBoostingRegressor` use the same histogram approach and run in this page.
+
+## <span class="sec-tag">The code</span>Boosting from scratch, then the fast version
+
+<Run title="1. AdaBoost from scratch with stumps">
+
+```python
+import numpy as np
+from sklearn.datasets import make_moons
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeClassifier
+X, y01 = make_moons(600, noise=0.3, random_state=0)
+y = 2 * y01 - 1                                    # labels -1 and +1
+Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=0)
+
+w = np.full(len(ytr), 1 / len(ytr)); stumps, alphas = [], []
+for m in range(200):
+    h = DecisionTreeClassifier(max_depth=1).fit(Xtr, ytr, sample_weight=w)
+    pred = h.predict(Xtr)
+    err = w[pred != ytr].sum()
+    alpha = 0.5 * np.log((1 - err) / err)
+    w = w * np.exp(-alpha * ytr * pred); w /= w.sum()
+    stumps.append(h); alphas.append(alpha)
+    if m in (0, 1, 2):
+        print(f"stump {m + 1}: weighted error {err:.3f}, say {alpha:.3f}, largest weight now {w.max() * len(w):.1f}x the average")
+
+def F(Xq, M): return sum(a * h.predict(Xq) for a, h in zip(alphas[:M], stumps[:M]))
+for M in (1, 10, 50, 200):
+    print(f"{M:3d} stumps: train accuracy {np.mean(np.sign(F(Xtr, M)) == ytr):.3f}, test accuracy {np.mean(np.sign(F(Xte, M)) == yte):.3f}")
+```
+
+</Run>
+
+A single stump is one straight cut and gets about four in five training points right. After each round, the points it got wrong gain weight, so the next stump is pulled towards them. A weighted vote of many axis-parallel cuts builds a curved boundary around the two moons: test accuracy climbs from 0.787 with one stump to 0.870 with 50. After that, training accuracy keeps rising but test accuracy does not, a first sign that boosting can overfit.
+
+<Run title="2. Gradient boosting from scratch: fit the residuals">
+
+```python
+from sklearn.tree import DecisionTreeRegressor
+rng = np.random.default_rng(0)
+x = np.sort(rng.uniform(0, 6, 150)); yr = np.sin(x) + 0.3 * np.sin(4 * x) + rng.normal(0, 0.2, 150)
+xv = rng.uniform(0, 6, 1000); yv = np.sin(xv) + 0.3 * np.sin(4 * xv) + rng.normal(0, 0.2, 1000)
+
+def gradient_boost(x, y, n_trees, lr, depth=2):
+    f0 = y.mean(); F = np.full_like(y, f0); trees = []
+    for m in range(n_trees):
+        residual = y - F                          # the negative gradient of squared loss
+        t = DecisionTreeRegressor(max_depth=depth).fit(x[:, None], residual)
+        F += lr * t.predict(x[:, None]); trees.append(t)
+    return lambda q: f0 + lr * sum(t.predict(q[:, None]) for t in trees)
+
+for n in (1, 10, 58, 400):
+    f = gradient_boost(x, yr, n, lr=0.1)
+    print(f"{n:3d} trees: train MSE {np.mean((f(x) - yr) ** 2):.4f}   validation MSE {np.mean((f(xv) - yv) ** 2):.4f}")
+print("noise variance: 0.0400")
+```
+
+</Run>
+
+Ten lines of code: start at the mean, fit a small tree to the residuals, take a tenth of it, repeat. These are the numbers behind the shrinkage figure. Validation error is lowest around 58 trees and creeps back up by 400, while training error keeps falling towards zero. That is overfitting, which is why the number of trees has to be chosen on validation data.
+
+<Run title="3. Classification: fit the gap between label and probability">
+
+```python
+from sklearn.datasets import load_breast_cancer
+from sklearn.ensemble import GradientBoostingClassifier
+from sklearn.metrics import log_loss, roc_auc_score
+Xb, yb = load_breast_cancer(return_X_y=True)
+Xbtr, Xbte, ybtr, ybte = train_test_split(Xb, yb, test_size=0.3, random_state=0, stratify=yb)
+sigmoid = lambda z: 1 / (1 + np.exp(-z))
+
+p0 = ybtr.mean(); f0 = np.log(p0 / (1 - p0))     # start at the log-odds of the base rate
+F_tr = np.full(len(ybtr), f0); F_te = np.full(len(ybte), f0); lr = 0.1
+for m in range(150):
+    p = sigmoid(F_tr)
+    g = ybtr - p                                     # negative gradient of log loss w.r.t. log-odds
+    t = DecisionTreeRegressor(max_depth=3, random_state=0).fit(Xbtr, g)
+    # Newton step: replace each leaf's mean gradient with sum(g) / sum(p(1 - p))
+    leaf = t.apply(Xbtr); values = {}
+    for L in np.unique(leaf):
+        k = leaf == L; values[L] = g[k].sum() / (p[k] * (1 - p[k])).sum()
+    F_tr += lr * np.array([values[L] for L in leaf])
+    F_te += lr * np.array([values[L] for L in t.apply(Xbte)])
+mine = sigmoid(F_te)
+sk = GradientBoostingClassifier(n_estimators=150, learning_rate=0.1, max_depth=3, random_state=0).fit(Xbtr, ybtr).predict_proba(Xbte)[:, 1]
+print(f"from scratch:  test log loss {log_loss(ybte, mine):.3f}, AUC {roc_auc_score(ybte, mine):.4f}, accuracy {np.mean((mine > 0.5) == ybte):.3f}")
+print(f"scikit-learn:  test log loss {log_loss(ybte, sk):.3f}, AUC {roc_auc_score(ybte, sk):.4f}, accuracy {np.mean((sk > 0.5) == ybte):.3f}")
+```
+
+</Run>
+
+The model works in log-odds, so it starts at the log-odds of the base rate. Each tree is fitted to $y - p$, and its leaf values are then set by a Newton step, the gradient divided by the second derivative $p(1-p)$, which is exactly what scikit-learn's `GradientBoostingClassifier` does. The two agree closely; small differences come from how the libraries pick between equally good splits.
+
+<Run title="4. Early stopping chooses the number of trees">
+
+```python
+from sklearn.ensemble import GradientBoostingRegressor
+for lr in (1.0, 0.1):
+    gb = GradientBoostingRegressor(n_estimators=2000, learning_rate=lr, max_depth=2,
+                                   validation_fraction=0.2, n_iter_no_change=20, random_state=0)
+    gb.fit(x[:, None], yr)
+    print(f"learning rate {lr}: stopped after {gb.n_estimators_} trees, validation MSE {np.mean((gb.predict(xv[:, None]) - yv) ** 2):.4f}")
+```
+
+</Run>
+
+With `n_iter_no_change`, scikit-learn holds back a fifth of the training data, watches the loss on it, and stops when 20 rounds in a row bring no improvement. You set a generous maximum and let the data decide when to stop. With 150 training points the held-back fifth is small, so the stopping point is noisy; with more data it becomes reliable.
+
+<Run title="5. Histogram gradient boosting on the credit data">
+
+```python
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+r = np.random.default_rng(0); m = 3000
+income = r.lognormal(10.8, 0.45, m); debt = r.lognormal(9.9, 0.8, m)
+age = r.integers(21, 70, m); years_in_job = np.minimum(r.exponential(5, m), age - 18).round(1)
+late_payments = r.poisson(0.6, m); credit_lines = r.integers(1, 12, m); customer_id = r.permutation(m)
+z = -1.0 + 1.6 * np.log(debt / income) + 0.8 * late_payments - 0.07 * years_in_job
+default = (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)
+Xc = np.c_[income, debt, age, years_in_job, late_payments, credit_lines, customer_id]
+Xctr, Xcte, yctr, ycte = train_test_split(Xc, default, test_size=0.3, random_state=0, stratify=default)
+
+hgb = HistGradientBoostingClassifier(learning_rate=0.05, max_iter=1000, max_leaf_nodes=8, early_stopping=True,
+                                     validation_fraction=0.15, n_iter_no_change=30, random_state=0).fit(Xctr, yctr)
+rf = RandomForestClassifier(300, min_samples_leaf=5, random_state=0).fit(Xctr, yctr)
+print(f"histogram boosting: {hgb.n_iter_} trees, test AUC {roc_auc_score(ycte, hgb.predict_proba(Xcte)[:, 1]):.3f}")
+print(f"random forest:      300 trees, test AUC {roc_auc_score(ycte, rf.predict_proba(Xcte)[:, 1]):.3f}")
+from sklearn.linear_model import LogisticRegression          # a model handed the true formula's inputs
+T = np.c_[np.log(debt / income), late_payments, years_in_job]
+Ttr, Tte = train_test_split(T, test_size=0.3, random_state=0, stratify=default)
+print(f"logistic regression on the true inputs: test AUC {roc_auc_score(ycte, LogisticRegression().fit(Ttr, yctr).predict_proba(Tte)[:, 1]):.3f}")
+Xmiss = Xcte.copy(); Xmiss[::5, 0] = np.nan                      # hide one income in five
+print(f"boosting with 20% of incomes missing: test AUC {roc_auc_score(ycte, hgb.predict_proba(Xmiss)[:, 1]):.3f}")
+```
+
+</Run>
+
+This is the same simulated loan data as L11, and here boosting does not win: the forest is about a point ahead. The third line explains why. Because we made the data, we can give a logistic regression the exact inputs of the true risk formula, and even that perfect model only reaches about 0.845, because defaults are random given the risk. Both tree ensembles are already within a couple of points of that ceiling, and with only 2,100 noisy training rows there is little left for any method to gain. Boosting's usual lead shows on larger data with richer patterns. Early stopping ended the boosting after 80 trees: the data ran out of signal quickly.
+
+`HistGradientBoostingClassifier` also accepts missing values directly: each split learns which side missing values should go to, and hiding a fifth of the incomes costs it very little. A random forest in scikit-learn would need them filled in first.
+
+<Run title="6. Which mistakes the trees are fixing">
+
+```python
+import matplotlib.pyplot as plt
+stages = [roc_auc_score(ycte, p[:, 1]) for p in hgb.staged_predict_proba(Xcte)]
+plt.figure(figsize=(6.5, 3.2)); plt.plot(range(1, len(stages) + 1), stages)
+plt.xlabel("number of trees"); plt.ylabel("test AUC"); plt.title("Each tree adds a little"); plt.show()
+print("test AUC after 1, 10, 50 trees and at the end:", [round(stages[i], 3) for i in (0, 9, 49, len(stages) - 1)])
+```
+
+</Run>
+
+`staged_predict_proba` yields the ensemble's predictions after each tree, so you can watch the model being built. A single small tree already reaches an AUC of 0.779, ten reach 0.811, fifty 0.822, and the remaining trees add less than a point more. On this data the first few trees capture nearly all the signal there is.
+
+### The same model in LightGBM and XGBoost
+
+These libraries don't run in the browser. On your own computer, `pip install lightgbm xgboost` and run this after cell 5. Their settings use different names, but they are the ones in the table above.
+
+```python
+import lightgbm as lgb
+model = lgb.LGBMClassifier(n_estimators=2000, learning_rate=0.05, num_leaves=31,
+                           subsample=0.8, subsample_freq=1, colsample_bytree=0.8, verbose=-1)
+model.fit(Xctr, yctr, eval_set=[(Xcte, ycte)], eval_metric="auc",
+          callbacks=[lgb.early_stopping(50, verbose=False)])
+print("LightGBM:", model.best_iteration_, "trees, AUC", round(roc_auc_score(ycte, model.predict_proba(Xcte)[:, 1]), 3))
+
+import xgboost as xgb
+model = xgb.XGBClassifier(n_estimators=2000, learning_rate=0.05, max_depth=4, subsample=0.8,
+                          colsample_bytree=0.8, eval_metric="auc", early_stopping_rounds=50)
+model.fit(Xctr, yctr, eval_set=[(Xcte, ycte)], verbose=False)
+print("XGBoost:", model.best_iteration + 1, "trees, AUC", round(roc_auc_score(ycte, model.predict_proba(Xcte)[:, 1]), 3))
+```
+
+When we ran it, LightGBM stopped at 20 trees with AUC 0.830 and XGBoost at 46 trees with 0.841, in line with the models above. LightGBM 4.7 and later print a note that `eval_set` is being renamed; it still works. For brevity this stops early on the test set. In real work, hold out a separate validation set for early stopping and keep the test set for the final score, as in L5.
+
+## Check yourself
+
+<div class="quiz" data-q="boost"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Tree depth in boosting
+
+Using `gradient_boost` from cell 2 with learning rate 0.1 and 100 trees, compare tree depths 1, 2, 4 and 8 on the validation set. What goes wrong with deep trees?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for d in (1, 2, 4, 8):
+    f = gradient_boost(x, yr, 100, lr=0.1, depth=d)
+    print(f"depth {d}: train MSE {np.mean((f(x) - yr) ** 2):.4f}, validation MSE {np.mean((f(xv) - yv) ** 2):.4f}")
+```
+
+Deep trees fit the residuals, noise included, almost perfectly in a few rounds, so training error collapses and validation error rises. Boosting works best with **weak** learners: each tree should only nudge the model. Depth 1 is too weak for a curve this wiggly in 100 rounds, so it underfits.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Stochastic gradient boosting
+
+Fit `GradientBoostingRegressor(n_estimators=300, learning_rate=0.1, max_depth=2)` on the curve with `subsample` 1.0 and 0.5. Which has lower validation error?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for s in (1.0, 0.5):
+    gb = GradientBoostingRegressor(n_estimators=300, learning_rate=0.1, max_depth=2, subsample=s, random_state=0).fit(x[:, None], yr)
+    print(f"subsample {s}: validation MSE {np.mean((gb.predict(xv[:, None]) - yv) ** 2):.4f}")
+```
+
+Fitting each tree to a random half of the rows adds randomness, like bagging, which acts as regularisation: the trees can't all chase the same noisy points. It also halves the work per tree.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>AdaBoost's weights
+
+After running cell 1, which training points end up with the largest weights? Plot the training points sized by their final weight.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+plt.figure(figsize=(6, 4))
+plt.scatter(Xtr[:, 0], Xtr[:, 1], c=ytr, s=4000 * w, cmap="coolwarm", alpha=0.6)
+plt.title("AdaBoost's final weights"); plt.show()
+print("share of the total weight on the 10% heaviest points:", round(np.sort(w)[::-1][: len(w) // 10].sum(), 3))
+```
+
+The heaviest tenth of the points carries about 68% of the total weight. They sit where the two moons overlap, and include points whose label is noise. AdaBoost keeps raising their weight because no sensible boundary classifies them correctly. That is AdaBoost's weakness: the exponential loss punishes confident mistakes so hard that mislabelled points can dominate. Gradient boosting with log loss is far more forgiving.
+
+</details>
+</div>
+
+## Summary
+
+- **Boosting** builds a model as a sum of weak learners, each trained on what the ensemble so far gets wrong. It mainly reduces **bias**.
+- **AdaBoost** reweights misclassified examples and gives each learner a say $\alpha = \tfrac12\ln\frac{1-\varepsilon}{\varepsilon}$.
+- **Gradient boosting** fits each tree to the **negative gradient** of the loss: the residual for squared loss, $y - p$ for log loss. It is gradient descent on functions.
+- A small **learning rate** with many trees generalises better. Boosting overfits if run too long, so choose the number of trees by **early stopping**.
+- **XGBoost, LightGBM, CatBoost** and **HistGradientBoosting** add histogram binning, Newton steps and native missing-value handling, and are usually the strongest models for tabular data.
