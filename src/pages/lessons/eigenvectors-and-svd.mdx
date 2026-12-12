@@ -1,0 +1,304 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Eigenvectors and SVD
+module: m3
+meta: About 50 minutes · The directions a matrix cares about · 6 runnable cells · 5-question quiz · 3 exercises
+lede: Most directions get turned when a matrix acts on them. A few special ones only get stretched, and they tell you almost everything about the matrix. The singular value decomposition finds those directions for any matrix at all, and it sits underneath PCA, recommender systems, image compression and the stability of least squares.
+next: { href: 'lessons/derivatives-and-gradients/', label: 'Next lesson: derivatives and gradients' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>The directions that do not turn
+
+Apply the matrix $A = \begin{bmatrix} 2 & 1 \\ 1 & 2 \end{bmatrix}$ to the unit circle and it becomes an ellipse. Watch individual arrows as it happens. Most of them change direction. Two do not: the arrow along the diagonal $(1, 1)$ is stretched three times, and the arrow along $(1, -1)$ is left exactly as it was. Those two are the **eigenvectors** of $A$, and the stretch factors 3 and 1 are its **eigenvalues**.
+
+<Fig name="m3-eig" wide caption="<b>Eigenvectors only stretch.</b> The orange and blue arrows stay on their dotted lines; they are scaled by 3 and by 1. The pink arrow, an ordinary vector, is turned as well as stretched. The eigenvectors are also the axes of the ellipse." />
+
+Try it yourself. The widget starts on a symmetric matrix and draws its eigenvector lines. Drag the sliders and notice that the ellipse's axes always line up with the eigenvectors when the matrix is symmetric. Choose the rotation preset and the eigenvectors disappear: a rotation turns every direction, so its eigenvalues are complex numbers.
+
+<div data-w="mat" data-eig="1" class="wg wide"></div>
+
+Eigenvectors only exist for square matrices. The **singular value decomposition (SVD)** works for every matrix, including the tall data matrices of machine learning. It says that any matrix does three simple things in a row: it rotates, it stretches along the axes, and it rotates again.
+
+<Fig name="m3-svd" wide caption="<b>Every matrix is rotate, stretch, rotate.</b> Here A = [[2, 1.2], [0.4, 1.4]]. First Vᵀ turns the orange and blue input directions onto the axes, then Σ stretches by σ₁ = 2.60 and σ₂ = 0.89, then U turns the result into place. The final ellipse is exactly what A does to the circle." />
+
+## <span class="sec-tag">The theory</span>Eigen-decomposition and the SVD
+
+### 1. Eigenvalues and eigenvectors
+
+A non-zero vector $\mathbf v$ is an **eigenvector** of a square matrix $A$ if
+
+$$
+A\mathbf v = \lambda \mathbf v
+$$
+
+for some number $\lambda$, its **eigenvalue**. In words, $A$ only scales $\mathbf v$. Rearranged, $(A - \lambda I)\mathbf v = \mathbf 0$ with $\mathbf v \ne \mathbf 0$, so $A - \lambda I$ must flatten space, which means its determinant is zero:
+
+$$
+\det(A - \lambda I) = 0
+$$
+
+For our matrix that is $(2-\lambda)^2 - 1 = 0$, so $\lambda = 3$ or $\lambda = 1$. Two facts are useful for checking your work: the eigenvalues add up to the **trace** (the sum of the diagonal, here $2 + 2 = 4$) and multiply to the **determinant** (here $4 - 1 = 3$).
+
+### 2. Diagonalisation: changing to the right axes
+
+If $A$ has a full set of independent eigenvectors, put them in the columns of $Q$ and the eigenvalues on the diagonal of $\Lambda$. Then
+
+$$
+A = Q\,\Lambda\,Q^{-1}
+$$
+
+Read from right to left: switch to eigenvector coordinates, scale each coordinate by its eigenvalue, switch back. In the right coordinates the matrix is just a list of stretches. This makes powers trivial, $A^k = Q\Lambda^kQ^{-1}$, because the inside pairs $Q^{-1}Q$ cancel.
+
+**Symmetric matrices are the best case**, and they are everywhere in ML: covariance matrices, $X^\top X$ and Hessians are all symmetric. The **spectral theorem** says a real symmetric matrix always has real eigenvalues and eigenvectors at right angles to each other, so $Q$ is a rotation and $Q^{-1} = Q^\top$:
+
+$$
+A = Q\,\Lambda\,Q^\top
+$$
+
+### 3. Power iteration: why the biggest eigenvalue wins
+
+Multiply any starting vector by $A$ over and over. Written in eigenvector coordinates, each component is multiplied by its own $\lambda$ every time, so the component with the largest $|\lambda|$ grows fastest and soon dominates. Normalise after each step and the vector settles on the **top eigenvector**. This is **power iteration**. It is how Google's original PageRank ranked web pages, and it explains why repeated multiplication in a deep network either blows up ($|\lambda| > 1$) or dies away ($|\lambda| < 1$).
+
+### 4. The singular value decomposition
+
+Any $m \times n$ matrix $A$ can be written as
+
+$$
+A = U\,\Sigma\,V^\top
+$$
+
+where $U$ ($m\times m$) and $V$ ($n\times n$) have orthonormal columns (they are rotations, possibly with a flip) and $\Sigma$ is diagonal with the **singular values** $\sigma_1 \ge \sigma_2 \ge \dots \ge 0$. The columns of $V$ are the input directions, the columns of $U$ are the output directions, and $A\mathbf v_i = \sigma_i \mathbf u_i$.
+
+The link to eigenvectors: $A^\top A = V\Sigma^2V^\top$. So the right singular vectors are the eigenvectors of $A^\top A$, and the singular values are the square roots of its eigenvalues. The number of non-zero singular values is the **rank**, and the ratio $\sigma_1/\sigma_{\min}$ is the **condition number** you met in M2.
+
+### 5. Low-rank approximation
+
+Write the SVD as a sum of simple rank-one pieces:
+
+$$
+A = \sigma_1\mathbf u_1\mathbf v_1^\top + \sigma_2\mathbf u_2\mathbf v_2^\top + \dots
+$$
+
+Keep only the first $k$ terms and you get $A_k$. The **Eckart–Young theorem** says $A_k$ is the best possible rank-$k$ approximation of $A$, and the error is exactly what you threw away:
+
+$$
+\lVert A - A_k\rVert_F = \sqrt{\sigma_{k+1}^2 + \sigma_{k+2}^2 + \dots}
+$$
+
+When the singular values fall quickly, a few terms capture almost everything. That is the idea behind PCA (L15), latent factors in recommender systems, compressing the weight matrices of large networks, and LoRA fine-tuning of language models.
+
+## <span class="sec-tag">The code</span>Finding the special directions
+
+<Run title="1. Eigenvalues and eigenvectors">
+
+```python
+import numpy as np
+
+A = np.array([[2.0, 1.0],
+              [1.0, 2.0]])
+vals, vecs = np.linalg.eigh(A)        # eigh: for symmetric matrices, sorted small to large
+print("eigenvalues:", vals)
+print("eigenvectors (columns):\n", vecs.round(4))
+
+for lam, v in zip(vals, vecs.T):
+    print(f"λ = {lam:.0f}:  A @ v = {A @ v}   λ·v = {lam * v}")
+print("sum =", vals.sum(), "= trace", np.trace(A), "  product =", vals.prod().round(6), "= det", round(np.linalg.det(A), 6))
+```
+
+</Run>
+
+`np.linalg.eig` works for any square matrix; `eigh` is faster and more accurate when you know the matrix is symmetric. The sign of an eigenvector is arbitrary, so your computer may print $(-0.71, 0.71)$ where another prints $(0.71, -0.71)$.
+
+<Run title="2. Diagonalise, then take powers cheaply">
+
+```python
+Q, L = vecs, np.diag(vals)
+print("A == Q Λ Qᵀ ?", np.allclose(Q @ L @ Q.T, A))
+print("Q is a rotation (QᵀQ = I)?", np.allclose(Q.T @ Q, np.eye(2)))
+
+print("A^10 by repeated multiplication:\n", np.linalg.matrix_power(A, 10))
+print("A^10 from the eigenvalues:\n", (Q @ np.diag(vals ** 10) @ Q.T).round(6))
+```
+
+</Run>
+
+$3^{10} = 59049$ and $1^{10} = 1$, so $A^{10}$ is almost entirely the $\lambda = 3$ part: every entry is close to $59049/2$.
+
+<Run title="3. Power iteration from scratch">
+
+```python
+v = np.array([1.0, 0.0])                # any starting direction
+for step in range(1, 9):
+    v = A @ v
+    v = v / np.linalg.norm(v)           # keep it unit length
+    rayleigh = v @ A @ v                # estimate of the eigenvalue
+    print(f"step {step}: v = {v.round(4)}, λ estimate = {rayleigh:.4f}")
+```
+
+</Run>
+
+The vector lines up with $(0.707, 0.707)$, the top eigenvector, and the estimate reaches 3.0000 after five steps. How fast this happens depends on the ratio of the top two eigenvalues, here $1/3$: each step shrinks the unwanted part by a factor of 3.
+
+<Run title="4. The SVD and its link to AᵀA">
+
+```python
+M = np.array([[2.0, 1.2],
+              [0.4, 1.4]])
+U, S, Vt = np.linalg.svd(M)
+print("singular values:", S.round(4))
+print("U Σ Vᵀ == M ?", np.allclose(U @ np.diag(S) @ Vt, M))
+print("eigenvalues of MᵀM:", np.linalg.eigvalsh(M.T @ M).round(4), "  σ² =", (S ** 2).round(4))
+print("|det M| =", round(abs(np.linalg.det(M)), 4), "= σ₁σ₂ =", round(S.prod(), 4))
+print("condition number:", round(S[0] / S[-1], 3), "=", round(np.linalg.cond(M), 3))
+```
+
+</Run>
+
+<Run title="5. Compress a picture with the SVD">
+
+```python
+import matplotlib.pyplot as plt
+
+# draw a 120 × 160 greyscale landscape with NumPy
+H, W = 120, 160
+yy, xx = np.mgrid[0:H, 0:W] / np.array([H, W])[:, None, None]
+img = 0.85 - 0.5 * yy                                         # sky
+img[((xx - 0.75) ** 2 * (W / H) ** 2 + (yy - 0.25) ** 2) < 0.012] = 1.0   # sun
+hills = yy > 0.55 + 0.12 * np.sin(xx * 9) + 0.06 * np.sin(xx * 23 + 1)
+img[hills] = 0.25 + 0.045 * np.sin(xx[hills] * 40)            # hills
+lake = yy > 0.85
+img[lake] = 0.45 + 0.1 * np.sin(yy[lake] * 120)               # lake
+img += np.random.default_rng(0).normal(0, 0.02, img.shape)    # a little noise
+
+U, S, Vt = np.linalg.svd(img, full_matrices=False)
+print("first singular values:", S[:6].round(2))
+
+fig, axs = plt.subplots(1, 4, figsize=(12, 2.8))
+for ax, k in zip(axs, (1, 5, 20, 120)):
+    Ak = (U[:, :k] * S[:k]) @ Vt[:k]
+    err = np.linalg.norm(img - Ak) / np.linalg.norm(img)
+    store = k * (H + W + 1)
+    ax.imshow(Ak, cmap="gray", vmin=0, vmax=1); ax.axis("off")
+    ax.set_title(f"rank {k}: {store / (H * W):.0%} of the numbers\nerror {err:.1%}", fontsize=10)
+plt.show()
+```
+
+</Run>
+
+Rank 1 is one column pattern times one row pattern, so all it can draw is a blurry plaid. By rank 5 the sun and hills appear. Rank 20 keeps 29% of the numbers with a 3.7% error and looks almost perfect; in fact it looks **cleaner** than the original, because the random noise is spread thinly over all 120 directions and most of it is in the parts we dropped. Denoising by truncating the SVD is a real technique.
+
+<Run title="6. How much each singular value carries">
+
+```python
+energy = np.cumsum(S ** 2) / np.sum(S ** 2)
+for k in (1, 5, 20, 60):
+    err = np.linalg.norm(img - (U[:, :k] * S[:k]) @ Vt[:k])
+    print(f"k = {k:3d}: energy kept {energy[k-1]:.2%}   error {err:.3f} = √(dropped σ²) {np.sqrt(np.sum(S[k:] ** 2)):.3f}")
+
+fig, ax = plt.subplots(figsize=(6, 3.4))
+ax.semilogy(np.arange(1, len(S) + 1), S, marker=".")
+ax.set_xlabel("index"); ax.set_ylabel("singular value (log scale)")
+ax.set_title("A fast drop, then a flat floor of noise"); plt.show()
+```
+
+</Run>
+
+The printed errors match $\sqrt{\sigma_{k+1}^2 + \dots}$ exactly, which is the Eckart–Young formula. Notice that the first singular value alone keeps over 98% of the "energy" (the sum of squares) and yet the rank-1 picture is useless. Most of that energy is the overall brightness of the sky. Energy is a useful guide, not a guarantee of quality. PCA avoids this trap by subtracting the mean first.
+
+<Callout kind="tip">
+
+You will rarely compute eigenvectors by hand. What you need is the intuition: a big gap between the top singular values and the rest means the data really lives in a few directions; a tiny smallest singular value means the problem is badly conditioned; eigenvalues bigger than 1 in a repeated multiplication mean something will explode.
+
+</Callout>
+
+<Callout kind="core">
+
+How does NumPy find eigenvalues? Not by solving $\det(A - \lambda I) = 0$: polynomial roots are numerically fragile, and there is no formula beyond degree 4. Libraries like LAPACK use the **QR algorithm**: repeatedly factor $A = QR$ and form $RQ$, which has the same eigenvalues but drifts towards a triangular matrix with the eigenvalues on its diagonal. It is power iteration applied to all directions at once. The SVD is computed the same way after first squeezing $A$ into a two-diagonal form.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="eigen"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>A matrix with no real eigenvectors
+
+The quarter-turn rotation $R = \begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix}$ turns every vector, so no real direction stays put. Ask NumPy for its eigenvalues. What do you get, and do they still add up to the trace and multiply to the determinant?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+R = np.array([[0.0, -1.0], [1.0, 0.0]])
+ev = np.linalg.eigvals(R)
+print(ev)
+print("sum:", ev.sum(), " trace:", np.trace(R))
+print("product:", ev.prod(), " det:", np.linalg.det(R))
+```
+
+The eigenvalues are $i$ and $-i$, the imaginary unit. Complex eigenvalues are the signature of rotation. They still add to 0 (the trace) and multiply to 1 (the determinant).
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Fibonacci numbers from an eigenvalue
+
+The step from $(F_{n+1}, F_n)$ to $(F_{n+2}, F_{n+1})$ is multiplication by $F = \begin{bmatrix} 1 & 1 \\ 1 & 0\end{bmatrix}$. Find its eigenvalues, then use diagonalisation to compute $F_{30}$ without a loop. How fast do the Fibonacci numbers grow?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+F = np.array([[1.0, 1.0], [1.0, 0.0]])
+vals, Q = np.linalg.eigh(F)                 # F is symmetric
+print("eigenvalues:", vals.round(6))
+F30 = Q @ np.diag(vals ** 30) @ Q.T
+print("F_30 =", round(F30[0, 1]))
+```
+
+The eigenvalues are about 1.618034 (the golden ratio) and −0.618034. $F_{30} = 832040$. Because the second eigenvalue is smaller than 1 in size, its part dies away and each Fibonacci number is roughly 1.618 times the one before: power iteration in disguise.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Check Eckart–Young on a random matrix
+
+Make a random 50×30 matrix, keep its top 10 singular values, and check that the error of the rank-10 approximation equals the square root of the sum of the squares of the singular values you dropped. Then try another rank-10 matrix, such as keeping singular values 2 to 11 instead, and show it does worse.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+rng = np.random.default_rng(42)
+B = rng.normal(size=(50, 30))
+U, S, Vt = np.linalg.svd(B, full_matrices=False)
+B10 = (U[:, :10] * S[:10]) @ Vt[:10]
+print("error:", round(np.linalg.norm(B - B10), 4), " formula:", round(np.sqrt(np.sum(S[10:] ** 2)), 4))
+
+other = (U[:, 1:11] * S[1:11]) @ Vt[1:11]
+print("keeping 2 to 11 instead:", round(np.linalg.norm(B - other), 4))
+```
+
+The first two numbers agree. Swapping the largest singular value for the 11th always increases the error, because the error formula sums the squares of whatever you left out.
+
+</details>
+</div>
+
+## Summary
+
+- An **eigenvector** only gets scaled: $A\mathbf v = \lambda\mathbf v$. Eigenvalues add to the trace and multiply to the determinant.
+- **Diagonalising** $A = Q\Lambda Q^{-1}$ means finding axes where the matrix is just stretches. Symmetric matrices have real eigenvalues and perpendicular eigenvectors.
+- **Power iteration** shows the largest eigenvalue takes over under repeated multiplication.
+- The **SVD** $A = U\Sigma V^\top$ works for any matrix: rotate, stretch, rotate. Singular values give the rank and the condition number.
+- Truncating the SVD gives the **best low-rank approximation**, the basis of PCA, compression and denoising.

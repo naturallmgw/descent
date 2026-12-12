@@ -1,0 +1,311 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Derivatives and gradients
+module: m4
+meta: About 45 minutes · Slopes in one and many dimensions · 6 runnable cells · 5-question quiz · 3 exercises
+lede: Training a model means walking downhill on a loss surface, and the derivative is what tells you which way is down. This lesson builds the derivative from slopes, extends it to the gradient in many dimensions, and ends with a gradient checker you can use to test every model you write.
+next: { href: 'lessons/chain-rule/', label: 'Next lesson: the chain rule and computation graphs' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Zooming in until the curve looks straight
+
+Pick a point on a smooth curve and zoom in. The closer you look, the more the curve looks like a straight line. The slope of that line is the **derivative** at the point. You can find it the same way you would by eye: draw a line through your point and a second point a little way along (a **secant**), then slide the second point closer and closer.
+
+<Fig name="m4-tangent" caption="<b>Secants turn into the tangent.</b> For f(x) = x³ − 3x at x = 1.5, the secant through a point h = 1 away has slope 9.25. With h = 0.5 it is 6.25, with h = 0.2 it is 4.69, and as h shrinks to zero the slope settles at 3.75: the derivative." />
+
+A model has thousands or billions of parameters, not one, so its loss is a surface over a huge space. The idea carries over directly. At any point, the **gradient** is an arrow that points in the steepest uphill direction, and its length says how steep that is. Gradient descent simply walks the other way.
+
+<Fig name="m4-contour" wide caption="<b>The gradient points straight uphill.</b> The rings are contour lines of g(x, y) = x² + xy + 3y², like height lines on a map. At every point the gradient (orange) crosses the contour at a right angle, and minus the gradient (blue) points the fastest way down towards the minimum." />
+
+## <span class="sec-tag">The theory</span>From slope to gradient
+
+### 1. The derivative
+
+The derivative of $f$ at $x$ is the limit of the secant slope as the step $h$ goes to zero:
+
+$$
+f'(x) = \frac{df}{dx} = \lim_{h\to 0}\frac{f(x+h) - f(x)}{h}
+$$
+
+It answers the question: **if I nudge $x$ a tiny bit, how much does $f$ change, per unit of nudge?** Near $x$, $f(x + h) \approx f(x) + f'(x)\,h$. This **linear approximation** is the reason derivatives are useful in optimisation: they tell you which way to move and roughly how much you gain.
+
+A handful of rules cover almost everything in ML:
+
+| Function | Derivative | Where you will meet it |
+|---|---|---|
+| $x^n$ | $n x^{n-1}$ | squared error |
+| $e^x$ | $e^x$ | softmax, likelihoods |
+| $\ln x$ | $1/x$ | cross-entropy, log-likelihood |
+| $\sigma(x) = \frac{1}{1+e^{-x}}$ | $\sigma(x)(1-\sigma(x))$ | logistic regression |
+| $\max(0, x)$ | 0 for $x<0$, 1 for $x>0$ | ReLU networks |
+| $a\,f + b\,g$ | $a f' + b g'$ | every loss that is a sum |
+| $f\,g$ | $f'g + fg'$ | products of features |
+
+The chain rule, for functions inside functions, gets the whole of the next lesson.
+
+### 2. Partial derivatives and the gradient
+
+For a function of several inputs, $f(x_1, \dots, x_n)$, a **partial derivative** $\partial f/\partial x_i$ nudges one input and holds the rest still. Stack them all into a vector and you have the **gradient**:
+
+$$
+\nabla f = \begin{bmatrix} \partial f/\partial x_1 \\ \vdots \\ \partial f/\partial x_n \end{bmatrix}
+$$
+
+For $g(x, y) = x^2 + xy + 3y^2$: $\partial g/\partial x = 2x + y$ and $\partial g/\partial y = x + 6y$, so at $(1, 2)$ the gradient is $(4, 13)$.
+
+**Why does the gradient point uphill?** The slope in a direction given by a unit vector $\mathbf u$ (the **directional derivative**) is $\nabla f\cdot\mathbf u = \lVert\nabla f\rVert\cos\theta$. That is largest when $\mathbf u$ points along $\nabla f$ ($\theta = 0$), zero when $\mathbf u$ runs along the contour ($\theta = 90°$), and most negative when $\mathbf u$ points along $-\nabla f$. So the gradient is the steepest way up, it is always perpendicular to contour lines, and $-\nabla f$ is the steepest way down. This one dot product from M1 is the whole justification for gradient descent.
+
+### 3. Jacobians and Hessians
+
+When a function returns a vector, $\mathbf f: \mathbb R^n \to \mathbb R^m$, each output has its own gradient. Stack them as rows and you get the $m\times n$ **Jacobian**, $J_{ij} = \partial f_i/\partial x_j$. A neural network layer is such a function, and backpropagation multiplies Jacobians together.
+
+The **Hessian** holds second derivatives, $H_{ij} = \partial^2 f/\partial x_i\partial x_j$. It describes **curvature**: the gradient tells you the slope, the Hessian tells you how the slope changes. For $g$ above it is constant, $H = \begin{bmatrix} 2 & 1 \\ 1 & 6\end{bmatrix}$. It is symmetric, so M3 applies: its eigenvalues give the curvature along its eigenvector directions. Both are positive here, so $g$ is a bowl with a minimum. Mixed signs mean a **saddle**, uphill one way and downhill another. A big ratio between the largest and smallest eigenvalue means a long, narrow valley, which is exactly what makes plain gradient descent zig-zag (M6).
+
+### 4. Numerical derivatives and gradient checking
+
+You can always estimate a derivative with a small $h$. The **central difference**
+
+$$
+f'(x) \approx \frac{f(x+h) - f(x-h)}{2h}
+$$
+
+is much more accurate than the one-sided version: its error shrinks like $h^2$ instead of $h$. But $h$ cannot be too small, because subtracting two nearly equal floating-point numbers throws away digits. With 64-bit floats, $h$ around $10^{-5}$ to $10^{-6}$ is the sweet spot.
+
+Numerical gradients cost two function evaluations per parameter, far too slow for training. Their real use is **checking** the fast, analytic gradient you derived or coded. Compare the two with a relative error,
+
+$$
+\text{rel. error} = \frac{\lVert g_{\text{analytic}} - g_{\text{numeric}}\rVert}{\lVert g_{\text{analytic}}\rVert + \lVert g_{\text{numeric}}\rVert}
+$$
+
+Around $10^{-7}$ or smaller means correct; $10^{-2}$ or bigger means a bug.
+
+## <span class="sec-tag">The code</span>Slopes, gradients and a checker
+
+<Run title="1. Secants, and how small h should be">
+
+```python
+import numpy as np
+
+f = lambda x: x ** 3 - 3 * x          # true derivative: 3x² − 3, so f'(2) = 9
+for h in [1e-1, 1e-2, 1e-4, 1e-6, 1e-8, 1e-10, 1e-12]:
+    forward = (f(2 + h) - f(2)) / h
+    central = (f(2 + h) - f(2 - h)) / (2 * h)
+    print(f"h = {h:.0e}   forward error {abs(forward - 9):.1e}   central error {abs(central - 9):.1e}")
+```
+
+</Run>
+
+Read down the columns. The forward error drops ten times for each ten-times-smaller $h$; the central error drops a hundred times. Then they get **worse**: the central difference below about $h = 10^{-6}$, the forward one below about $10^{-8}$. The two values being subtracted agree in nearly all their digits, and rounding error takes over. At $h = 10^{-12}$ the estimate is wrong in the fourth decimal place.
+
+<Run title="2. Partial derivatives and the gradient">
+
+```python
+def numerical_grad(f, x, h=1e-6):
+    """Central-difference gradient of f at x, one coordinate at a time."""
+    x = np.asarray(x, dtype=float)
+    grad = np.zeros_like(x)
+    for i in range(x.size):
+        step = np.zeros_like(x); step[i] = h
+        grad[i] = (f(x + step) - f(x - step)) / (2 * h)
+    return grad
+
+g = lambda p: p[0] ** 2 + p[0] * p[1] + 3 * p[1] ** 2
+p = np.array([1.0, 2.0])
+print("numerical gradient:", numerical_grad(g, p).round(6))
+print("analytic gradient: ", np.array([2 * p[0] + p[1], p[0] + 6 * p[1]]))
+```
+
+</Run>
+
+<Run title="3. The gradient really is the steepest direction">
+
+```python
+grad = np.array([4.0, 13.0])            # ∇g at (1, 2)
+angles = np.linspace(0, 2 * np.pi, 360, endpoint=False)
+slopes = []
+for a in angles:
+    u = np.array([np.cos(a), np.sin(a)])                 # a unit direction
+    slopes.append((g(p + 1e-6 * u) - g(p - 1e-6 * u)) / 2e-6)
+slopes = np.array(slopes)
+
+best = angles[slopes.argmax()]
+print("steepest direction found:", np.array([np.cos(best), np.sin(best)]).round(3))
+print("gradient direction:      ", (grad / np.linalg.norm(grad)).round(3))
+print("steepest slope:", slopes.max().round(3), "  |∇g| =", np.linalg.norm(grad).round(3))
+```
+
+</Run>
+
+Testing 360 directions one degree apart, the steepest one matches the gradient's direction to within a degree, and the steepest slope equals the gradient's length, $\sqrt{4^2 + 13^2} \approx 13.6$.
+
+<Run title="4. A gradient checker for linear regression">
+
+```python
+rng = np.random.default_rng(0)
+X = np.column_stack([np.ones(50), rng.normal(size=(50, 2))])
+y = X @ np.array([1.0, 2.0, -3.0]) + rng.normal(0, 0.5, 50)
+
+def mse(theta):
+    r = X @ theta - y
+    return r @ r / len(y)
+
+def mse_grad(theta):                      # the formula from the linear regression lesson
+    return 2 / len(y) * X.T @ (X @ theta - y)
+
+def mse_grad_buggy(theta):                # forgot the 2
+    return 1 / len(y) * X.T @ (X @ theta - y)
+
+def check(analytic, f, theta):
+    a, n = analytic(theta), numerical_grad(f, theta)
+    return np.linalg.norm(a - n) / (np.linalg.norm(a) + np.linalg.norm(n))
+
+theta = rng.normal(size=3)
+print("correct gradient, relative error: %.1e" % check(mse_grad, mse, theta))
+print("buggy gradient,   relative error: %.1e" % check(mse_grad_buggy, mse, theta))
+```
+
+</Run>
+
+The correct formula agrees to about ten decimal places. The version with a missing factor of 2 has a relative error of a third, and the checker shouts about it. A missing 2 would not crash anything: the model would still train, just with a halved learning rate, and you might never notice. That is why gradient checking matters.
+
+<Run title="5. A Jacobian: the softmax function">
+
+```python
+def softmax(z):
+    e = np.exp(z - z.max())               # subtracting the max avoids overflow
+    return e / e.sum()
+
+z = np.array([1.0, 2.0, 0.5])
+s = softmax(z)
+
+J_num = np.zeros((3, 3))
+for j in range(3):
+    step = np.zeros(3); step[j] = 1e-6
+    J_num[:, j] = (softmax(z + step) - softmax(z - step)) / 2e-6
+J_exact = np.diag(s) - np.outer(s, s)     # ∂sᵢ/∂zⱼ = sᵢ(δᵢⱼ − sⱼ)
+
+print("softmax:", s.round(4))
+print("Jacobian:\n", J_exact.round(4))
+print("matches the numerical one?", np.allclose(J_num, J_exact, atol=1e-8))
+print("each column sums to", J_exact.sum(axis=0).round(12))
+```
+
+</Run>
+
+The columns sum to zero because softmax outputs always add to 1: raising one input can only move probability around, not create it. You will use this Jacobian in L5 when you differentiate the cross-entropy loss.
+
+<Run title="6. Hessians: a bowl and a saddle">
+
+```python
+def numerical_hessian(f, x, h=1e-4):
+    n = len(x); H = np.zeros((n, n))
+    for i in range(n):
+        step = np.zeros(n); step[i] = h
+        H[:, i] = (numerical_grad(f, x + step) - numerical_grad(f, x - step)) / (2 * h)
+    return H
+
+saddle = lambda p: p[0] ** 2 - p[1] ** 2
+for name, fn in (("bowl g", g), ("saddle x² − y²", saddle)):
+    H = numerical_hessian(fn, np.array([0.0, 0.0]))
+    print(name, "\n  Hessian:", H.round(3).tolist(), "\n  eigenvalues:", np.linalg.eigvalsh(H).round(3))
+```
+
+</Run>
+
+The bowl's eigenvalues, about 1.8 and 6.2, are both positive. The saddle has one positive and one negative eigenvalue: at its centre the gradient is zero, yet it is not a minimum. In the high-dimensional losses of neural networks, saddle points like this are far more common than bad local minima.
+
+<Callout kind="tip">
+
+Whenever you write a gradient by hand, in this course or later, check it at one or two random points before you train. It takes a few seconds and catches the bugs that would otherwise cost you a day. Use 64-bit floats when checking, because float32 only has about 7 significant digits.
+
+</Callout>
+
+<Callout kind="core">
+
+PyTorch and JAX never use numerical derivatives, and they do not do symbolic algebra either. They use **automatic differentiation**: each basic operation knows its own derivative, and the framework combines them with the chain rule while running your code. It is exact to rounding error and costs only a small multiple of evaluating the function, however many parameters there are. The next lesson builds the idea from scratch.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="derivs"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>The sigmoid's neat derivative
+
+Check numerically that the derivative of $\sigma(x) = 1/(1+e^{-x})$ is $\sigma(x)(1 - \sigma(x))$ at $x = -2, 0, 3$. Where is the slope largest, and what is it there?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+sig = lambda x: 1 / (1 + np.exp(-x))
+for x0 in (-2.0, 0.0, 3.0):
+    num = (sig(x0 + 1e-6) - sig(x0 - 1e-6)) / 2e-6
+    print(x0, round(num, 6), round(sig(x0) * (1 - sig(x0)), 6))
+```
+
+They agree: about 0.104994, 0.25 and 0.045177. The slope is largest at $x = 0$, where it is 0.25. Far from 0 the sigmoid is flat, which is why its gradients vanish in deep networks.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>The gradient of a squared length
+
+For $f(\mathbf w) = \lVert A\mathbf w - \mathbf b\rVert^2$ the gradient is $2A^\top(A\mathbf w - \mathbf b)$. Check it with `check` from cell 4 for a random 6×3 matrix $A$ and vector $\mathbf b$. Then show the gradient is zero at the least-squares solution from M2.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+A = rng.normal(size=(6, 3)); b = rng.normal(size=6)
+f2 = lambda w: np.sum((A @ w - b) ** 2)
+g2 = lambda w: 2 * A.T @ (A @ w - b)
+print("relative error: %.1e" % check(g2, f2, rng.normal(size=3)))
+w_best = np.linalg.lstsq(A, b, rcond=None)[0]
+print("gradient at the least-squares answer:", g2(w_best).round(10))
+```
+
+The relative error is tiny, and the gradient at the least-squares answer is zero. Setting $2A^\top(A\mathbf w - \mathbf b) = 0$ gives the normal equations again.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Find the best h
+
+Use the central difference on $f(x) = e^x$ at $x = 1$ (the true derivative is $e$). Try $h = 10^{-1}, 10^{-2}, \dots, 10^{-12}$ and find which $h$ gives the smallest error.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+errs = {}
+for k in range(1, 13):
+    h = 10.0 ** -k
+    errs[k] = abs((np.exp(1 + h) - np.exp(1 - h)) / (2 * h) - np.e)
+best = min(errs, key=errs.get)
+print({k: f"{v:.1e}" for k, v in errs.items()})
+print("best h = 1e-%d" % best)
+```
+
+The best $h$ is around $10^{-5}$, with an error of about $6\times 10^{-11}$; nearby steps do almost as well, and the exact winner depends on rounding luck. Smaller steps lose to rounding, larger steps to the curve bending.
+
+</details>
+</div>
+
+## Summary
+
+- The **derivative** is the slope of the tangent: the rate at which $f$ changes when you nudge its input. Near a point, $f(x+h) \approx f(x) + f'(x)h$.
+- The **gradient** collects all partial derivatives. It points in the steepest uphill direction, crosses contours at right angles, and its length is the steepest slope.
+- The **Jacobian** is the matrix of derivatives of a vector function; the **Hessian** holds second derivatives and describes curvature, with its eigenvalues separating bowls from saddles.
+- **Central differences** with $h \approx 10^{-5}$ give accurate numerical derivatives. Use them to **check** analytic gradients, never to train.

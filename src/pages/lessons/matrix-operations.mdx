@@ -1,0 +1,288 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Matrix operations and systems
+module: m2
+meta: About 45 minutes · Products, inverses, rank and least squares · 6 runnable cells · 5-question quiz · 3 exercises
+lede: Multiplying matrices is doing one transformation after another. Solving Ax = b is asking which input lands on b. And when nothing lands exactly on b, least squares finds the closest point, which is exactly how linear regression works.
+next: { href: 'lessons/eigenvectors-and-svd/', label: 'Next lesson: eigenvectors and SVD' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Undoing a matrix, and getting as close as you can
+
+In M1 a matrix moved every point in space. This lesson asks the reverse question: **given where a point ended up, where did it start?** That is solving a system of equations, $A\mathbf x = \mathbf b$.
+
+With two equations in two unknowns, each equation is a line and the answer is where the lines cross. Three things can happen, and the same three happen in any number of dimensions:
+
+<Fig name="m2-systems" wide caption="<b>A system of equations is lines meeting.</b> Usually there is exactly one crossing point. Parallel lines never meet, so there is no solution. Two copies of the same line meet everywhere, so there are infinitely many." />
+
+Real data almost always lands in the middle case. You have 100 students and a model with 2 numbers to choose: 100 equations, 2 unknowns, and no line passes through all 100 points. There is no exact answer, so we ask for the **best** one: the $\mathbf x$ that makes $A\mathbf x$ as close to $\mathbf b$ as possible. Geometrically, every possible $A\mathbf x$ lies on a flat surface (the **column space**), $\mathbf b$ floats off it, and the closest point is straight below it, the **projection**.
+
+<Fig name="m2-proj" caption="<b>Least squares is a projection.</b> The blue plane holds every vector A can produce. The data b is not on it. The best you can do is the point Ax̂ directly below b, and the leftover error points straight out of the plane, at right angles to every column of A." />
+
+That right angle is the whole of least squares, and it gives you the normal equation from L2 in one line.
+
+## <span class="sec-tag">The theory</span>Products, inverses, rank and projections
+
+### 1. Matrix multiplication is composition
+
+Applying $B$ and then $A$ to a vector is the same as applying the single matrix $AB$: $A(B\mathbf x) = (AB)\mathbf x$. Each entry of $AB$ is a row of $A$ dotted with a column of $B$:
+
+$$
+(AB)_{ij} = \sum_k A_{ik} B_{kj}
+$$
+
+The shapes must line up: an $m\times n$ matrix times an $n\times p$ matrix gives an $m\times p$ matrix. The inner sizes cancel. Three rules to remember:
+
+- **Order matters.** In general $AB \ne BA$. Rotating then stretching is not stretching then rotating.
+- **Grouping does not.** $(AB)C = A(BC)$, which is why a deep network can be computed layer by layer.
+- **Transpose reverses the order.** $(AB)^\top = B^\top A^\top$. You will use this whenever you take gradients of matrix expressions.
+
+### 2. The identity and the inverse
+
+The **identity matrix** $I$ has 1s on the diagonal and 0s elsewhere; it leaves every vector alone. The **inverse** $A^{-1}$ undoes $A$: $A^{-1}A = AA^{-1} = I$. For a 2×2 matrix there is a formula worth knowing:
+
+$$
+\begin{bmatrix} a & b \\ c & d \end{bmatrix}^{-1} = \frac{1}{ad - bc}\begin{bmatrix} d & -b \\ -c & a \end{bmatrix}
+$$
+
+The determinant $ad - bc$ sits in the denominator. When it is 0 the inverse does not exist: the matrix flattened space, and you cannot un-flatten it.
+
+### 3. Rank: how many directions survive
+
+The **rank** of a matrix is the number of independent directions its columns span: the dimension of its column space. A 3×3 matrix of rank 3 can reach every point in 3D; rank 2 means its outputs all lie on a plane; rank 1, on a line. A square matrix has an inverse exactly when it has **full rank**, which is the same as having a non-zero determinant.
+
+Rank matters for data. If one feature is a copy of another, say a price in dollars and the same price in cents, the columns of $X$ are dependent, $X^\top X$ has no inverse, and the normal equation breaks. This is called **perfect multicollinearity**. L3 shows how ridge regression fixes it.
+
+### 4. Solving Ax = b
+
+For a square, full-rank $A$ there is exactly one solution, $\mathbf x = A^{-1}\mathbf b$. In code you never form the inverse. `np.linalg.solve` uses **Gaussian elimination** (an LU factorisation): subtract multiples of rows from each other until the system is triangular, then solve from the bottom up. It is faster and more accurate than inverting.
+
+How trustworthy the answer is depends on the **condition number**, $\kappa(A) = \lVert A\rVert\,\lVert A^{-1}\rVert$. When columns are nearly parallel, $\kappa$ is huge and a tiny change in $\mathbf b$, like rounding error or noise, causes a big change in $\mathbf x$. Cell 6 shows this.
+
+### 5. Least squares and the projection
+
+When $A$ is tall ($n$ equations, $d < n$ unknowns) there is usually no exact solution. We minimise the squared length of the error, $\lVert A\mathbf x - \mathbf b\rVert^2$. At the best $\hat{\mathbf x}$, the error $\mathbf r = \mathbf b - A\hat{\mathbf x}$ is at right angles to every column of $A$, as the picture shows. "At right angles to every column" is a dot product of zero with every column, which is one matrix equation:
+
+$$
+A^\top(\mathbf b - A\hat{\mathbf x}) = \mathbf 0
+\quad\Longrightarrow\quad
+A^\top A\,\hat{\mathbf x} = A^\top\mathbf b
+$$
+
+These are the **normal equations** ("normal" means perpendicular). They are the same equations you derived in L2 by setting the gradient to zero; here they fall out of geometry instead of calculus. The fitted values are the projection of $\mathbf b$ onto the column space:
+
+$$
+\hat{\mathbf b} = A\hat{\mathbf x} = \underbrace{A(A^\top A)^{-1}A^\top}_{P}\,\mathbf b
+$$
+
+$P$ is the **projection matrix**. Projecting twice changes nothing, so $P^2 = P$. Statisticians call it the **hat matrix**, because it puts the hat on $\mathbf y$.
+
+## <span class="sec-tag">The code</span>Products, solving and projecting in NumPy
+
+<Run title="1. Products, shapes and order">
+
+```python
+import numpy as np
+
+A = np.array([[2.0, 0.0], [0.0, 1.0]])      # stretch x by 2
+R = np.array([[0.0, -1.0], [1.0, 0.0]])     # rotate a quarter turn
+
+print("A @ R =\n", A @ R)
+print("R @ A =\n", R @ A)
+print("same?", np.allclose(A @ R, R @ A))
+
+M = np.ones((3, 4)); N = np.ones((4, 2))
+print("shapes:", M.shape, "@", N.shape, "->", (M @ N).shape)
+print("(AR)ᵀ == RᵀAᵀ ?", np.allclose((A @ R).T, R.T @ A.T))
+```
+
+</Run>
+
+<Run title="2. Solve a system, and check it">
+
+```python
+#  2x +  y -  z =   8
+# -3x -  y + 2z = -11
+# -2x +  y + 2z =  -3
+A = np.array([[ 2,  1, -1],
+              [-3, -1,  2],
+              [-2,  1,  2]], dtype=float)
+b = np.array([8, -11, -3], dtype=float)
+
+x = np.linalg.solve(A, b)
+print("x, y, z =", x)
+print("check A @ x == b:", np.allclose(A @ x, b))
+print("determinant:", round(np.linalg.det(A), 6), "  rank:", np.linalg.matrix_rank(A))
+```
+
+</Run>
+
+<Run title="3. When a feature is a copy: rank drops">
+
+```python
+rng = np.random.default_rng(1)
+dollars = rng.uniform(100, 500, 6)
+X = np.column_stack([np.ones(6), dollars, dollars * 100])   # cents = dollars × 100
+y = 3 * dollars + rng.normal(0, 5, 6)
+
+print("columns:", X.shape[1], "  rank:", np.linalg.matrix_rank(X))
+print("condition number of XᵀX: %.1e" % np.linalg.cond(X.T @ X))
+
+# lstsq copes: it returns the smallest-length answer among the infinitely many
+theta, *_ = np.linalg.lstsq(X, y, rcond=None)
+print("lstsq answer:", theta.round(5))
+print("dollar effect in total:", round(theta[1] + 100 * theta[2], 3))
+```
+
+</Run>
+
+The individual coefficients mean nothing here, because any split between the dollar and cent columns gives the same predictions. Only the combined effect, about 3 per dollar, is identified. Real data is rarely this extreme, but strongly correlated features cause the same instability in a milder form.
+
+<Run title="4. Least squares is a projection">
+
+```python
+x = np.array([0, 1, 2, 3, 4], dtype=float)
+y = np.array([1.0, 2.9, 5.2, 6.8, 9.1])
+
+A = np.column_stack([np.ones_like(x), x])          # columns: 1 and x
+theta = np.linalg.solve(A.T @ A, A.T @ y)          # the normal equations
+r = y - A @ theta                                  # the leftover error
+
+print("intercept, slope:", theta.round(3))
+print("Aᵀr (should be 0):", (A.T @ r).round(12))
+print("np.polyfit agrees:", np.polyfit(x, y, 1).round(3))
+
+P = A @ np.linalg.solve(A.T @ A, A.T)              # projection matrix
+print("P @ P == P ?", np.allclose(P @ P, P), "  P symmetric?", np.allclose(P, P.T))
+```
+
+</Run>
+
+<Run title="5. Draw the fit and the errors">
+
+```python
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots(figsize=(6, 4))
+ax.scatter(x, y, s=50, zorder=3, label="data b")
+ax.plot(x, A @ theta, color="tab:orange", lw=2.5, label=f"Ax̂: y = {theta[0]:.2f} + {theta[1]:.2f}x")
+for xi, yi, fi in zip(x, y, A @ theta):
+    ax.plot([xi, xi], [yi, fi], color="tab:red", ls="--")
+ax.set_title(f"sum of squared errors = {r @ r:.3f}")
+ax.legend(); plt.show()
+```
+
+</Run>
+
+<Run title="6. A badly conditioned system">
+
+```python
+B = np.array([[1.0, 1.0],
+              [1.0, 1.0001]])          # two nearly parallel columns
+c1 = np.array([2.0, 2.0001])
+c2 = np.array([2.0, 2.0002])           # nudge b by 0.0001
+
+print("condition number: %.0f" % np.linalg.cond(B))
+print("solution for c1:", np.linalg.solve(B, c1))
+print("solution for c2:", np.linalg.solve(B, c2))
+```
+
+</Run>
+
+A change of 0.0001 in the data moved the answer from $(1, 1)$ to $(0, 2)$. The condition number, about 40,000, warns you: you can lose roughly $\log_{10}\kappa \approx 4.6$ digits of accuracy. In regression this is what happens when two features are almost the same.
+
+<Callout kind="tip">
+
+Three habits that save you from numerical trouble: use `np.linalg.solve` rather than `inv`; use `np.linalg.lstsq` (which works through the SVD you meet in M3) when $X^\top X$ might be close to singular; and standardise features so their scales are similar, which lowers the condition number.
+
+</Callout>
+
+<Callout kind="core">
+
+Every matrix $A$ splits the input space into two pieces at right angles: the directions it keeps (the **row space**) and the directions it sends to zero (the **null space**). The sizes always add up: rank + dimension of the null space = number of columns. In cell 3 the null space is the direction "add 100 to the dollar coefficient, subtract 1 from the cent coefficient", which changes nothing about the predictions. That is exactly why the coefficients were not identified.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="matops"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>The 2×2 inverse by hand
+
+Use the formula from section 2 to invert $\begin{bmatrix} 4 & 7 \\ 2 & 6 \end{bmatrix}$. Check it against `np.linalg.inv` and confirm that the product with the original is the identity.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+M = np.array([[4.0, 7.0], [2.0, 6.0]])
+det = 4 * 6 - 7 * 2                       # 10
+M_inv = np.array([[6, -7], [-2, 4]]) / det
+print(M_inv)
+print(np.allclose(M_inv, np.linalg.inv(M)), np.allclose(M @ M_inv, np.eye(2)))
+```
+
+The determinant is 10, so the inverse is $\begin{bmatrix} 0.6 & -0.7 \\ -0.2 & 0.4\end{bmatrix}$, and both checks print `True`.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Fit a parabola with the same machinery
+
+Least squares is not limited to straight lines: any model that is a weighted sum of fixed columns works. Fit $y \approx c_0 + c_1x + c_2x^2$ to the data in cell 4 by adding a column `x**2` to `A`. Is the curve much better than the line?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+A2 = np.column_stack([np.ones_like(x), x, x ** 2])
+c = np.linalg.solve(A2.T @ A2, A2.T @ y)
+r2 = y - A2 @ c
+print("coefficients:", c.round(3))
+print("squared error, line:     ", round(r @ r, 3))
+print("squared error, parabola: ", round(r2 @ r2, 3))
+```
+
+The $x^2$ coefficient comes out at about 0.007, almost nothing, and the squared error only drops from 0.099 to 0.098. Adding a column can never increase the training error, because the old answer is still available with $c_2 = 0$. Whether the extra column is worth it is a question about **new** data, which L6 answers.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Projections have no effect the second time
+
+Take any vector `v = np.array([1.0, -2.0, 0.5, 3.0, 1.0])`. Project it with `P` from cell 4, then project the result again. Show that the second projection changes nothing, and that `v - P @ v` is at right angles to `P @ v`.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+v = np.array([1.0, -2.0, 0.5, 3.0, 1.0])
+p1 = P @ v
+p2 = P @ p1
+print("second projection changes nothing:", np.allclose(p1, p2))
+print("(v - Pv) · Pv =", round((v - p1) @ p1, 12))
+```
+
+Once a vector lies in the column space, projecting it onto that space leaves it where it is. And the part you threw away, $\mathbf v - P\mathbf v$, has a dot product of zero with the part you kept.
+
+</details>
+</div>
+
+## Summary
+
+- $AB$ means "do $B$, then $A$". Shapes must match on the inside; order matters; $(AB)^\top = B^\top A^\top$.
+- An **inverse** exists only for a square matrix of **full rank**, which is the same as a non-zero determinant. In code, use `solve`, not `inv`.
+- **Rank** counts the independent directions. Duplicate features make the rank drop and break the normal equation.
+- The **condition number** measures how much errors in the data are amplified.
+- **Least squares** projects $\mathbf b$ onto the column space of $A$; the error is at right angles to every column, which gives the normal equations $A^\top A\hat{\mathbf x} = A^\top\mathbf b$.

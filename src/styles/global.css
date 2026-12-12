@@ -321,3 +321,31 @@ pre:hover .copy, pre .copy:focus { opacity: 1; }
 .bp-l { fill: var(--ink); font: 700 16px var(--f-m); }
 .bp-f { fill: var(--tc); font: 700 12px var(--f-m); paint-order: stroke; stroke: var(--card); stroke-width: 5px; }
 .bp-g { fill: var(--acc); font: 700 12px var(--f-m); paint-order: stroke; stroke: var(--card); stroke-width: 5px; }
+
+/* ---- "Run every cell" bar above the first cell ---- */
+.runall { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 1.2em 0 -.4em; }
+.btn.sm { padding: 8px 14px; font-size: 14.5px; border-radius: 10px; }
+.btn.sm:disabled { opacity: .6; cursor: progress; transform: none; box-shadow: none; }
+.ra-st { font: 500 13px var(--f-m); color: var(--ink3); }
+
+/* ---- pre-drawn figures: SVGs from tools/figs that follow the theme's ink colour ---- */
+.fig { margin: 1.8em 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 18px 12px; box-shadow: var(--shadow); color: var(--ink2); }
+.fig.wide { width: min(1100px, 100vw - 48px); margin-left: 50%; transform: translateX(-50%); }
+.fig .svg svg { display: block; width: 100%; height: auto; }
+.fig figcaption { font-size: 14.5px; color: var(--ink2); margin-top: 10px; line-height: 1.5; }
+.fig figcaption b { color: var(--ink); }
+
+/* ---- matrix widget ---- */
+.mat-wrap { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.mat-m { display: flex; align-items: stretch; gap: 6px; font: 700 15px var(--f-m); }
+.mat-m .br { font: 300 64px/1 var(--f-b); color: var(--ink3); display: flex; align-items: center; }
+.mat-g { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; flex: 1; }
+.mat-g label { display: flex; flex-direction: column; gap: 4px; }
+.mat-g label.c1 b { color: #f97316; } .mat-g label.c2 b { color: #3b82f6; }
+.mat-g input { accent-color: var(--tc); width: 100%; }
+.mat-ro { display: grid; gap: 8px; margin: 14px 0 0; }
+.mat-ro div { background: var(--card2); border-radius: 10px; padding: 8px 12px; }
+.mat-ro dt { font: 600 11px var(--f-m); text-transform: uppercase; letter-spacing: .06em; color: var(--ink3); }
+.mat-ro dd { margin: 0; font: 700 18px var(--f-m); }
+.mat-note { font-size: 14.5px; color: var(--ink2); margin: 12px 0 0; }
+@media (max-width: 720px) { .mat-wrap { grid-template-columns: 1fr; } }

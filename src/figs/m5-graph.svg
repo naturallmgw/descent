@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"  viewBox="0 0 723.285 283.994055" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-12T13:06:44.982447</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 283.994055 
+L 723.285 283.994055 
+L 723.285 0 
+L 0 0 
+L 0 283.994055 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 26.73 82.504695 
+L 99.27 82.504695 
+Q 102.06 82.504695 102.06 79.954455 
+L 102.06 37.110423 
+Q 102.06 34.560183 99.27 34.560183 
+L 26.73 34.560183 
+Q 23.94 34.560183 23.94 37.110423 
+L 23.94 79.954455 
+Q 23.94 82.504695 26.73 82.504695 
+z
+" clip-path="url(#p8b5c1fbd88)" style="fill: #3b82f6; opacity: 0.12; stroke: #3b82f6; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 26.73 174.313335 
+L 99.27 174.313335 
+Q 102.06 174.313335 102.06 171.763095 
+L 102.06 128.919063 
+Q 102.06 126.368823 99.27 126.368823 
+L 26.73 126.368823 
+Q 23.94 126.368823 23.94 128.919063 
+L 23.94 171.763095 
+Q 23.94 174.313335 26.73 174.313335 
+z
+" clip-path="url(#p8b5c1fbd88)" style="fill: #3b82f6; opacity: 0.12; stroke: #3b82f6; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 26.73 255.921015 
+L 99.27 255.921015 
+Q 102.06 255.921015 102.06 253.370775 
+L 102.06 210.526743 
+Q 102.06 207.976503 99.27 207.976503 
+L 26.73 207.976503 
+Q 23.94 207.976503 23.94 210.526743 
+L 23.94 253.370775 
+Q 23.94 255.921015 26.73 255.921015 
+z
+" clip-path="url(#p8b5c1fbd88)" style="fill: #3b82f6; opacity: 0.12; stroke: #3b82f6; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 219.24 128.409015 
+L 308.52 128.409015 
+Q 311.31 128.409015 311.31 125.858775 
+L 311.31 83.014743 
+Q 311.31 80.464503 308.52 80.464503 
+L 219.24 80.464503 
+Q 216.45 80.464503 216.45 83.014743 
+L 216.45 125.858775 
+Q 216.45 128.409015 219.24 128.409015 
+z
+" clip-path="url(#p8b5c1fbd88)" style="fill: #3b82f6; opacity: 0.12; stroke: #3b82f6; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 386.64 189.614775 
+L 475.92 189.614775 
+Q 478.71 189.614775 478.71 187.064535 
+L 478.71 144.220503 
+Q 478.71 141.670263 475.92 141.670263 
+L 386.64 141.670263 
+Q 383.85 141.670263 383.85 144.220503 
+L 383.85 187.064535 
+Q 383.85 189.614775 386.64 189.614775 
+z
+" clip-path="url(#p8b5c1fbd88)" style="fill: #3b82f6; opacity: 0.12; stroke: #3b82f6; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 554.04 189.614775 
+L 643.32 189.614775 
+Q 646.11 189.614775 646.11 187.064535 
+L 646.11 144.220503 
+Q 646.11 141.670263 643.32 141.670263 
+L 554.04 141.670263 
+Q 551.25 141.670263 551.25 144.220503 
+L 551.25 187.064535 
+Q 551.25 189.614775 554.04 189.614775 
+z
+" clip-path="url(#p8b5c1fbd88)" style="fill: #3b82f6; opacity: 0.12; stroke: #3b82f6; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 106.699329 59.293122 
+Q 160.648576 81.484014 213.046853 103.036946 
+" clip-path="url(#p8b5c1fbd88)" style="fill: none; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 208.932997 98.317181 
+L 213.046853 103.036946 
+L 206.802727 103.496173 
+z
+" clip-path="url(#p8b5c1fbd88)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 106.699329 149.580397 
+Q 160.648576 127.389505 213.046853 105.836572 
+" clip-path="url(#p8b5c1fbd88)" style="fill: none; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 206.802727 105.377346 
+L 213.046853 105.836572 
+L 208.932997 110.556338 
+z
+" clip-path="url(#p8b5c1fbd88)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 307.305846 105.671409 
+Q 344.791878 135.041111 380.957786 163.376516 
+" clip-path="url(#p8b5c1fbd88)" style="fill: none; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 378.27649 157.71872 
+L 380.957786 163.376516 
+L 374.822772 162.126875 
+z
+" clip-path="url(#p8b5c1fbd88)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 106.795541 231.486388 
+Q 244.348328 198.796037 380.269509 166.493447 
+" clip-path="url(#p8b5c1fbd88)" style="fill: none; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 374.173849 165.064135 
+L 380.269509 166.493447 
+L 375.468663 170.512388 
+z
+" clip-path="url(#p8b5c1fbd88)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 475.12782 165.642519 
+Q 512.187669 165.642519 547.570467 165.642519 
+" clip-path="url(#p8b5c1fbd88)" style="fill: none; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 541.970467 162.842519 
+L 547.570467 165.642519 
+L 541.970467 168.442519 
+z
+" clip-path="url(#p8b5c1fbd88)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="fill: currentColor; font: 11.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="63" y="61.705721" transform="rotate(-0 63 61.705721)">x = 2</text>
+   </g>
+   <g id="text_2">
+    <text style="fill: #f97316; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="63" y="101.194063" transform="rotate(-0 63 101.194063)">∂f/∂x = 12</text>
+   </g>
+   <g id="text_3">
+    <text style="fill: currentColor; font: 11.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="63" y="153.514361" transform="rotate(-0 63 153.514361)">y = −3</text>
+   </g>
+   <g id="text_4">
+    <text style="fill: #f97316; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="63" y="193.002703" transform="rotate(-0 63 193.002703)">∂f/∂y = −8</text>
+   </g>
+   <g id="text_5">
+    <text style="fill: currentColor; font: 11.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="63" y="235.122041" transform="rotate(-0 63 235.122041)">z = 4</text>
+   </g>
+   <g id="text_6">
+    <text style="fill: #f97316; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="63" y="274.610383" transform="rotate(-0 63 274.610383)">∂f/∂z = −4</text>
+   </g>
+   <g id="text_7">
+    <text style="fill: currentColor; font: 11.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(243.1225 101.171298)">q = x·y</text>
+    <text style="fill: currentColor; font: 11.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(248.7575 114.048783)">= −6</text>
+   </g>
+   <g id="text_8">
+    <text style="fill: #f97316; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="263.88" y="147.098383" transform="rotate(-0 263.88 147.098383)">∂f/∂q = −4</text>
+   </g>
+   <g id="text_9">
+    <text style="fill: currentColor; font: 11.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(404.670078 162.377058)">s = q + z</text>
+    <text style="fill: currentColor; font: 11.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(416.1575 175.254543)">= −2</text>
+   </g>
+   <g id="text_10">
+    <text style="fill: #f97316; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="431.28" y="208.304143" transform="rotate(-0 431.28 208.304143)">∂f/∂s = −4</text>
+   </g>
+   <g id="text_11">
+    <text style="fill: currentColor; font: 11.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(582.881875 162.377058)">f = s²</text>
+    <text style="fill: currentColor; font: 11.5px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(588.37582 175.254543)">= 4</text>
+   </g>
+   <g id="text_12">
+    <text style="fill: #f97316; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="598.68" y="208.304143" transform="rotate(-0 598.68 208.304143)">∂f/∂f = 1</text>
+   </g>
+   <g id="text_13">
+    <text style="fill: #8b5cf6; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="166.23" y="66.183159" transform="rotate(-0 166.23 66.183159)">local ∂q/∂x = y = −3</text>
+   </g>
+   <g id="text_14">
+    <text style="fill: #8b5cf6; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="166.23" y="112.087479" transform="rotate(-0 166.23 112.087479)">local ∂q/∂y = x = 2</text>
+   </g>
+   <g id="text_15">
+    <text style="fill: #8b5cf6; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="350.37" y="119.738199" transform="rotate(-0 350.37 119.738199)">local 1</text>
+   </g>
+   <g id="text_16">
+    <text style="fill: #8b5cf6; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="249.93" y="183.494199" transform="rotate(-0 249.93 183.494199)">local 1</text>
+   </g>
+   <g id="text_17">
+    <text style="fill: #8b5cf6; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="517.77" y="150.341079" transform="rotate(-0 517.77 150.341079)">local 2s = −4</text>
+   </g>
+   <g id="text_18">
+    <text style="fill: currentColor; font: 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="18.36" y="15.178359" transform="rotate(-0 18.36 15.178359)">Forward pass: values flow right (blue).   Backward pass: gradients flow left (orange), each one = gradient arriving × local derivative.</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p8b5c1fbd88">
+   <rect x="7.2" y="7.527639" width="669.6" height="255.024"/>
+  </clipPath>
+ </defs>
+</svg>

@@ -1,0 +1,344 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Vectors and matrices
+module: m1
+meta: About 40 minutes · Pictures first, then the algebra · 6 runnable cells · 5-question quiz · 3 exercises
+lede: Every dataset is a matrix and every model starts with a matrix product. Learn to see vectors as arrows and as data points, the dot product as "how much do these agree", and a matrix as a machine that bends space.
+next: { href: 'lessons/matrix-operations/', label: 'Next lesson: matrix operations and systems' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Arrows, points and machines that bend space
+
+A **vector** is a list of numbers. That is all a computer sees. You can picture it two ways, and machine learning uses both all the time:
+
+- **As a point.** A student who studied 6 hours and slept 7 is the point $(6, 7)$. A 28×28 photo of a digit is a point in a space with 784 directions, one per pixel. A dataset is a cloud of points.
+- **As an arrow** from the origin to that point. Arrows can be added (walk one, then the other) and stretched (multiply by a number).
+
+A **matrix** is a grid of numbers, and its job is to move every point in space at once. Feed it a vector, get back a vector. The picture below shows four matrices acting on the same square grid. The orange arrow is where the vector $(1, 0)$ lands and the blue arrow is where $(0, 1)$ lands. Notice two things: straight lines stay straight, and the origin stays put. Those two facts are what "linear" means.
+
+<Fig name="m1-grid" wide caption="<b>Four matrices bending the same grid.</b> The orange arrow is the first column of the matrix and the blue arrow is the second: a matrix's columns are exactly where the two basis arrows land." />
+
+Now try it yourself. Every matrix you meet in this course, from a rotation to a neural network layer, does something like this.
+
+<div data-w="mat" class="wg wide"></div>
+
+Things to try:
+
+- Pick **shear** and move the top-right number. The grid slides sideways, but the unit square keeps its area: the determinant stays at 1.
+- Pick **project**. The whole plane is squashed onto the horizontal axis. The determinant is 0, and information has been lost for good: you cannot tell where a point came from.
+- Make the two arrows point in the same direction. The grid collapses onto a line, the same thing that happens in data when two features are copies of each other.
+
+## <span class="sec-tag">The theory</span>The four ideas you need
+
+### 1. Vectors and what you can do with them
+
+We write a vector as a column, with bold letters:
+
+$$
+\mathbf x = \begin{bmatrix} x_1 \\ x_2 \\ \vdots \\ x_d \end{bmatrix} \in \mathbb R^d
+$$
+
+$\mathbb R^d$ is the space of all lists of $d$ real numbers. You add vectors and multiply them by numbers (called **scalars**) one entry at a time:
+
+$$
+\begin{bmatrix} 1 \\ 2 \end{bmatrix} + \begin{bmatrix} 3 \\ -1 \end{bmatrix} = \begin{bmatrix} 4 \\ 1 \end{bmatrix},
+\qquad
+3\begin{bmatrix} 1 \\ 2 \end{bmatrix} = \begin{bmatrix} 3 \\ 6 \end{bmatrix}
+$$
+
+A sum of scaled vectors, $c_1\mathbf v_1 + c_2\mathbf v_2 + \dots$, is a **linear combination**. Nearly every model in this course computes one.
+
+### 2. Length: the norm
+
+The length of an arrow is its **norm**. The usual one is Pythagoras in $d$ dimensions, the **L2 norm**:
+
+$$
+\lVert \mathbf x \rVert_2 = \sqrt{x_1^2 + x_2^2 + \dots + x_d^2}
+$$
+
+Two others appear in machine learning: the **L1 norm** $\lVert \mathbf x\rVert_1 = \sum_i |x_i|$, the distance a taxi drives on a grid of streets, and the **max norm** $\lVert \mathbf x\rVert_\infty = \max_i |x_i|$. For $\mathbf x = (3, 4)$ they give 5, 7 and 4. The **distance** between two points is the norm of their difference, $\lVert \mathbf a - \mathbf b \rVert$. The L1 and L2 norms come back in L3 as the lasso and ridge penalties, which behave very differently because of their shapes.
+
+### 3. The dot product: how much two vectors agree
+
+Multiply matching entries and add them up:
+
+$$
+\mathbf a \cdot \mathbf b = \mathbf a^\top \mathbf b = \sum_{i=1}^{d} a_i b_i
+$$
+
+The same number has a geometric meaning, which is why it is everywhere:
+
+$$
+\mathbf a \cdot \mathbf b = \lVert \mathbf a \rVert\,\lVert \mathbf b \rVert \cos\theta
+$$
+
+where $\theta$ is the angle between the arrows. So the dot product is large and positive when the arrows point the same way, zero when they are at right angles (**orthogonal**), and negative when they point apart. Divide out the lengths and you get the **cosine similarity**, a number from −1 to 1 used to compare documents, word embeddings and search results.
+
+<Fig name="m1-dot" caption="<b>The dot product as a shadow.</b> For a = (3, 4) and b = (4, 1), a·b = 3·4 + 4·1 = 16. Divide by the length of b, about 4.12, and you get 3.88: the length of a's shadow along b, in green." />
+
+Dividing by $\lVert\mathbf b\rVert$ gives the length of $\mathbf a$'s shadow on $\mathbf b$, its **scalar projection**. A linear model's prediction $\mathbf w^\top \mathbf x$ is exactly this: how far the data point reaches in the direction the weights point.
+
+### 4. Matrices: columns are where the axes land
+
+A matrix $A$ with $m$ rows and $n$ columns, written $A \in \mathbb R^{m\times n}$, turns a vector with $n$ entries into one with $m$. There are two ways to read the product $A\mathbf x$, and both are worth knowing:
+
+$$
+\underbrace{\begin{bmatrix} 2 & 1 \\ 0 & 3 \end{bmatrix}\begin{bmatrix} 4 \\ 5 \end{bmatrix}}_{A\mathbf x}
+= \underbrace{\begin{bmatrix} 2\cdot 4 + 1 \cdot 5 \\ 0\cdot 4 + 3\cdot 5\end{bmatrix}}_{\text{row by row: dot products}}
+= \underbrace{4\begin{bmatrix} 2 \\ 0 \end{bmatrix} + 5\begin{bmatrix} 1 \\ 3 \end{bmatrix}}_{\text{column by column: a linear combination}}
+= \begin{bmatrix} 13 \\ 15 \end{bmatrix}
+$$
+
+**Row view:** each output is the dot product of one row with $\mathbf x$. This is how a linear model scores every example: one row of data, one dot product with the weights.
+
+**Column view:** the output is a mix of $A$'s columns, using $\mathbf x$'s entries as the amounts. Put $\mathbf x = (1, 0)$ and you get the first column; that is why the columns are where the axes land, as in the pictures.
+
+Because $A(\mathbf u + \mathbf v) = A\mathbf u + A\mathbf v$ and $A(c\mathbf u) = cA\mathbf u$, a matrix keeps lines straight and the origin fixed. Any map with those two properties is a matrix, and every matrix is such a map.
+
+### 5. The determinant: how much area changes
+
+For a 2×2 matrix the **determinant** is
+
+$$
+\det\begin{bmatrix} a & b \\ c & d \end{bmatrix} = ad - bc
+$$
+
+It is the factor by which the matrix scales areas (volumes in higher dimensions). The shear has $\det = 1\cdot 1 - 1\cdot 0 = 1$: shapes slide but keep their area. A determinant of 0 means space is flattened onto something smaller, so the matrix cannot be undone. M2 makes this precise with rank and inverses.
+
+### Why this is machine learning
+
+Stack $n$ examples with $d$ features each as the rows of a **data matrix** $X \in \mathbb R^{n\times d}$. Then:
+
+- A linear model scores every example at once: $\hat{\mathbf y} = X\mathbf w$, which is $n$ dot products.
+- A neural network layer is $XW$: each column of $W$ is one neuron's weights.
+- Similar examples are nearby points or arrows with a small angle, which is what k-nearest neighbours (L8) and recommendation systems (L20) rely on.
+
+## <span class="sec-tag">The code</span>Vectors and matrices in NumPy
+
+<Run title="1. Vectors, norms and the dot product">
+
+```python
+import numpy as np
+
+a = np.array([3.0, 4.0])
+b = np.array([4.0, 1.0])
+
+print("a + b     =", a + b)
+print("3 * a     =", 3 * a)
+print("L2 norm   =", np.linalg.norm(a))
+print("L1 norm   =", np.linalg.norm(a, ord=1))
+print("max norm  =", np.linalg.norm(a, ord=np.inf))
+print("a · b     =", a @ b)               # @ is the dot product for vectors
+
+cos = a @ b / (np.linalg.norm(a) * np.linalg.norm(b))
+print(f"angle     = {np.degrees(np.arccos(cos)):.1f} degrees")
+```
+
+</Run>
+
+<Run title="2. Cosine similarity between documents">
+
+```python
+# Each document becomes a vector of word counts over the same small vocabulary.
+vocab = ["ball", "goal", "team", "vote", "party", "election"]
+docs = {
+    "match report": [3, 2, 4, 0, 0, 0],
+    "fan blog":     [1, 1, 2, 0, 1, 0],
+    "news: voting": [0, 0, 0, 3, 2, 4],
+}
+V = np.array(list(docs.values()), dtype=float)
+
+unit = V / np.linalg.norm(V, axis=1, keepdims=True)   # every row scaled to length 1
+sim = unit @ unit.T                                    # all pairwise cosines at once
+names = list(docs)
+for i in range(3):
+    for j in range(i + 1, 3):
+        print(f"{names[i]:>13} vs {names[j]:<13} cosine = {sim[i, j]:.2f}")
+```
+
+</Run>
+
+Cosine similarity ignores length, so a long article and a short blog post about the same thing still look alike. The two football texts score about 0.91; the match report and the election story score 0, because they share no words.
+
+<Run title="3. A matrix-vector product, two ways">
+
+```python
+A = np.array([[2.0, 1.0],
+              [0.0, 3.0]])
+x = np.array([4.0, 5.0])
+
+rows = np.array([A[0] @ x, A[1] @ x])          # row view: dot products
+cols = x[0] * A[:, 0] + x[1] * A[:, 1]         # column view: mix the columns
+print("A @ x     =", A @ x)
+print("row view  =", rows)
+print("col view  =", cols)
+print("det(A)    =", np.linalg.det(A))
+```
+
+</Run>
+
+<Run title="4. Watch a matrix bend a grid">
+
+```python
+import matplotlib.pyplot as plt
+
+def show(A, ax, title):
+    t = np.linspace(-2, 2, 41)
+    for k in np.arange(-2, 2.01, 0.5):
+        for line in (np.stack([t, np.full_like(t, k)]), np.stack([np.full_like(t, k), t])):
+            p = A @ line                       # move 41 points with one product
+            ax.plot(p[0], p[1], color="0.6", lw=0.8)
+    ax.arrow(0, 0, *A[:, 0], color="tab:orange", width=0.05, length_includes_head=True)
+    ax.arrow(0, 0, *A[:, 1], color="tab:blue", width=0.05, length_includes_head=True)
+    ax.set_xlim(-4, 4); ax.set_ylim(-4, 4); ax.set_aspect("equal")
+    ax.set_title(f"{title}\ndet = {np.linalg.det(A):.2f}")
+
+theta = np.radians(30)
+rot = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
+fig, axs = plt.subplots(1, 3, figsize=(11, 3.8))
+show(A, axs[0], "A from cell 3")
+show(rot, axs[1], "rotate 30°")
+show(A @ rot, axs[2], "rotate, then A")
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The third panel is the first two done one after the other. Doing one matrix after another is itself a single matrix, their product. M2 is about that.
+
+<Run title="5. A dataset is a matrix, a model is a product">
+
+```python
+# 5 students, 2 features: hours studied and hours slept
+X = np.array([[6, 7],
+              [2, 8],
+              [9, 5],
+              [4, 6],
+              [7, 9]], dtype=float)
+w = np.array([4.5, 3.0])       # weights of a linear model
+b = 20.0                       # bias
+
+scores = X @ w + b             # one dot product per row, all at once
+print("predicted scores:", scores)
+
+# The same, the slow way, to see what @ does
+print("first student by hand:", X[0, 0] * w[0] + X[0, 1] * w[1] + b)
+```
+
+</Run>
+
+<Run title="6. Why we never loop: the same product, timed">
+
+```python
+import time
+
+rng = np.random.default_rng(0)
+X = rng.normal(size=(20_000, 50))
+w = rng.normal(size=50)
+
+t = time.perf_counter()
+slow = [sum(X[i, j] * w[j] for j in range(50)) for i in range(2_000)]
+t_loop = (time.perf_counter() - t) * 10         # we did a tenth of the rows
+
+t = time.perf_counter()
+fast = X @ w
+t_vec = time.perf_counter() - t
+
+print(f"Python loops: about {t_loop:.2f} s for all rows")
+print(f"NumPy @:      {t_vec * 1000:.2f} ms")
+print("same answers:", np.allclose(slow, fast[:2_000]))
+```
+
+</Run>
+
+NumPy hands the whole product to compiled code that works on many numbers per instruction. Expect it to be around a hundred times faster than the Python loop, often more. The exact numbers depend on the machine, so yours will differ. Thinking in whole vectors and matrices is the single most useful habit in this course.
+
+<Callout kind="core">
+
+A matrix is a **linear map**: it obeys $A(c\mathbf u + \mathbf v) = cA\mathbf u + A\mathbf v$. The converse is also true, and it is the reason linear algebra is so powerful: every linear map between spaces of fixed size is a matrix, and the columns of that matrix are where the basis vectors go. Composing maps is multiplying matrices. Neural networks are, at heart, linear maps with a simple non-linear function squeezed in between each pair.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="vectors"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>The closest document
+
+Add a fourth document to cell 2, `"club news": [2, 3, 3, 1, 0, 0]`. Which of the other three is it most similar to, and what is the cosine?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+docs["club news"] = [2, 3, 3, 1, 0, 0]
+V = np.array(list(docs.values()), dtype=float)
+unit = V / np.linalg.norm(V, axis=1, keepdims=True)
+names = list(docs)
+sims = unit[-1] @ unit[:-1].T
+for n, s in zip(names[:-1], sims):
+    print(f"{n:>13}: {s:.3f}")
+```
+
+It is closest to the match report, at about 0.93, then the fan blog at about 0.87. The one shared "vote" gives it a small cosine of about 0.12 with the election story.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Build a matrix from where the axes land
+
+Write the 2×2 matrix that sends $(1, 0)$ to $(0, 1)$ and $(0, 1)$ to $(-1, 0)$. What does it do to the plane? Check by applying it to $(3, 2)$ and drawing it with `show` from cell 4.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+R = np.array([[0, -1],
+              [1,  0]])        # columns: where (1,0) and (0,1) land
+print(R @ np.array([3, 2]))
+fig, ax = plt.subplots(figsize=(4, 4))
+show(R, ax, "R")
+plt.show()
+```
+
+It rotates the plane a quarter turn anticlockwise: $(3, 2)$ goes to $(-2, 3)$. The determinant is $0\cdot 0 - (-1)\cdot 1 = 1$, so areas are unchanged, as you would expect from a rotation.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Order matters
+
+Compute `A @ rot` and `rot @ A` from cell 4. Are they the same matrix? Apply each to the vector `(1, 0)` and explain the difference in words.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+v = np.array([1.0, 0.0])
+print("A @ rot:\n", (A @ rot).round(3), "\n->", (A @ rot @ v).round(3))
+print("rot @ A:\n", (rot @ A).round(3), "\n->", (rot @ A @ v).round(3))
+```
+
+They differ. `A @ rot @ v` rotates first and then applies A, giving about $(2.23, 1.5)$. `rot @ A @ v` applies A first, sending $(1, 0)$ to $(2, 0)$, and then rotates, giving about $(1.73, 1)$. Matrix products are read right to left, and in general $AB \ne BA$. Their determinants still agree, at 6 each, because area scaling factors just multiply.
+
+</details>
+</div>
+
+## Summary
+
+- A **vector** is a list of numbers, seen as a point or an arrow. A dataset is a cloud of points, stored as the rows of a matrix $X$.
+- The **norm** is length; the **dot product** $\mathbf a^\top\mathbf b = \lVert\mathbf a\rVert\lVert\mathbf b\rVert\cos\theta$ measures agreement, and **cosine similarity** compares directions only.
+- A **matrix** moves every point at once while keeping lines straight and the origin fixed. Its **columns** are where the axes land.
+- $A\mathbf x$ is a set of dot products (row view) and a mix of columns (column view). A linear model is $X\mathbf w$; a network layer is $XW$.
+- The **determinant** is the area scale factor; 0 means information is lost.

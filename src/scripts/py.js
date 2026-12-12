@@ -87,7 +87,8 @@ function setup(box) {
   $('.run-reset', box).addEventListener('click', () => { ta.value = code; paint(); out.hidden = true; });
   const go = () => {
     btn.disabled = true;
-    queue = queue.then(async () => {
+    return (queue = queue.then(async () => {
+      delete box.dataset.err;
       out.hidden = false; out.innerHTML = '';
       st.className = 'run-st busy';
       try {
@@ -113,14 +114,40 @@ function setup(box) {
         if (err) html += `<span class="err">${esc(cleanTrace(err.message))}</span>`;
         out.innerHTML = `<span class="oh">Output</span>` + (html || '<span class="err" style="color:#565f89">(no output)</span>');
         st.className = 'run-st'; st.textContent = err ? 'Error, see below' : `Done in ${((performance.now() - t0) / 1000).toFixed(2)} s`;
+        if (err) box.dataset.err = '1';
       } catch (e) {
         st.className = 'run-st'; st.textContent = 'Could not run';
         out.innerHTML = `<span class="err">${esc(e.message || e)}</span>`;
+        box.dataset.err = '1';
       }
       btn.disabled = false;
-    });
+    }));
   };
+  box.runCell = go;
   btn.addEventListener('click', go);
 }
 
-export default function init() { $$('.run').forEach(setup); }
+// One button above the first cell runs every cell on the page in order, like
+// "Run all" in a notebook, and says which cell stopped if one fails.
+function runAllBar(boxes) {
+  const bar = document.createElement('div'); bar.className = 'runall';
+  bar.innerHTML = `<button type="button" class="btn sm">Run every cell <span aria-hidden="true">▶▶</span></button><span class="ra-st" aria-live="polite">The cells share variables, so they run top to bottom.</span>`;
+  boxes[0].before(bar);
+  const b = $('button', bar), st = $('.ra-st', bar);
+  b.addEventListener('click', async () => {
+    b.disabled = true;
+    for (let i = 0; i < boxes.length; i++) {
+      st.textContent = `Running cell ${i + 1} of ${boxes.length}…`;
+      await boxes[i].runCell();
+      if (boxes[i].dataset.err) { st.textContent = `Cell ${i + 1} stopped with an error.`; boxes[i].scrollIntoView({ block: 'center' }); b.disabled = false; return; }
+    }
+    st.textContent = `All ${boxes.length} cells ran without errors.`;
+    b.disabled = false;
+  });
+}
+
+export default function init() {
+  const boxes = $$('.run');
+  boxes.forEach(setup);
+  if (boxes.length > 1) runAllBar(boxes);
+}

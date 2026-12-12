@@ -1,0 +1,343 @@
+---
+layout: ../../layouts/Lesson.astro
+title: The chain rule and computation graphs
+module: m5
+meta: About 50 minutes · How backpropagation really works · 6 runnable cells · 5-question quiz · 3 exercises
+lede: A neural network is a long chain of simple functions, one inside the next. The chain rule says how a nudge at the start ripples through to the end. Organise that calculation on a graph, run it backwards, and you have backpropagation. By the end of this lesson you will have built a small automatic differentiation engine yourself.
+next: { href: 'lessons/optimisation/', label: 'Next lesson: optimisation' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Rates multiply
+
+Suppose a car goes 3 times as fast as a bicycle, and a train goes 2 times as fast as the car. Then the train goes $3 \times 2 = 6$ times as fast as the bicycle. That is the whole chain rule: **when one quantity depends on another through a middle step, the rates of change multiply.**
+
+A model's loss depends on its parameters through many middle steps. To keep track, draw every step as a box on a **computation graph**. Here is the function $f = (x\cdot y + z)^2$ broken into three simple operations:
+
+<Fig name="m5-graph" wide caption="<b>A computation graph, forwards and backwards.</b> Run it forwards with x = 2, y = −3, z = 4 to get f = 4. Then start from ∂f/∂f = 1 at the output and move left: each box's gradient is the gradient arriving from its right times the purple local derivative on the edge. One backward sweep gives all three input gradients: 12, −8 and −4." />
+
+Every box only needs to know its own small derivative: a multiply box knows that $\partial(ab)/\partial a = b$, an add box passes gradients straight through, a square box multiplies by $2s$. Nothing needs to understand the whole function. That is why a framework like PyTorch can differentiate any program you write out of its operations.
+
+## <span class="sec-tag">The theory</span>The chain rule, then the graph
+
+### 1. One variable
+
+If $y = g(x)$ and $z = f(y)$, then
+
+$$
+\frac{dz}{dx} = \frac{dz}{dy}\cdot\frac{dy}{dx} = f'(g(x))\,g'(x)
+$$
+
+The nudge picture makes it obvious. Nudge $x$ by $h$; $y$ moves by about $g'(x)\,h$; that moves $z$ by about $f'(y)\cdot g'(x)\,h$. For example, with $z = \sin(x^2)$, the outside derivative is $\cos(x^2)$ and the inside one is $2x$, so $dz/dx = 2x\cos(x^2)$.
+
+### 2. Many variables: add up every path
+
+When a variable affects the output through several routes, you add the contributions from each route. If $f$ depends on $u(t)$ and $v(t)$:
+
+$$
+\frac{df}{dt} = \frac{\partial f}{\partial u}\frac{du}{dt} + \frac{\partial f}{\partial v}\frac{dv}{dt}
+$$
+
+On a graph this rule is simple: **a node's gradient is the sum, over every edge leaving it, of (gradient at the far end) × (local derivative on the edge).** This is also why gradients must be **accumulated** with `+=` in code: a variable that is used twice, like the $a$ in $a\cdot a$, receives gradient from both uses.
+
+In vector form, for $\mathbf y = \mathbf g(\mathbf x)$ and a scalar $L = f(\mathbf y)$, the chain rule is a matrix product with the Jacobian from M4:
+
+$$
+\nabla_{\mathbf x}L = J_{\mathbf g}(\mathbf x)^\top\,\nabla_{\mathbf y}L
+$$
+
+A deep network is a long chain $L = f_k(\dots f_2(f_1(\mathbf x)))$, so its gradient is a long product of Jacobians.
+
+### 3. Forward mode and reverse mode
+
+That product can be multiplied in two orders.
+
+- **Forward mode** starts at the inputs. You push one input direction through the whole graph, carrying a value and its derivative together. One pass gives the derivative of every output with respect to **one input**.
+- **Reverse mode** starts at the output. You do a forward pass to compute and store the values, then one backward pass that hands gradients from each node to its parents. One backward pass gives the derivative of **one output** with respect to **every input**.
+
+<Fig name="m5-modes" caption="<b>Why deep learning uses reverse mode.</b> A loss is one number that depends on millions of parameters. Forward mode would need one pass per parameter; reverse mode needs one backward pass in total, costing about the same as a couple of forward passes." />
+
+Reverse-mode differentiation of a neural network's loss is exactly what is called **backpropagation**. The price is memory: the backward pass needs the values from the forward pass, so they all have to be stored. That is why training uses far more memory than prediction.
+
+### 4. The algorithm
+
+To differentiate an output with respect to everything in its graph:
+
+1. **Forward:** compute every node in order, storing its value.
+2. Set the output's gradient to 1.
+3. **Backward:** visit nodes in **reverse topological order** (every node after all the nodes that use it). At each node, add (its gradient × the local derivative) to each of its parents' gradients.
+
+Step 3's ordering guarantees that when you reach a node, every contribution to its gradient has already arrived. You will implement exactly this in cell 3, in about 50 lines.
+
+## <span class="sec-tag">The code</span>Build an autodiff engine
+
+<Run title="1. The chain rule, checked numerically">
+
+```python
+import numpy as np, math
+
+f = lambda x: np.sin(x ** 2)
+x0 = 1.5
+chain = np.cos(x0 ** 2) * 2 * x0          # outer derivative × inner derivative
+numeric = (f(x0 + 1e-6) - f(x0 - 1e-6)) / 2e-6
+print(f"chain rule: {chain:.6f}   numerical: {numeric:.6f}")
+```
+
+</Run>
+
+<Run title="2. Forward and backward by hand">
+
+```python
+x, y, z = 2.0, -3.0, 4.0
+# forward pass, keeping every intermediate value
+q = x * y            # -6
+s = q + z            # -2
+f = s ** 2           # 4
+
+# backward pass, from the output to the inputs
+df_ds = 2 * s        # square box
+df_dq = df_ds * 1    # add box passes it through
+df_dz = df_ds * 1
+df_dx = df_dq * y    # multiply box: the other input
+df_dy = df_dq * x
+print("f =", f, "  gradients:", df_dx, df_dy, df_dz)
+
+g = lambda v: (v[0] * v[1] + v[2]) ** 2
+v = np.array([x, y, z])
+num = [(g(v + e * 1e-6) - g(v - e * 1e-6)) / 2e-6 for e in np.eye(3)]
+print("numerical:", np.round(num, 6))
+```
+
+</Run>
+
+<Run title="3. A tiny automatic differentiation engine">
+
+```python
+class Value:
+    """A number that remembers how it was made, so it can pass gradients back."""
+    def __init__(self, data, parents=(), op=""):
+        self.data, self.grad = float(data), 0.0
+        self.parents, self.op = parents, op
+        self._backward = lambda: None
+    def __repr__(self):
+        return f"Value({self.data:.4g}, grad={self.grad:.4g})"
+    def __add__(self, other):
+        other = other if isinstance(other, Value) else Value(other)
+        out = Value(self.data + other.data, (self, other), "+")
+        def _backward():
+            self.grad += out.grad           # ∂(a+b)/∂a = 1
+            other.grad += out.grad          # ∂(a+b)/∂b = 1
+        out._backward = _backward
+        return out
+    def __mul__(self, other):
+        other = other if isinstance(other, Value) else Value(other)
+        out = Value(self.data * other.data, (self, other), "*")
+        def _backward():
+            self.grad += other.data * out.grad   # ∂(ab)/∂a = b
+            other.grad += self.data * out.grad   # ∂(ab)/∂b = a
+        out._backward = _backward
+        return out
+    def __pow__(self, n):
+        out = Value(self.data ** n, (self,), f"**{n}")
+        def _backward():
+            self.grad += n * self.data ** (n - 1) * out.grad
+        out._backward = _backward
+        return out
+    def tanh(self):
+        t = math.tanh(self.data)
+        out = Value(t, (self,), "tanh")
+        def _backward():
+            self.grad += (1 - t ** 2) * out.grad
+        out._backward = _backward
+        return out
+    __radd__ = __add__
+    __rmul__ = __mul__
+    def __neg__(self): return self * -1
+    def __sub__(self, other): return self + (-other)
+    def backward(self):
+        order, seen = [], set()
+        def visit(v):                        # topological order: parents before children
+            if v not in seen:
+                seen.add(v)
+                for p in v.parents: visit(p)
+                order.append(v)
+        visit(self)
+        self.grad = 1.0
+        for v in reversed(order):            # walk from the output back to the inputs
+            v._backward()
+
+x, y, z = Value(2), Value(-3), Value(4)
+f = (x * y + z) ** 2
+f.backward()
+print(f, x, y, z, sep="\n")
+```
+
+</Run>
+
+Every operation creates a new `Value` that remembers its parents and a small function that knows that operation's local derivative. `backward` sorts the graph so each node comes after everything that depends on it, then calls those small functions from the output back to the inputs. The answers match cell 2 exactly. PyTorch's `autograd` is the same idea, built for tensors instead of single numbers and written in C++.
+
+<Run title="4. Gradients of a neuron">
+
+```python
+x1, x2 = Value(1.5), Value(-0.5)                  # inputs
+w1, w2, b = Value(0.8), Value(-1.2), Value(0.1)   # parameters
+out = (w1 * x1 + w2 * x2 + b).tanh()
+out.backward()
+print("output:", round(out.data, 4))
+print("∂out/∂w1 = %.4f   ∂out/∂w2 = %.4f   ∂out/∂b = %.4f" % (w1.grad, w2.grad, b.grad))
+
+# check against the formula: ∂out/∂w1 = (1 − out²) · x1
+print("formula for w1:", round((1 - out.data ** 2) * 1.5, 4))
+```
+
+</Run>
+
+The gradient with respect to a weight is the gradient arriving at the sum, $1 - \tanh^2$, times the input that weight multiplies. A weight on a large input gets a large gradient, which is one reason we standardise features.
+
+<Run title="5. A whole loss: logistic regression on one example">
+
+```python
+def sigmoid(v):                  # built only from operations Value knows
+    return ((v * 0.5).tanh() + 1) * 0.5   # σ(v) = (tanh(v/2) + 1) / 2
+
+w, b = [Value(0.3), Value(-0.7)], Value(0.2)
+xs, label = [2.0, 1.0], 1.0
+p = sigmoid(w[0] * xs[0] + w[1] * xs[1] + b)
+loss = (p - label) ** 2              # squared error, to keep the engine small
+loss.backward()
+print("p = %.4f  loss = %.4f" % (p.data, loss.data))
+print("engine gradient for w0:  %.6f" % w[0].grad)
+print("hand formula 2(p−y)·p(1−p)·x0: %.6f" % (2 * (p.data - label) * p.data * (1 - p.data) * xs[0]))
+```
+
+</Run>
+
+The engine has no idea what a sigmoid is: it saw a multiply, a tanh, an add and another multiply, and chained their local derivatives together. Defining new functions out of old ones costs nothing extra.
+
+<Run title="6. Forward mode with dual numbers">
+
+```python
+class Dual:
+    """A value and its derivative in one chosen input direction, carried together."""
+    def __init__(self, val, dot=0.0):
+        self.val, self.dot = val, dot
+    def __add__(self, o):
+        o = o if isinstance(o, Dual) else Dual(o)
+        return Dual(self.val + o.val, self.dot + o.dot)
+    def __mul__(self, o):
+        o = o if isinstance(o, Dual) else Dual(o)
+        return Dual(self.val * o.val, self.dot * o.val + self.val * o.dot)
+    __radd__, __rmul__ = __add__, __mul__
+    def __pow__(self, n):
+        return Dual(self.val ** n, n * self.val ** (n - 1) * self.dot)
+
+fn = lambda x, y, z: (x * y + z) ** 2
+for name, seeds in (("x", (1, 0, 0)), ("y", (0, 1, 0)), ("z", (0, 0, 1))):
+    out = fn(Dual(2.0, seeds[0]), Dual(-3.0, seeds[1]), Dual(4.0, seeds[2]))
+    print(f"pass seeded on {name}: f = {out.val}, ∂f/∂{name} = {out.dot}")
+```
+
+</Run>
+
+Forward mode needed three passes, one per input, to get the three gradients that reverse mode got in one backward pass. With a million parameters it would need a million. Forward mode is still useful when a function has few inputs and many outputs.
+
+<Callout kind="warn">
+
+Two classic bugs in hand-written backward passes: **forgetting to accumulate** (writing `=` instead of `+=`, so a variable used twice only gets one of its gradients), and **forgetting to reset** gradients to zero between training steps, so they pile up from step to step. PyTorch accumulates on purpose, which is why every training loop calls `optimizer.zero_grad()`.
+
+</Callout>
+
+<Callout kind="core">
+
+Reverse mode's cost is a small constant multiple of the forward pass, whatever the number of parameters. This result, sometimes called the "cheap gradient principle", is the reason training networks with billions of parameters is possible at all. The memory cost can be traded back for compute with **gradient checkpointing**: store only some of the forward values and recompute the rest during the backward pass.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="chain"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Two paths to the same place
+
+Let $u = t^2$, $v = \sin t$ and $f = u\,v$. Use the many-variable chain rule to find $df/dt$ at $t = 1.2$, and check it numerically.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+t0 = 1.2
+u, v = t0 ** 2, math.sin(t0)
+dfdt = v * (2 * t0) + u * math.cos(t0)     # ∂f/∂u·du/dt + ∂f/∂v·dv/dt
+F = lambda t: t ** 2 * math.sin(t)
+print(round(dfdt, 6), round((F(t0 + 1e-6) - F(t0 - 1e-6)) / 2e-6, 6))
+```
+
+Both give about 2.759. The route through $u$ contributes $\sin t \cdot 2t$ and the route through $v$ contributes $t^2\cos t$.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Teach the engine a new operation
+
+Add an `exp` method to `Value`. The local derivative of $e^a$ is $e^a$ itself. Use it to compute the derivative of $e^{2a}$ at $a = 0.5$ and compare with $2e^{2a}$.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def exp(self):
+    e = math.exp(self.data)
+    out = Value(e, (self,), "exp")
+    def _backward():
+        self.grad += e * out.grad
+    out._backward = _backward
+    return out
+Value.exp = exp
+
+a = Value(0.5)
+r = (a * 2).exp()
+r.backward()
+print(round(a.grad, 6), round(2 * math.exp(1.0), 6))
+```
+
+Both print 5.436564. The engine chained the multiply box (local derivative 2) with the new exp box.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>See the accumulation bug
+
+Change nothing in the engine, but compute the gradient of $a\cdot a$ at $a = 3$: it should be 6. Then explain what would print if `__mul__` used `=` instead of `+=`.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+a = Value(3.0)
+c = a * a
+c.backward()
+print(a.grad)
+```
+
+It prints 6.0. Both parents of the multiply box are the same object, so the backward function adds $3$ (from "the other input") twice. With `=` the second assignment would overwrite the first and you would get 3, half the true gradient, with no error message.
+
+</details>
+</div>
+
+## Summary
+
+- The **chain rule**: rates of change multiply through a middle step, and contributions from different paths add up.
+- A **computation graph** splits a function into simple boxes that each know their own local derivative.
+- **Reverse mode** (backpropagation) gets the gradient of one output with respect to every input in a single backward pass, at the cost of storing the forward values.
+- **Forward mode** carries derivatives alongside values and needs one pass per input.
+- A working autodiff engine fits in about 50 lines, and it is the same idea as PyTorch's autograd.

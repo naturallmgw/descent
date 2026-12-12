@@ -106,4 +106,5 @@ if ($('.run')) import('./py.js').then((m) => m.default());
 if ($('[data-w="names"]')) import('./names.js').then((m) => m.default($('[data-w="names"]')));
 if ($('[data-w="gd"]')) import('./gd.js').then((m) => m.default($('[data-w="gd"]')));
 if ($('[data-w="nn"]')) import('./nn.js').then((m) => m.default($('[data-w="nn"]')));
+$$('[data-w="mat"]').forEach((w) => import('./mat.js').then((m) => m.default(w)));
 if ($('[data-w="bp"]')) import('./bp.js').then((m) => m.default($('[data-w="bp"]')));
