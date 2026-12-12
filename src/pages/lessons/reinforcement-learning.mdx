@@ -1,0 +1,335 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Reinforcement learning basics
+module: l22
+meta: About 60 minutes · Learning from rewards instead of answers · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'Every model so far learned from examples with the right answer attached. Reinforcement learning has no answers, only rewards that arrive after a sequence of choices. This lesson builds the core ideas on a small grid world with a cliff: Markov decision processes, the Bellman equations, planning by value iteration when the rules are known, and Q-learning when they are not, with the trade-off between exploring and exploiting that runs through all of it.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>An agent, a world and a reward
+
+<Fig name="l22-loop" caption="<b>The reinforcement learning loop.</b> At each step the agent sees the state, chooses an action, and the environment answers with a new state and a reward. Nobody says which action was right; the agent must work it out from the rewards that follow." />
+
+Our world is a small grid. The agent starts on the left and must reach the goal at the bottom right. Along the bottom edge runs a cliff: stepping onto it costs −10 and ends the episode. Reaching the goal earns +10, and every other step costs −0.1, so dawdling is discouraged. To make it interesting, moves are slippery: 80% of the time the agent goes where it intended, and 10% of the time each it slides to one side instead.
+
+<Fig name="l22-values" wide caption="<b>The best plan depends on how the world behaves.</b> Arrows show the best action in each square and shading shows its value, the total reward to expect from there. Left: if moves were exact, the best route runs right along the cliff edge, the shortest way. Right: with slippery moves, a slide from the edge would mean falling, so the best plan first climbs away from the cliff and takes the longer, safe route." />
+
+## <span class="sec-tag">The theory</span>Markov decision processes and Bellman's equations
+
+### 1. The Markov decision process
+
+A **Markov decision process** (MDP) has:
+
+- a set of **states** $s$ (the 28 squares) and **actions** $a$ (up, right, down, left);
+- **transition probabilities** $P(s' \mid s, a)$: where an action can lead, and how likely each outcome is (the slip);
+- a **reward** $r$ for each transition;
+- a **discount factor** $\gamma$ between 0 and 1.
+
+"Markov" means the next state depends only on the current state and action, not on the history. The agent's behaviour is a **policy** $\pi(a \mid s)$, and its aim is to maximise the expected **return**, the discounted sum of future rewards:
+
+$$
+G_t = r_{t+1} + \gamma r_{t+2} + \gamma^2 r_{t+3} + \dots
+$$
+
+A $\gamma$ close to 1 makes the agent far-sighted; a small $\gamma$ makes it greedy for quick rewards. Discounting also keeps the sum finite when episodes can go on for ever.
+
+### 2. Values and the Bellman equations
+
+The **value** of a state under a policy is the return expected from it, $V^\pi(s) = \mathbb E_\pi[G_t \mid s_t = s]$, and the **action value** $Q^\pi(s, a)$ is the same after taking action $a$ first. Because a return is one reward plus the discounted return from the next state, values satisfy the **Bellman expectation equation**:
+
+$$
+V^\pi(s) = \sum_a \pi(a \mid s) \sum_{s'} P(s' \mid s, a)\,\big[r + \gamma V^\pi(s')\big].
+$$
+
+The best possible values, $V^*$ and $Q^*$, satisfy the **Bellman optimality equation**, with the average over actions replaced by a maximum:
+
+$$
+Q^*(s, a) = \sum_{s'} P(s' \mid s, a)\,\big[r + \gamma \max_{a'} Q^*(s', a')\big], \qquad V^*(s) = \max_a Q^*(s, a).
+$$
+
+Once you have $Q^*$, acting optimally is easy: in each state take the action with the largest $Q^*$.
+
+### 3. Planning: value iteration
+
+If you know $P$ and the rewards, you can solve the optimality equation by repeating it as an update: start with $V = 0$ and set $V(s) \leftarrow \max_a \sum_{s'} P(s' \mid s, a)[r + \gamma V(s')]$ for every state, until nothing changes. This is **value iteration**. Each sweep is a contraction by a factor $\gamma$, so it converges to $V^*$ from any start. The same idea with a fixed policy (the expectation equation) is **policy evaluation**.
+
+### 4. Learning: Q-learning
+
+Usually the agent doesn't know $P$. **Q-learning** learns $Q^*$ from experience alone. After each step $(s, a, r, s')$ it nudges its estimate towards a one-step sample of the Bellman target:
+
+$$
+Q(s, a) \leftarrow Q(s, a) + \alpha\,\big[\,r + \gamma \max_{a'} Q(s', a') - Q(s, a)\,\big].
+$$
+
+The bracket is the **temporal-difference error**: how much better or worse things turned out than predicted. $\alpha$ is a learning rate (M9). Averaged over many visits, the random outcomes of the slip are accounted for without ever writing down $P$. Q-learning is **off-policy**: it learns the value of acting greedily even while the agent behaves otherwise.
+
+### 5. Exploration against exploitation
+
+To learn which action is best the agent must try actions that currently look worse. The simplest scheme is **ε-greedy**: with probability $\varepsilon$ take a random action, otherwise the best-looking one. Too little exploration and the agent can settle on a mediocre route it found early; too much and it wastes its time, and in a world with a cliff, falls off it more often while learning.
+
+<Callout kind="core">
+
+**Where this leads.** A table of Q values works for 28 states. A game screen or a robot's joints have far too many states for a table, so **deep reinforcement learning** (D18) replaces the table with a neural network that predicts $Q(s, a)$, which is how DQN learned to play Atari games, and adds policy-gradient methods such as PPO, which are also used to fine-tune language models from human feedback.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>An agent that learns to cross a grid
+
+<Run title="1. The grid world">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+H, W = 4, 7
+START, GOAL = (2, 0), (3, 6)
+CLIFF = {(3, c) for c in range(1, 6)}
+MOVES = [(-1, 0), (0, 1), (1, 0), (0, -1)]; ARROWS = "↑→↓←"
+states = [(r, c) for r in range(H) for c in range(W)]; idx = {s: i for i, s in enumerate(states)}
+nS, nA, SLIP = len(states), 4, 0.1
+
+def terminal(s): return s == GOAL or s in CLIFF
+def move(s, a):
+    r, c = s[0] + MOVES[a][0], s[1] + MOVES[a][1]
+    return (r, c) if 0 <= r < H and 0 <= c < W else s          # walls: bump and stay
+def reward(s2): return 10.0 if s2 == GOAL else (-10.0 if s2 in CLIFF else -0.1)
+def transitions(s, a, slip=SLIP):                               # P(s' | s, a): intended, or a slide to either side
+    return [(1 - 2 * slip, move(s, a)), (slip, move(s, (a + 1) % 4)), (slip, move(s, (a + 3) % 4))]
+def step(rng, s, a, slip=SLIP):
+    u = rng.random()
+    actual = a if u < 1 - 2 * slip else ((a + 1) % 4 if u < 1 - slip else (a + 3) % 4)
+    s2 = move(s, actual); return s2, reward(s2), terminal(s2)
+def run(policy, n=2000, slip=SLIP, seed=1):
+    """Play n episodes; return the average total reward, the share reaching the goal and the average length."""
+    rng = np.random.default_rng(seed); totals, goals, lengths = [], 0, []
+    for _ in range(n):
+        s, total, k = START, 0.0, 0
+        while k < 200:
+            s, rwd, done = step(rng, s, policy(s), slip); total += rwd; k += 1
+            if done: goals += s == GOAL; break
+        totals.append(total); lengths.append(k)
+    return np.mean(totals), goals / n, np.mean(lengths)
+def show(Q):
+    for r in range(H):
+        print(" ".join("G" if (r, c) == GOAL else "X" if (r, c) in CLIFF else ARROWS[int(np.argmax(Q[idx[(r, c)]]))] for c in range(W)))
+
+rand = np.random.default_rng(5)
+total, reached, length = run(lambda s: int(rand.integers(4)))
+print(f"random policy: average total reward {total:.2f}, reaches the goal {reached:.1%} of the time, {length:.1f} steps on average")
+```
+
+</Run>
+
+The whole environment is a handful of functions: where an action leads, what it pays, and a `step` that samples the slip. A random walker mostly falls off the cliff: it averages about −11 and reaches the goal in fewer than 3% of episodes.
+
+<Run title="2. Policy evaluation: how good is random?">
+
+```python
+gamma = 0.99
+def evaluate(policy_probs, tol=1e-8):                     # policy_probs[s] = probability of each action
+    V = np.zeros(nS); sweeps = 0
+    while True:
+        sweeps += 1; Vn = np.zeros(nS)
+        for s in states:
+            if terminal(s): continue
+            Vn[idx[s]] = sum(policy_probs[a] * sum(p * (reward(s2) + gamma * (0 if terminal(s2) else V[idx[s2]]))
+                                                   for p, s2 in transitions(s, a)) for a in range(nA))
+        if np.abs(Vn - V).max() < tol: return Vn, sweeps
+        V = Vn
+V_rand, sweeps = evaluate(np.full(nA, 0.25))
+print(f"Bellman expectation equation solved in {sweeps} sweeps; value of each square under the random policy:")
+print(np.round(V_rand.reshape(H, W), 1))
+```
+
+</Run>
+
+Repeating the Bellman expectation equation as an update converges to the value of every square under the random policy. Every value is negative, from −9.8 in the corner under the start to −3.7 beside the goal: wandering at random, the cliff is more likely than the goal from almost anywhere. The values improve only as you get close to the goal and away from the cliff's reach.
+
+<Run title="3. Value iteration: planning with known rules">
+
+```python
+def value_iteration(slip, tol=1e-8):
+    V = np.zeros(nS); sweeps = 0
+    while True:
+        sweeps += 1; Q = np.zeros((nS, nA))
+        for s in states:
+            if terminal(s): continue
+            for a in range(nA):
+                Q[idx[s], a] = sum(p * (reward(s2) + gamma * (0 if terminal(s2) else V[idx[s2]])) for p, s2 in transitions(s, a, slip))
+        if np.abs(Q.max(1) - V).max() < tol: return Q.max(1), Q, sweeps
+        V = Q.max(1)
+for slip in (0.0, 0.1):
+    V, Q, sweeps = value_iteration(slip)
+    print(f"\nslip {slip}: converged in {sweeps} sweeps, value of the start {V[idx[START]]:.2f}")
+    show(Q)
+_, Q_exact, _ = value_iteration(0.0); V_opt, Q_opt, _ = value_iteration(SLIP)
+print("\nin the slippery world:")
+for name, Qp in (("plan made for exact moves", Q_exact), ("plan made for slippery moves", Q_opt)):
+    total, reached, length = run(lambda s: int(np.argmax(Qp[idx[s]])))
+    print(f"  {name:28s}: average total {total:.2f}, goal {reached:.1%}, {length:.1f} steps")
+```
+
+</Run>
+
+With exact moves the best plan runs straight along the cliff edge. With slippery moves it first climbs one row away and only comes down at the last column. Played out in the slippery world, the cliff-edge plan reaches the goal only about two thirds of the time and averages 2.38; the cautious plan always gets there, in 13 steps on average, and averages 8.81. Planning must account for the randomness, not just the shortest path.
+
+<Run title="4. Q-learning: learning without the rules">
+
+```python
+def q_learning(episodes=3000, alpha=0.2, eps=0.1, seed=0):
+    rng = np.random.default_rng(seed); Q = np.zeros((nS, nA)); totals = []
+    for ep in range(episodes):
+        s, total = START, 0.0
+        for k in range(200):
+            a = int(rng.integers(nA)) if rng.random() < eps else int(np.argmax(Q[idx[s]]))   # ε-greedy
+            s2, rwd, done = step(rng, s, a)                                              # only experience
+            target = rwd + (0 if done else gamma * Q[idx[s2]].max())
+            Q[idx[s], a] += alpha * (target - Q[idx[s], a])                               # temporal-difference update
+            s, total = s2, total + rwd
+            if done: break
+        totals.append(total)
+    return Q, np.array(totals)
+Q_learned, totals = q_learning()
+show(Q_learned)
+total, reached, length = run(lambda s: int(np.argmax(Q_learned[idx[s]])))
+nonterminal = [s for s in states if not terminal(s)]
+agree = np.mean([np.argmax(Q_learned[idx[s]]) == np.argmax(Q_opt[idx[s]]) for s in nonterminal])
+print(f"\nlearned policy, played greedily: average total {total:.2f}, goal {reached:.1%}, {length:.1f} steps")
+print(f"same action as value iteration in {agree:.0%} of squares")
+plt.figure(figsize=(6, 3)); plt.plot(np.convolve(totals, np.ones(100) / 100, "valid"))
+plt.xlabel("episode"); plt.ylabel("total reward (100-episode average)"); plt.show()
+```
+
+</Run>
+
+The agent never sees `transitions`; it only calls `step` and observes what happens. After 3,000 episodes its greedy policy takes the same safe route that value iteration planned and scores the same 8.81 when played out. It picks the same action in 95% of squares; the one difference is the corner square under the start, which the agent only reaches by slipping. The learning curve starts deep in the negatives, as the agent falls off the cliff again and again, and climbs as the values of the safe squares build up. It levels off around 8 (8.12 over the last 500 episodes), below 8.81, because during training the agent still takes a random action one time in ten, and some of those, near the edge, end in the cliff.
+
+<Run title="5. How much to explore">
+
+```python
+print("epsilon | seed | training reward, last 500 episodes | greedy policy afterwards     | matches the plan")
+for eps in (0.0, 0.05, 0.1, 0.3):
+    for seed in (0, 1):
+        Qe, tot = q_learning(eps=eps, seed=seed)
+        total, reached, length = run(lambda s: int(np.argmax(Qe[idx[s]])))
+        agree = np.mean([np.argmax(Qe[idx[s]]) == np.argmax(Q_opt[idx[s]]) for s in nonterminal])
+        print(f"  {eps:4.2f}  |  {seed}   |              {tot[-500:].mean():5.2f}                | total {total:5.2f}, {length:5.1f} steps |      {agree:.0%}")
+```
+
+</Run>
+
+With no deliberate exploration ($\varepsilon = 0$) the result depends on luck: with one seed the agent finds the good route, with the other it settles on a slow one that takes about 40 steps. (It explores at all only because untried actions start at 0, which looks better than the −0.1 of a step already taken.) With $\varepsilon$ of 0.1 or more, the greedy policy plays exactly as well as the optimal plan with both seeds (8.81 in 12.9 steps). But exploration has a price while learning: at $\varepsilon = 0.3$ the agent behaves randomly so often near the cliff that its training reward drops to about 4.8, against about 8 at $\varepsilon = 0.1$, even though what it learned is perfect. Real systems often start with a high $\varepsilon$ and lower it over time.
+
+<Run title="6. What the agent knows">
+
+```python
+V_learned = Q_learned.max(1).reshape(H, W).copy()
+for s in CLIFF | {GOAL}: V_learned[s] = np.nan
+plt.figure(figsize=(6.5, 3.2)); plt.imshow(V_learned, cmap="Blues"); plt.colorbar(label="learned value")
+for s in nonterminal:
+    dy, dx = MOVES[int(np.argmax(Q_learned[idx[s]]))]
+    plt.arrow(s[1] - 0.25 * dx, s[0] - 0.25 * dy, 0.4 * dx, 0.4 * dy, head_width=0.15, color="tab:orange")
+rng = np.random.default_rng(7); s, path = START, [START]
+while not terminal(s) and len(path) < 60:
+    s, _, _ = step(rng, s, int(np.argmax(Q_learned[idx[s]]))); path.append(s)
+plt.plot([p[1] for p in path], [p[0] for p in path], "k.-", lw=1)
+plt.xticks([]); plt.yticks([]); plt.title(f"one episode: {len(path) - 1} steps, ended at {'the goal' if s == GOAL else 'the cliff'}"); plt.show()
+print(f"learned value of the start {Q_learned[idx[START]].max():.2f}; value iteration's {V_opt[idx[START]]:.2f}")
+```
+
+</Run>
+
+The heat map is the agent's learned sense of where it is safe and how far it has to go, and the arrows are its policy. One episode played with that policy follows the safe route, with the occasional slip visible as a sideways step. The learned value of the start, 7.77, is within 0.02 of the exact 7.75 from value iteration. Most squares are within about 0.1 too, but the corner under the start, which the agent rarely visits, is off by about 1: values are only as good as the experience behind them, the general weakness of learning by trial and error.
+
+## Check yourself
+
+<div class="quiz" data-q="rl"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>A short-sighted agent
+
+Run value iteration for the slippery world with $\gamma = 0.5$ instead of 0.99 (set the global `gamma`, then restore it). Show the policy. Does the agent still head for the goal from the start?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+gamma = 0.5
+V5, Q5, _ = value_iteration(SLIP); show(Q5)
+total, reached, length = run(lambda s: int(np.argmax(Q5[idx[s]])))
+print(f"gamma 0.5: value of the start {V5[idx[START]]:.2f}; played out: goal {reached:.1%}, {length:.1f} steps")
+gamma = 0.99
+```
+
+With $\gamma = 0.5$ a reward ten steps away is worth $0.5^{10} \approx 0.001$ of its size, so the value of the start drops to −0.19: from there the goal is almost invisible. The agent still reaches it (97.8% of episodes), but its plan changes: its first move is right along the cliff edge before it climbs, because a fall a few steps from now is discounted too and so worries it less. The discount factor is part of the problem's definition, not a detail: it decides how much the future counts, risks included.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>SARSA
+
+SARSA is Q-learning's on-policy sibling: its target uses the action the agent will actually take next, $r + \gamma Q(s', a')$ with $a'$ chosen ε-greedily, instead of $\max_{a'} Q(s', a')$. Implement it, train with $\varepsilon = 0.3$, and compare its greedy policy and its training reward with Q-learning's.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def sarsa(episodes=3000, alpha=0.2, eps=0.3, seed=0):
+    rng = np.random.default_rng(seed); Q = np.zeros((nS, nA)); totals = []
+    pick = lambda s: int(rng.integers(nA)) if rng.random() < eps else int(np.argmax(Q[idx[s]]))
+    for ep in range(episodes):
+        s, total = START, 0.0; a = pick(s)
+        for k in range(200):
+            s2, rwd, done = step(rng, s, a); total += rwd
+            a2 = None if done else pick(s2)
+            target = rwd + (0 if done else gamma * Q[idx[s2], a2])
+            Q[idx[s], a] += alpha * (target - Q[idx[s], a]); s, a = s2, a2
+            if done: break
+        totals.append(total)
+    return Q, np.array(totals)
+for name, (Qx, tot) in (("Q-learning", q_learning(eps=0.3)), ("SARSA", sarsa())):
+    print(f"{name:10s} training reward {tot[-500:].mean():5.2f}"); show(Qx)
+```
+
+SARSA learns the value of the policy it actually follows, random actions included, so it accounts for the chance of a random step near the cliff: several of its arrows in the second row point up, keeping even further from the edge. That makes its training reward higher when exploration is heavy (5.54 against 4.82). Q-learning learns the value of the greedy policy, which is better once exploration stops, but it pays for that while learning.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>When is the detour worth it?
+
+The safe route is two steps longer (9 moves against 7). Using value iteration, find the slip probability at which the best plan from the start switches from the cliff edge to the safe route. Try slips of 0, 0.01, 0.02, 0.05 and 0.1, and print the first action from the start.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for slip in (0.0, 0.01, 0.02, 0.05, 0.1):
+    V, Q, _ = value_iteration(slip)
+    a1 = ARROWS[int(np.argmax(Q[idx[START]]))]
+    print(f"slip {slip:4.2f}: first action from the start {a1}, value of the start {V[idx[START]]:.2f}")
+```
+
+Even a small chance of sliding makes the edge route a bad bet: walking five squares beside the cliff gives five chances to fall, each costing 10 plus the lost goal reward, against two extra steps at 0.1 each. The switch has already happened at a slip of 1%: from there on the first move is up. This is the general shape of risk in sequential decisions: small per-step risks compound over a path.
+
+</details>
+</div>
+
+## Summary
+
+- Reinforcement learning learns from **rewards** that follow sequences of actions, not from labelled answers.
+- A **Markov decision process** has states, actions, transition probabilities, rewards and a discount $\gamma$. The agent maximises the expected discounted **return**.
+- **Values** satisfy the **Bellman equations**: the value now is the expected reward plus the discounted value next.
+- With known rules, **value iteration** finds the optimal values and policy by repeating the Bellman optimality update.
+- Without the rules, **Q-learning** learns $Q^*$ from experience by temporal-difference updates; **SARSA** is its on-policy version.
+- **Exploration** (for example ε-greedy) is needed to find good actions, and costs reward while learning.

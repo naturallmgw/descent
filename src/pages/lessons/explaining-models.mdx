@@ -1,0 +1,327 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Explaining models
+module: l21
+meta: About 60 minutes · Why did the model say that? · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'A bank that declines a loan must be able to say why, and a team that ships a model should know what it relies on. This lesson builds the main explanation tools from scratch on a credit model: permutation importance for what matters overall, partial dependence and ICE curves for how a feature acts, and exact Shapley values for why one applicant got one decision. Then it turns them into the explanation an applicant can actually use.'
+next: { href: 'lessons/reinforcement-learning/', label: 'Next lesson: Reinforcement learning basics' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>One decision, taken apart
+
+<Fig name="l21-waterfall" wide caption="<b>Why one applicant scored 45%.</b> The model's average prediction is 11% (dashed line, in log-odds). Each bar is one feature's contribution for this applicant, its Shapley value: a debt of $46,100 adds the most, two late payments nearly as much, and nine years in the same job pulls the risk down a little. The bars add up exactly to the applicant's score (solid line)." />
+
+An explanation like this answers the applicant's question, "why me?", in terms of their own numbers. It is one of several kinds of explanation, and each answers a different question.
+
+## <span class="sec-tag">The theory</span>Global and local explanations
+
+### 1. Which question?
+
+- **Global**: what does the model rely on overall? (importance)
+- **Global shape**: how does the prediction change as one feature changes? (partial dependence)
+- **Local**: why did *this* example get *this* prediction? (Shapley values, counterfactuals)
+
+Some models explain themselves: a small tree (L10) or a linear model (L2, L4) can be read directly. For everything else these methods treat the model as a black box: they only call its `predict` function.
+
+### 2. Permutation importance
+
+Shuffle one feature's column, which breaks its link to the target while keeping its distribution, and measure how much the model's score drops (L11):
+
+$$
+\text{importance}_j = \text{score}(X, y) - \text{score}(X_{\text{column } j \text{ shuffled}}, y).
+$$
+
+Compute it on **held-out** data: on training data it also rewards features the model memorised. Two warnings. If two features are strongly correlated, shuffling one leaves the other to carry the signal, so both look less important than they are. And shuffling creates impossible rows (a 22-year-old with 30 years in the job), which the model was never trained on.
+
+### 3. Partial dependence and ICE
+
+The **partial dependence** of the prediction on feature $j$ at value $v$ is the average prediction with that feature set to $v$ for everyone:
+
+$$
+\text{PD}_j(v) = \frac{1}{n}\sum_{i=1}^{n} f\big(x_i \text{ with } x_{ij} = v\big).
+$$
+
+An **ICE** curve (individual conditional expectation) is the same thing for one example, before averaging. ICE curves show what the average hides: if they are not parallel, the feature's effect depends on other features (an interaction).
+
+<Fig name="l21-pdp" wide caption="<b>Partial dependence (orange) and ICE curves (blue)</b> for 60 test applicants. Left: raising debt raises predicted risk for everyone, but by very different amounts depending on income and history. Right: risk rises with late payments up to three and then goes flat. That is not the truth used to make the data, where risk keeps rising; very few training applicants have more than three late payments, so the trees have nothing to learn from there." />
+
+### 4. Shapley values
+
+**Shapley values** come from cooperative game theory: how to share a payout fairly among players who worked together. Here the players are the features and the payout is the prediction for one example $x$, compared with the average. Define $v(S)$ as the model's expected output when only the features in the set $S$ are known (set to $x$'s values) and the rest are filled in from a background sample. Feature $j$'s Shapley value is its average extra contribution over every order in which features could be added:
+
+$$
+\phi_j = \sum_{S \subseteq F \setminus \{j\}} \frac{|S|!\,(d - |S| - 1)!}{d!}\,\big[v(S \cup \{j\}) - v(S)\big].
+$$
+
+It is the only way of sharing that satisfies a few fairness rules, of which the most useful is **additivity**: the values add up exactly to the prediction minus the average, $\sum_j \phi_j = f(x) - \mathbb E[f]$. A feature that never changes the output gets zero.
+
+The sum has $2^{d-1}$ terms per feature, so the exact version is only practical for a handful of features. **SHAP** is the name for Shapley values applied to model predictions, and the shap library computes them fast: exactly for tree ensembles (TreeSHAP, in polynomial time), or by sampling for any model. For a linear model with independent features the answer has a closed form, $\phi_j = w_j (x_j - \bar x_j)$, which makes a good test.
+
+### 5. Counterfactuals and actionable explanations
+
+A **counterfactual** explanation answers "what would have to change for a different decision?", for example "with $9,000 less debt you would have been approved". It is often the most useful thing to tell a person, but it must only suggest changes they can make (not their age) and should change as little as possible.
+
+<Callout kind="warn">
+
+**Explanations explain the model, not the world.** A Shapley value says how the model used a feature, not that the feature causes the outcome. If the model has learned a proxy (a postcode standing in for income), the explanation will faithfully report the proxy. And different background data or a different choice of output (probability or log-odds) gives different numbers, so state your choices.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Explain a loan decision
+
+<Run title="1. The data and a first model">
+
+```python
+import numpy as np, pandas as pd, itertools, time
+import matplotlib.pyplot as plt
+from math import factorial
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.metrics import roc_auc_score
+r = np.random.default_rng(0); m = 4000
+income = r.lognormal(10.8, 0.45, m); debt = r.lognormal(9.9, 0.8, m)
+age = r.integers(21, 70, m); years_in_job = np.minimum(r.exponential(5, m), age - 18).round(1)
+late_payments = r.poisson(0.6, m); credit_lines = r.integers(1, 12, m); customer_id = r.permutation(m)
+z = -1.0 + 1.6 * np.log(debt / income) + 0.8 * late_payments - 0.07 * years_in_job       # the truth
+y = (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)                                     # 1 = defaulted
+X = pd.DataFrame(dict(income=income.round(-2), debt=debt.round(-2), age=age, years_in_job=years_in_job,
+                      late_payments=late_payments, credit_lines=credit_lines, customer_id=customer_id))
+Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.3, random_state=0, stratify=y)
+first = HistGradientBoostingClassifier(max_leaf_nodes=8, learning_rate=0.05, max_iter=300, random_state=0).fit(Xtr, ytr)
+print(f"{m} past loans, {y.mean():.1%} defaulted; first model test AUC {roc_auc_score(yte, first.predict_proba(Xte)[:, 1]):.3f}")
+```
+
+</Run>
+
+The data are the simulated loans from L11, with more rows: default depends on debt relative to income, late payments and years in the job, while age, the number of credit lines and the customer ID have no effect at all. The customer ID is there as a trap: it is just a number, but a flexible model can still find patterns in it.
+
+<Run title="2. Permutation importance, and a better model">
+
+```python
+def permutation_importance(model, Xs, ys, reps=5, seed=1):
+    rr = np.random.default_rng(seed); base = roc_auc_score(ys, model.predict_proba(Xs)[:, 1]); out = {}
+    for col in Xs.columns:
+        drops = []
+        for _ in range(reps):
+            Xp = Xs.copy(); Xp[col] = rr.permutation(Xp[col].values)
+            drops.append(base - roc_auc_score(ys, model.predict_proba(Xp)[:, 1]))
+        out[col] = np.mean(drops)
+    return out
+imp_tr, imp_te = permutation_importance(first, Xtr, ytr), permutation_importance(first, Xte, yte)
+print("feature        | AUC drop on training data | on test data")
+for col in X.columns: print(f"{col:14s} |          {imp_tr[col]:+.3f}           |   {imp_te[col]:+.3f}")
+
+cols = ["income", "debt", "age", "years_in_job", "late_payments", "credit_lines"]       # the ID goes
+model = HistGradientBoostingClassifier(max_leaf_nodes=8, learning_rate=0.05, max_iter=100, random_state=0,
+                                       monotonic_cst={"income": -1, "debt": 1, "late_payments": 1}).fit(Xtr[cols], ytr)
+Xtr, Xte = Xtr[cols], Xte[cols]
+prob = lambda D: model.predict_proba(D)[:, 1]
+p = prob(Xte); cutoff = 0.3
+print(f"\nfinal model: test AUC {roc_auc_score(yte, p):.3f}; the bank declines when predicted risk is {cutoff:.0%} or more ({(p >= cutoff).mean():.0%} of applicants)")
+```
+
+</Run>
+
+On the training data the customer ID looks about as useful as age or years in the job: the first model has memorised which IDs defaulted. On test data, shuffling it changes nothing, and debt stands far above everything else. So the final model drops the ID, uses fewer boosting rounds, and adds **monotonic constraints**: risk may only rise with debt and late payments and only fall with income. These encode what a lender knows, make every explanation consistent ("more debt never helps"), and here also improve the test AUC from 0.790 to 0.809.
+
+<Run title="3. Partial dependence and ICE curves">
+
+```python
+sample = Xte.sample(60, random_state=0)
+fig, axs = plt.subplots(1, 2, figsize=(9, 3.2))
+for ax, feat, grid in ((axs[0], "debt", np.linspace(2000, 80000, 40)), (axs[1], "late_payments", np.arange(0, 6))):
+    curves = []
+    for g in grid:
+        D = sample.copy(); D[feat] = g; curves.append(prob(D))       # everyone gets the same value g
+    curves = np.array(curves)
+    ax.plot(grid, curves, color="tab:blue", alpha=0.15); ax.plot(grid, curves.mean(1), color="tab:orange", lw=3)
+    ax.set_xlabel(feat); ax.set_ylabel("predicted risk")
+    print(f"{feat}: average predicted risk goes from {curves.mean(1)[0]:.3f} to {curves.mean(1)[-1]:.3f}")
+plt.show()
+```
+
+</Run>
+
+Each blue line is one applicant, with only debt (or late payments) changed; the orange line is their average, the partial dependence. Moving debt from $2,000 to $80,000 raises the average risk from 1% to about 45%, but the spread of the blue lines shows the effect is much larger for some applicants than others: debt matters relative to income, an interaction the average alone would hide. The constraint shows too: no line ever goes down.
+
+<Run title="4. Exact Shapley values from scratch">
+
+```python
+bg = Xtr.sample(100, random_state=0)                                  # the background: "a typical applicant"
+logodds = lambda D: np.log(prob(D) / (1 - prob(D)))
+def shapley(f, x, bg, cols):
+    d = len(cols); v = {}
+    for size in range(d + 1):                                         # every subset S of features
+        for S in itertools.combinations(range(d), size):
+            D = bg.copy()
+            for j in S: D[cols[j]] = x[cols[j]]                       # features in S take x's values
+            v[S] = f(D).mean()
+    phi = np.zeros(d)
+    for j in range(d):
+        for S, val in v.items():
+            if j in S: continue
+            w = factorial(len(S)) * factorial(d - len(S) - 1) / factorial(d)
+            phi[j] += w * (v[tuple(sorted(S + (j,)))] - val)
+    return phi, v[()], v[tuple(range(d))]
+
+i = int(np.argsort(np.abs(p - 0.45))[0]); x = Xte.iloc[i]               # an applicant scored about 45%
+t0 = time.time(); phi, base_value, fx = shapley(logodds, x, bg, cols)
+print(f"applicant: {x.to_dict()}")
+print(f"{2 ** len(cols)} subsets x {len(bg)} background rows evaluated in {time.time() - t0:.1f} s")
+for c, ph in sorted(zip(cols, phi), key=lambda t: -abs(t[1])): print(f"  {c:14s} {ph:+.3f}")
+print(f"average log-odds {base_value:.3f} + sum of Shapley values {phi.sum():+.3f} = {base_value + phi.sum():.3f};"
+      f" the model's log-odds for this applicant: {logodds(x.to_frame().T.astype(float))[0]:.3f}")
+```
+
+</Run>
+
+The function does exactly what the formula says: for each of the 64 subsets of the six features, it fixes those features to the applicant's values, fills in the rest from 100 background applicants, and averages the model's output. The additivity check works: starting from the average log-odds and adding the six values gives the model's output for this applicant, to the last digit. Debt and late payments explain almost all of the gap between this applicant's 45% and the average 11%.
+
+On your own computer, the shap library gives the same numbers for tree models in a fraction of the time:
+
+```python
+# on your own computer: pip install shap
+import shap
+explainer = shap.TreeExplainer(model, bg, model_output="raw", feature_perturbation="interventional")
+print(explainer.shap_values(Xte.iloc[[i]]))      # matches phi from cell 4
+shap.plots.waterfall(explainer(Xte.iloc[[i]])[0])
+```
+
+<Run title="5. A check against a known answer">
+
+```python
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import make_pipeline
+lin = make_pipeline(StandardScaler(), LogisticRegression()).fit(Xtr, ytr)
+w = lin[-1].coef_[0] / lin[0].scale_                                  # weights on the original scale
+phi_lin, _, _ = shapley(lambda D: lin.decision_function(D), x, bg, cols)
+closed_form = w * (x.values - bg.mean().values)
+print("from scratch:", phi_lin.round(4))
+print("w * (x - mean):", closed_form.round(4))
+print(f"largest difference: {np.abs(phi_lin - closed_form).max():.1e}")
+```
+
+</Run>
+
+For a linear model in log-odds, a feature's contribution doesn't depend on which other features are known, so every subset gives the same difference, and the Shapley value must be the weight times the distance from the background average. The from-scratch code reproduces that to rounding error, which is good evidence it is right.
+
+<Run title="6. The explanation the applicant receives">
+
+```python
+reasons = {"debt": "your existing debt", "late_payments": "late payments in your credit history",
+           "income": "your income", "years_in_job": "time in your current job",
+           "age": "your age", "credit_lines": "the number of your credit lines"}
+decision = "declined" if p[i] >= cutoff else "approved"
+print(f"Decision: {decision} (estimated risk {p[i]:.0%}, our limit is {cutoff:.0%}).")
+print("The main factors that raised your estimated risk:")
+for j in np.argsort(-phi)[:3]:
+    if phi[j] > 0.1: print(f"  - {reasons[cols[j]]} ({cols[j].replace('_', ' ')}: {x[cols[j]]:g})")
+
+print("\nWhat would change the decision (one change at a time, other details as they are):")
+for amount in range(0, int(x["debt"]), 500):                          # the smallest debt reduction that works
+    D = x.to_frame().T.astype(float); D["debt"] = x["debt"] - amount
+    if prob(D)[0] < cutoff:
+        print(f"  - reducing your debt by ${amount:,} (to ${x['debt'] - amount:,.0f}): estimated risk {prob(D)[0]:.0%}"); break
+for lp in range(int(x["late_payments"]) - 1, -1, -1):
+    D = x.to_frame().T.astype(float); D["late_payments"] = lp
+    if prob(D)[0] < cutoff:
+        print(f"  - {int(x['late_payments']) - lp} fewer late payment(s) on record: estimated risk {prob(D)[0]:.0%}"); break
+else:
+    print("  - even with no late payments on record, the risk would stay above the limit")
+```
+
+</Run>
+
+This is what all the machinery is for. The applicant gets the decision, the two factors that mattered most in their own numbers, and concrete changes that would have led to approval, searched over the features they can actually change. Age and credit lines are never suggested, and the monotonic constraints guarantee that the advice points in a sensible direction. In many countries lenders are required to give reasons like these, often called adverse action reasons.
+
+## Check yourself
+
+<div class="quiz" data-q="explain"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Correlated features share the credit
+
+Add a column `debt_copy` that is the debt plus a little noise (`debt * rng.normal(1, 0.02)`), retrain the final model on the seven columns, and compare permutation importance for `debt` and `debt_copy`. What happens to debt's importance, and why?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+rng = np.random.default_rng(3)
+Xtr2, Xte2 = Xtr.copy(), Xte.copy()
+Xtr2["debt_copy"] = Xtr2["debt"] * rng.normal(1, 0.02, len(Xtr2)); Xte2["debt_copy"] = Xte2["debt"] * rng.normal(1, 0.02, len(Xte2))
+m2 = HistGradientBoostingClassifier(max_leaf_nodes=8, learning_rate=0.05, max_iter=100, random_state=0).fit(Xtr2, ytr)
+imp2 = permutation_importance(m2, Xte2, yte)
+print(f"debt alone in the model: {imp_te['debt']:.3f}  (first model, for comparison)")
+print(f"with a near copy: debt {imp2['debt']:.3f}, debt_copy {imp2['debt_copy']:.3f}")
+```
+
+The model splits its use of debt between the two columns. Shuffling either one leaves the other to carry most of the information, so each looks far less important than debt did alone, even though debt is the strongest factor. Permutation importance answers "how much does the model need this exact column, given the others?", which is not "how much does this information matter?". Group correlated features and shuffle them together, or drop near duplicates first.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>From local to global
+
+Compute Shapley values for 30 test applicants and average their absolute values per feature. Does the ranking agree with permutation importance on test data?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+some = Xte.sample(30, random_state=1)
+bg_small = Xtr.sample(40, random_state=0)                              # a smaller background keeps it quick
+Phi = np.array([shapley(logodds, some.iloc[k], bg_small, cols)[0] for k in range(len(some))])
+mean_abs = np.abs(Phi).mean(0)
+for c, v in sorted(zip(cols, mean_abs), key=lambda t: -t[1]): print(f"{c:14s} mean |Shapley| {v:.3f}")
+```
+
+Debt comes first, then income and late payments, with age and credit lines near zero, the same order as permutation importance on test data in cell 2. Averaging absolute Shapley values is how SHAP's summary plots rank features. The two methods measure different things (contribution to the output against contribution to the score), so they don't always agree, and disagreement is worth investigating.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Approximate Shapley values by sampling
+
+Exact Shapley values need every subset. Estimate them instead by sampling 200 random orderings of the features: for each ordering, add features one at a time and record each one's change in the output. Compare with the exact values from cell 4.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def shapley_sampled(f, x, bg, cols, n_orders=200, seed=0):
+    rr = np.random.default_rng(seed); d = len(cols); phi = np.zeros(d)
+    for _ in range(n_orders):
+        order = rr.permutation(d); D = bg.copy(); prev = f(D).mean()
+        for j in order:
+            D[cols[j]] = x[cols[j]]; now = f(D).mean(); phi[j] += now - prev; prev = now
+    return phi / n_orders
+approx = shapley_sampled(logodds, x, bg, cols)
+print("exact:  ", phi.round(3)); print("sampled:", approx.round(3))
+print(f"largest error {np.abs(approx - phi).max():.3f}")
+```
+
+Each ordering costs $d$ evaluations instead of $2^d$, so this scales to hundreds of features. The estimates are close to the exact values and get closer with more orderings; their sum is exactly right for every ordering, because each one telescopes from the average to the full prediction. This is the idea behind KernelSHAP and other model-agnostic estimators.
+
+</details>
+</div>
+
+## Summary
+
+- **Global** explanations describe the model as a whole; **local** explanations describe one prediction. Choose the one that answers the question asked.
+- **Permutation importance** on held-out data measures how much the score depends on each feature. It is misleading for correlated features.
+- **Partial dependence** shows the average effect of a feature; **ICE** curves show each example's, revealing interactions.
+- **Shapley values** share one prediction fairly among the features and add up exactly to the prediction minus the average. **SHAP** computes them efficiently.
+- **Counterfactuals** tell a person what would change the decision. Offer only changes they can make.
+- Explanations describe the model, not causes in the world. Constraints such as **monotonicity** make models and their explanations more sensible.

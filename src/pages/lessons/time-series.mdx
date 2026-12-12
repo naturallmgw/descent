@@ -1,0 +1,334 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Time series
+module: l19
+meta: About 60 minutes · Forecasting without peeking at the future · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'Most data in this course could be shuffled freely. A time series cannot: yesterday predicts today, the future must never leak into training, and a forecast is judged only on days that hadn''t happened yet. This lesson takes three years of a shop''s daily sales and builds a four-week forecast step by step: patterns and autocorrelation, honest baselines, an autoregressive model from scratch, then a regression on calendar features, all scored the only fair way, by backtesting.'
+next: { href: 'lessons/recommender-systems/', label: 'Next lesson: Recommender systems' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Trend, seasons and noise
+
+<Fig name="l19-decompose" wide caption="<b>Three years of daily sales for one shop.</b> Top left: sales grow slowly (the trend) and swing with the seasons, high in early summer and low in winter. Bottom left: zoom in on two months and a weekly rhythm appears, peaking every Saturday; promotion days jump out. Right: the average weekly and yearly patterns. Saturdays sell 31% more than an average day; January sells 27% less." />
+
+Nearly every business series looks like this: a **trend**, one or more **seasonal** cycles, **events** like holidays and promotions, and noise that isn't independent from day to day. A good forecast accounts for each part, and the first job is to see them.
+
+## <span class="sec-tag">The theory</span>What makes time series different
+
+### 1. Components
+
+A common way to describe a series is as a product (or sum) of parts:
+
+$$
+y_t = \text{trend}_t \times \text{season}_t \times \text{events}_t \times \text{noise}_t .
+$$
+
+When effects scale with the level, as they do for sales (a busy Saturday adds more when the shop is bigger), the product is right, and taking logs turns it into a sum: $\log y_t = \log \text{trend}_t + \log \text{season}_t + \dots$. That is why this lesson models log sales.
+
+### 2. Autocorrelation and stationarity
+
+The **autocorrelation** at lag $k$ is the correlation between the series and itself shifted by $k$ steps:
+
+$$
+\rho_k = \frac{\sum_t (y_t - \bar y)(y_{t+k} - \bar y)}{\sum_t (y_t - \bar y)^2}.
+$$
+
+A weekly pattern shows as peaks at lags 7, 14, 21… A series is **stationary** if its mean, variance and autocorrelations don't change over time. Trends and seasons break that, and many classical models assume it. **Differencing** removes them: $y_t - y_{t-1}$ removes a trend, and the **seasonal difference** $y_t - y_{t-7}$ removes a weekly pattern.
+
+### 3. Baselines
+
+Every forecast must beat simple rules, and in time series simple rules are strong:
+
+- **Naive**: every future day equals the last day seen.
+- **Seasonal naive**: every future day equals the same weekday last week.
+- **Seasonal average**: the average of the same weekday over the last few weeks.
+
+If a sophisticated model can't beat the seasonal naive forecast, it isn't ready.
+
+### 4. Autoregressive models and ARIMA
+
+An **autoregressive** model, AR($p$), predicts a stationary series from its own last $p$ values:
+
+$$
+w_t = c + \phi_1 w_{t-1} + \phi_2 w_{t-2} + \dots + \phi_p w_{t-p} + \varepsilon_t ,
+$$
+
+which is just linear regression (L2) on lagged copies of the series. To forecast several steps ahead you feed each prediction back in as the next input (a **recursive** forecast), so errors compound with the horizon.
+
+**ARIMA**($p, d, q$) adds two ideas: difference the series $d$ times first (the I, for *integrated*), and include $q$ past *errors* as inputs (the MA, for *moving average*). **SARIMA** adds seasonal versions of each, and **SARIMAX** adds outside variables such as promotions. These are usually fitted by maximum likelihood with a library such as statsmodels.
+
+### 5. Forecasting as regression
+
+The other approach turns forecasting into ordinary supervised learning (L1). Each day becomes a row, with features that will be **known at forecast time**:
+
+- calendar features: weekday, month, day of the year as $\sin$ and $\cos$ (so 31 December sits next to 1 January), holidays;
+- planned events: promotions decided in advance;
+- **lag features**: the value $h$ or more days earlier, and averages over such windows, where $h$ is the forecast horizon.
+
+The last rule is the one people break. A feature like "yesterday's sales" is excellent for forecasting tomorrow, and impossible for forecasting four weeks ahead, because on day 2 you don't know day 1 yet.
+
+### 6. Honest evaluation: backtesting
+
+Shuffled cross-validation lets the model train on days after the ones it is tested on, and with correlated neighbours on both sides it can simply interpolate. A forecast must be tested on the future only. **Backtesting** (rolling-origin evaluation) repeats the real situation: pick a forecast date, train on everything before it, forecast the next $H$ days, score, move the date on, repeat.
+
+<Fig name="l19-backtest" wide caption="<b>Time-aware cross-validation.</b> Each fold trains on all data up to a point and tests on the stretch after it. A gap between them can mimic the delay before data becomes available. scikit-learn's TimeSeriesSplit does this, with the parameters test_size and gap." />
+
+<Callout kind="core">
+
+**A forecasting recipe.** Plot the series and its autocorrelation. Decide the horizon and what will be known at forecast time. Score the naive and seasonal naive forecasts by backtesting. Then try an ARIMA-family model and a regression on calendar and lag features, with lags no shorter than the horizon. Keep whichever beats the baselines across many forecast dates, and report its error by backtest, never from shuffled CV.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>A four-week sales forecast
+
+<Run title="1. The data">
+
+```python
+import numpy as np, pandas as pd
+import matplotlib.pyplot as plt
+r = np.random.default_rng(0)
+days = pd.date_range("2022-01-01", "2024-12-31", freq="D"); n = len(days); t = np.arange(n)
+weekly = np.array([0.9, 0.85, 0.9, 1.0, 1.15, 1.35, 1.0])[days.dayofweek.values]      # Monday ... Sunday
+yearly = 1 + 0.25 * np.sin(2 * np.pi * (days.dayofyear.values - 80) / 365.25)
+trend = 200 + 0.08 * t
+promo = r.random(n) < 0.05                                                            # planned in advance
+holiday = np.isin(days.strftime("%m-%d"), ["01-01", "12-25", "12-26"])
+level = trend * weekly * yearly * np.where(promo, 1.4, 1.0) * np.where(holiday, 0.3, 1.0)
+e = np.zeros(n)
+for i in range(1, n): e[i] = 0.6 * e[i - 1] + r.normal(0, 0.06)                     # noise that lingers for days
+df = pd.DataFrame({"sales": r.poisson(level * np.exp(e)), "promo": promo.astype(int), "holiday": holiday.astype(int)}, index=days)
+y = df.sales.values.astype(float); ly = np.log(y)
+
+print(f"{n} days from {days[0].date()} to {days[-1].date()}")
+print("average daily sales by year:", df.sales.groupby(df.index.year).mean().round(1).to_dict())
+print("weekday profile (Mon..Sun):", (df.sales.groupby(df.index.dayofweek).mean() / df.sales.mean()).round(2).values)
+df.sales.plot(figsize=(7, 2.6), lw=0.6); df.sales.rolling(28, center=True).mean().plot(lw=2); plt.ylabel("sales"); plt.show()
+```
+
+</Run>
+
+The data are simulated, so we know the truth: a trend from 200 to about 290 a day, a weekly cycle peaking on Saturday, a yearly cycle, promotions that lift sales by 40%, three holidays a year when the shop is nearly empty, and noise that lingers for a few days. The weekday profile recovered from the data is close to the true one; promotions and the yearly cycle blur it a little.
+
+<Run title="2. Autocorrelation, and differencing it away">
+
+```python
+def acf(x, max_lag):
+    x = x - x.mean()
+    return np.array([np.sum(x[:-k] * x[k:]) / np.sum(x * x) for k in range(1, max_lag + 1)])
+raw = acf(ly, 21); d7 = ly[7:] - ly[:-7]; seas = acf(d7, 21)
+print("lag:                ", np.arange(1, 15))
+print("log sales:          ", raw[:14].round(2))
+print("after lag-7 diff:   ", seas[:14].round(2))
+fig, axs = plt.subplots(1, 2, figsize=(9, 2.8), sharey=True)
+axs[0].bar(range(1, 22), raw); axs[0].set_title("log sales")
+axs[1].bar(range(1, 22), seas); axs[1].set_title("after removing the weekly cycle")
+for ax in axs: ax.set_xlabel("lag (days)")
+plt.show()
+```
+
+</Run>
+
+The raw series is strongly correlated with itself at every lag, with peaks at 7 and 14: the weekly cycle plus the slow seasonal swing. After the seasonal difference $w_t = \log y_t - \log y_{t-7}$, most of that is gone. What remains is some short-term correlation at lag 1 (0.26), from the lingering noise, and a large negative value at lag 7 (−0.36), which differencing itself creates: an unusually high day pushes $w_t$ up and then, a week later, pushes $w_{t+7}$ down. A seasonal MA term in SARIMA is designed for exactly that pattern.
+
+<Run title="3. Baselines, scored by backtesting">
+
+```python
+H = 28                                                    # forecast four weeks ahead
+origins = list(range(n - 12 * H, n - H + 1, H))           # 12 forecast dates across the last year
+def mae(a, b): return np.mean(np.abs(a - b))
+def backtest(forecast):
+    """forecast(o) must use only data before index o, and return the next H days."""
+    return np.mean([mae(forecast(o), y[o:o + H]) for o in origins])
+
+baselines = {
+    "naive (last day)":            lambda o: np.full(H, y[o - 1]),
+    "seasonal naive (last week)":  lambda o: np.tile(y[o - 7:o], 4),
+    "average of last 4 weeks":     lambda o: np.tile(y[o - 28:o].reshape(4, 7).mean(0), 4),
+}
+for name, f in baselines.items():
+    print(f"{name:28s} mean absolute error {backtest(f):5.1f} sales a day")
+```
+
+</Run>
+
+Each forecast date uses only the days before it, and the score is the average error over the 28 days after it, across 12 dates in the final year. The naive forecast ignores the weekly cycle and is off by 66 sales a day. Copying last week cuts that to 46, and averaging the last four weeks, which smooths out one-off events, to 38. That is the number to beat.
+
+<Run title="4. An autoregressive model from scratch">
+
+```python
+def ar_forecast(hist, p):
+    w = hist[7:] - hist[:-7]                               # seasonal difference of log sales
+    lags = np.column_stack([w[p - k:len(w) - k] for k in range(1, p + 1)])
+    A = np.column_stack([np.ones(len(lags)), lags])
+    coef = np.linalg.lstsq(A, w[p:], rcond=None)[0]         # least squares, as in L2
+    w, out = list(w), list(hist)
+    for h in range(H):                                     # recursive: each forecast becomes an input
+        w_next = coef[0] + coef[1:] @ np.array(w[-1:-p - 1:-1])
+        w.append(w_next); out.append(out[-7] + w_next)     # undo the differencing
+    return np.exp(np.array(out[-H:]))
+for p in (1, 7, 14):
+    print(f"AR({p:2d}) on seasonal differences: mean absolute error {backtest(lambda o: ar_forecast(ly[:o], p)):.1f}")
+```
+
+</Run>
+
+The AR model works on the seasonally differenced log series, forecasts it step by step, and adds the differences back on to the last week seen. With one lag it does no better than copying last week; with 14 lags it reaches 38.3, level with the four-week average. It knows nothing about promotions, holidays or the yearly season, and that is where the remaining error comes from. A SARIMAX model adds those as outside variables; you can fit one with statsmodels on your own computer:
+
+```python
+# on your own computer: pip install statsmodels
+from statsmodels.tsa.statespace.sarimax import SARIMAX
+def sarimax_forecast(o):
+    exog = df[["promo", "holiday"]].values
+    fit = SARIMAX(ly[:o], exog=exog[:o], order=(1, 0, 1), seasonal_order=(0, 1, 1, 7)).fit(disp=False)
+    return np.exp(fit.forecast(H, exog=exog[o:o + H]))
+print(f"SARIMAX: mean absolute error {backtest(sarimax_forecast):.1f}")
+```
+
+That model, with one AR term, one MA term, a weekly seasonal difference and a seasonal MA term, plus the promotion and holiday flags, scores about 30 on the same backtest.
+
+<Run title="5. Forecasting as regression">
+
+```python
+from sklearn.linear_model import LinearRegression
+from sklearn.ensemble import HistGradientBoostingRegressor
+s = np.log(df.sales)
+F = pd.get_dummies(pd.DataFrame({"dow": df.index.dayofweek}, index=df.index), columns=["dow"], dtype=float)
+F["doy_sin"] = np.sin(2 * np.pi * df.index.dayofyear / 365.25); F["doy_cos"] = np.cos(2 * np.pi * df.index.dayofyear / 365.25)
+F["t"] = t; F["promo"] = df.promo; F["holiday"] = df.holiday            # all known in advance
+F["lag28"] = s.shift(28); F["mean7_lag28"] = s.shift(28).rolling(7).mean(); F["lag364"] = s.shift(364)
+start = 364                                               # the first row with every lag available
+def regression_forecast(make_model, cols):
+    def f(o):
+        m = make_model().fit(F[cols].values[start:o], ly[start:o])
+        return np.exp(m.predict(F[cols].values[o:o + H]))
+    return f
+all_cols = list(F.columns); no_events = [c for c in all_cols if c not in ("promo", "holiday")]
+runs = {"linear, all features": (LinearRegression, all_cols),
+        "linear, no promotions or holidays": (LinearRegression, no_events),
+        "gradient boosting, all features": (lambda: HistGradientBoostingRegressor(max_iter=150, learning_rate=0.1, random_state=0), all_cols)}
+for name, (make, cols) in runs.items():
+    f = regression_forecast(make, cols)
+    bias = np.mean([f(o).mean() - y[o:o + H].mean() for o in origins])
+    print(f"{name:34s} mean absolute error {backtest(f):5.1f}, average bias {bias:+6.1f}")
+lin = LinearRegression().fit(F[all_cols].values[start:], ly[start:])
+c = dict(zip(all_cols, lin.coef_))
+print(f"\nfitted effects: promotion x{np.exp(c['promo']):.2f}, holiday x{np.exp(c['holiday']):.2f}")
+```
+
+</Run>
+
+A linear regression on log sales with weekday dummies, a smooth yearly cycle, a time trend, the planned events and lags of at least 28 days scores 24.6, a third lower than the best baseline. Its fitted effects are close to the truth used in the simulation (×1.4 for a promotion, ×0.3 on a holiday). Without the event flags its error rises to about 32. Gradient boosting does worse here, 34.9, and its forecasts run low by about 14 sales a day on average: trees predict by averaging training rows, so they cannot continue an upward trend past the highest level they have seen. With a simple, multiplicative structure and three years of data, the linear model is hard to beat. Trees win when the effects interact in ways no one wrote down, and then the trend is usually removed first.
+
+<Run title="6. Why shuffled cross-validation lies">
+
+```python
+from sklearn.model_selection import KFold, TimeSeriesSplit
+Xd = np.column_stack([t, df.index.dayofweek])[start:]; Yd, Ld = y[start:], ly[start:]
+for name, cv in (("shuffled 5-fold", KFold(5, shuffle=True, random_state=0)),
+                 ("time series split", TimeSeriesSplit(5, test_size=H))):
+    errs = []
+    for tr, te in cv.split(Xd):
+        m = HistGradientBoostingRegressor(random_state=0).fit(Xd[tr], Ld[tr])
+        errs.append(mae(np.exp(m.predict(Xd[te])), Yd[te]))
+    print(f"model that knows only the date and weekday, {name:17s}: mean absolute error {np.mean(errs):.1f}")
+for k, (tr, te) in enumerate(TimeSeriesSplit(5, test_size=H, gap=7).split(Xd)):
+    print(f"fold {k + 1}: train rows {tr[0]}..{tr[-1]}, test rows {te[0]}..{te[-1]}")
+```
+
+</Run>
+
+A model whose only inputs are the date and the weekday can't know anything about the future. Shuffled cross-validation still gives it a respectable error, 28.3, because every test day has training days just before and just after it, and the model interpolates between them. Tested on genuinely later days, its error is 35.9. The fold listing shows what TimeSeriesSplit does: each fold trains on everything up to a point, skips a 7-day gap, and tests on the next 28 days.
+
+## Check yourself
+
+<div class="quiz" data-q="timeseries"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Prediction intervals from backtest errors
+
+A forecast needs a range as well as a number. Using the linear model from cell 5, collect the ratio actual ÷ forecast for every day of every backtest, take its 10th and 90th percentiles, and use them to make an 80% interval. On how many backtest days does the actual value fall inside?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+f = regression_forecast(LinearRegression, all_cols)
+ratios = np.concatenate([y[o:o + H] / f(o) for o in origins])
+lo, hi = np.quantile(ratios, [0.1, 0.9])
+print(f"80% interval: forecast x {lo:.2f} to x {hi:.2f}")
+inside = np.mean([(y[o:o + H] >= lo * f(o)) & (y[o:o + H] <= hi * f(o)) for o in origins])
+print(f"share of backtest days inside: {inside:.0%}")
+```
+
+By construction about 80% of the backtest days fall inside, because the interval was built from those same days. To check it honestly, build the interval from the first half of the forecast dates and test it on the second half. Intervals from backtest errors are simple and make no assumption about the shape of the errors; they do assume the future is about as predictable as the recent past.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Error by horizon
+
+For the AR(14) model, compute the mean absolute error separately for each day of the horizon, day 1 to day 28, across the backtest dates. How does it change, and why?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+errs = np.array([np.abs(ar_forecast(ly[:o], 14) - y[o:o + H]) for o in origins])
+by_h = errs.mean(0)
+print("days 1-7:  ", by_h[:7].round(0))
+print("days 22-28:", by_h[21:].round(0))
+print(f"first week {by_h[:7].mean():.1f}, last week {by_h[21:].mean():.1f}")
+```
+
+The first days are forecast more accurately, because the recent lingering noise still carries information about them. As the forecast feeds on its own predictions, that information fades and the forecast settles into a repeating weekly shape. The numbers are noisy with only 12 forecast dates, but the first week is clearly better than the last.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>A lag that is too short
+
+Add the feature `lag1` (yesterday's log sales) to the linear model, and score it two ways: as a one-day-ahead forecast (shuffled 5-fold CV, which is roughly what a careless evaluation does), and honestly for the 28-day horizon, where on each forecast date you can know yesterday's sales only for the first day. What happens?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+F["lag1"] = s.shift(1)
+cols1 = all_cols + ["lag1"]
+Xa, La, Ya = F[cols1].values[start:], ly[start:], y[start:]
+errs = [mae(np.exp(LinearRegression().fit(Xa[tr], La[tr]).predict(Xa[te])), Ya[te]) for tr, te in KFold(5, shuffle=True, random_state=0).split(Xa)]
+print(f"with lag1, shuffled CV: {np.mean(errs):.1f}")
+def honest(o):
+    m = LinearRegression().fit(F[cols1].values[start:o], ly[start:o])
+    X = F[cols1].values[o:o + H].copy(); out = []
+    for h in range(H):                                     # yesterday is a forecast after day 1
+        if h > 0: X[h, -1] = np.log(out[-1])
+        out.append(np.exp(m.predict(X[h:h + 1])[0]))
+    return np.array(out)
+print(f"with lag1, honest 28-day backtest: {backtest(honest):.1f}")
+F.drop(columns="lag1", inplace=True)
+```
+
+Yesterday's sales help a lot when you really know them, so the shuffled score looks excellent, 20.8. Forecasting four weeks ahead you know them only for the first day, after which the model must feed in its own forecasts, and the advantage disappears: 24.8, no better than the model without the feature (24.6). The rule is simple: any lag shorter than the horizon must be filled with forecasts, so evaluate it that way.
+
+</details>
+</div>
+
+## Summary
+
+- A time series has **trend**, **seasonality**, **events** and correlated noise. Logs turn multiplicative effects into additive ones.
+- **Autocorrelation** reveals cycles; **differencing** removes trend and seasonality to make a series closer to **stationary**.
+- Always score **baselines**: naive, seasonal naive and seasonal averages are hard to beat.
+- **AR** models are regressions on the series' own past; **ARIMA**, **SARIMA** and **SARIMAX** add differencing, past errors, seasonal terms and outside variables.
+- Forecasting as **regression** uses features known at forecast time: calendar, planned events and lags no shorter than the horizon.
+- Evaluate by **backtesting** on future data only; shuffled cross-validation is optimistic.

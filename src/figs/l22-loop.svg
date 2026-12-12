@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"  viewBox="0 0 488.7 191.808" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-12T14:28:11.174189</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 191.808 
+L 488.7 191.808 
+L 488.7 0 
+L 0 0 
+L 0 191.808 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 64.116 135.8208 
+L 168.462 135.8208 
+Q 173.205 135.8208 173.205 131.3856 
+L 173.205 60.4224 
+Q 173.205 55.9872 168.462 55.9872 
+L 64.116 55.9872 
+Q 59.373 55.9872 59.373 60.4224 
+L 59.373 131.3856 
+Q 59.373 135.8208 64.116 135.8208 
+z
+" clip-path="url(#p4fe3f10b1d)" style="fill: #3b82f6; opacity: 0.85"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 320.238 135.8208 
+L 424.584 135.8208 
+Q 429.327 135.8208 429.327 131.3856 
+L 429.327 60.4224 
+Q 429.327 55.9872 424.584 55.9872 
+L 320.238 55.9872 
+Q 315.495 55.9872 315.495 60.4224 
+L 315.495 131.3856 
+Q 315.495 135.8208 320.238 135.8208 
+z
+" clip-path="url(#p4fe3f10b1d)" style="fill: #14b8a6; opacity: 0.85"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 175.206822 69.2928 
+Q 244.351238 69.2928 311.483193 69.2928 
+" clip-path="url(#p4fe3f10b1d)" style="fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round"/>
+    <path d="M 304.283193 65.6928 
+L 311.483193 69.2928 
+L 304.283193 72.8928 
+z
+" clip-path="url(#p4fe3f10b1d)" style="fill: currentColor; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 313.493178 122.5152 
+Q 244.348762 122.5152 177.216807 122.5152 
+" clip-path="url(#p4fe3f10b1d)" style="fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round"/>
+    <path d="M 184.416807 126.1152 
+L 177.216807 122.5152 
+L 184.416807 118.9152 
+z
+" clip-path="url(#p4fe3f10b1d)" style="fill: currentColor; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="fill: #ffffff; font: 700 12px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(96.142125 92.355937)">Agent</text>
+    <text style="fill: #ffffff; font: 700 12px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(83.970563 105.887062)">(policy π)</text>
+   </g>
+   <g id="text_2">
+    <text style="fill: #ffffff; font: 700 12px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(329.25975 92.449687)">Environment</text>
+    <text style="fill: #ffffff; font: 700 12px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(318.959437 105.887062)">(the grid world)</text>
+   </g>
+   <g id="text_3">
+    <!-- action  $a_t$ -->
+    <g style="fill: currentColor" transform="translate(218.885 58.2048)">
+     <text>
+      <tspan style="font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif" x="0 6.740723 12.788574 17.101562 20.157715 26.887695 33.859375 37.355957" y="-0.640625">action  </tspan>
+      <tspan style="font: oblique 11px 'Atkinson Hyperlegible', system-ui, sans-serif" x="40.852539" y="-0.640625">a</tspan>
+      <tspan style="font: oblique 7.7px 'Atkinson Hyperlegible', system-ui, sans-serif" x="47.593262" y="1.1640625">t</tspan>
+     </text>
+    </g>
+   </g>
+   <g id="text_4">
+    <!-- next state  $s_{t+1}$,  reward  $r_{t+1}$ -->
+    <g style="fill: currentColor" transform="translate(162.07 146.9088)">
+     <text>
+      <tspan style="font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif" x="0 6.97168 13.739258 20.249023 24.562012 28.058594 33.789551 38.102539 44.843262 49.15625 55.923828 59.42041 86.318848 89.81543 93.312012 96.808594 101.331055 108.098633 117.095215 123.835938 128.358398 135.34082 138.837402" y="-0.640625">next state  ,  reward  </tspan>
+      <tspan style="font: oblique 11px 'Atkinson Hyperlegible', system-ui, sans-serif" x="62.916992 142.333984" y="-0.640625">sr</tspan>
+      <tspan style="font: oblique 7.7px 'Atkinson Hyperlegible', system-ui, sans-serif" x="68.647949 146.856445" y="1.1640625">tt</tspan>
+      <tspan style="font: 7.7px 'Atkinson Hyperlegible', system-ui, sans-serif" x="73.167187 81.119092 151.375684 159.327588" y="1.1640625">+1+1</tspan>
+     </text>
+    </g>
+   </g>
+   <g id="text_5">
+    <text style="fill: currentColor; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="244.35" y="20.5056" transform="rotate(-0 244.35 20.5056)">Goal: choose actions that maximise the total (discounted) reward</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p4fe3f10b1d">
+   <rect x="7.2" y="7.2" width="474.3" height="177.408"/>
+  </clipPath>
+ </defs>
+</svg>

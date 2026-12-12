@@ -1,0 +1,339 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Recommender systems
+module: l20
+meta: About 60 minutes · Filling in a mostly empty table · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'Every streaming service and online shop has the same problem: a table of people and items in which almost every cell is empty, and the job of guessing which empty cells a person would like. This lesson builds the main approaches on one set of movie ratings: biases, content-based filtering, item-to-item collaborative filtering and matrix factorisation, then shows why predicting ratings well and recommending well are not the same thing.'
+next: { href: 'lessons/explaining-models/', label: 'Next lesson: Explaining models' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A table with holes
+
+<Fig name="l20-matrix" wide caption="<b>800 people, 500 movies, 23,778 ratings.</b> Left: the most active users and most rated movies, where 62% of cells are filled; across the whole table only 6% are. Right: what a recommender is for, a sensible prediction in every gap, so that each person can be shown the films they'd rate highest among those they haven't seen." />
+
+The table is sparse, the gaps are not random (people mostly rate what they chose to watch, and they chose what they expected to like), and new people and new movies arrive with no ratings at all. Each method in this lesson deals with those problems differently.
+
+## <span class="sec-tag">The theory</span>Four ways to fill the gaps
+
+### 1. Baselines: biases
+
+Some people rate generously and some movies are better than others. The **bias model** predicts
+
+$$
+\hat r_{ui} = \mu + b_u + b_i ,
+$$
+
+the overall average plus a user offset and an item offset. Fit with regularisation, so that a movie with two ratings doesn't get an extreme offset: minimise $\sum (r_{ui} - \mu - b_u - b_i)^2 + \lambda\left(\sum b_u^2 + \sum b_i^2\right)$. Alternating between the two gives closed forms: each $b_u$ is the user's average residual, shrunk towards zero by $\lambda$: $b_u = \frac{\sum_i (r_{ui} - \mu - b_i)}{n_u + \lambda}$. The same holds for items.
+
+### 2. Content-based filtering
+
+Describe each item by features you know, such as genres, actors or a text description, and learn each user's taste as a weight on those features, for example a ridge regression per user:
+
+$$
+\hat r_{ui} = \mu + b_u + b_i + \mathbf w_u \cdot \mathbf g_i .
+$$
+
+It works for a brand-new movie (its features are known) and explains itself ("because you like sci-fi"), but it only knows what the features describe, and it never surprises.
+
+### 3. Collaborative filtering: neighbours
+
+**Collaborative filtering** uses only the ratings: people who agreed in the past will agree again. The **item-to-item** version, which made Amazon's recommendations famous, computes a similarity between every pair of items from the people who rated both, usually the cosine of their (bias-adjusted) rating vectors (M1):
+
+$$
+\text{sim}(i, j) = \frac{\mathbf r_i \cdot \mathbf r_j}{\lVert \mathbf r_i \rVert\, \lVert \mathbf r_j \rVert},
+$$
+
+then predicts a user's rating for item $i$ from their ratings of the $K$ items most similar to $i$, weighted by similarity. Item similarities are stable and can be computed in advance.
+
+### 4. Matrix factorisation
+
+**Matrix factorisation** gives each user a vector $\mathbf p_u$ and each item a vector $\mathbf q_i$, both of length $k$, and predicts
+
+$$
+\hat r_{ui} = \mu + b_u + b_i + \mathbf p_u \cdot \mathbf q_i ,
+$$
+
+fitting only the known ratings:
+
+$$
+\min_{P, Q} \sum_{(u,i)\ \text{known}} \left(r_{ui} - \hat r_{ui}\right)^2 + \lambda \left(\lVert \mathbf p_u \rVert^2 + \lVert \mathbf q_i \rVert^2\right).
+$$
+
+The factors are learned, not named, but they usually line up with real qualities: one might separate light comedy from dark drama. It is a low-rank approximation of the rating table (M3, SVD), except that the missing cells are skipped rather than treated as zero. It became famous in the Netflix Prize.
+
+Two ways to fit it:
+
+- **Stochastic gradient descent** (M9) visits each rating and nudges $\mathbf p_u$ and $\mathbf q_i$ along the gradient.
+- **Alternating least squares** (ALS) fixes $Q$, which makes the problem a separate ridge regression for each user, $\mathbf p_u = (Q_u^\top Q_u + \lambda I)^{-1} Q_u^\top \mathbf r_u$, solved exactly; then fixes $P$ and does the same for each item; and repeats. Each step can only lower the loss.
+
+<Fig name="l20-map" caption="<b>The item factors learned from ratings alone</b>, projected to two dimensions (PCA, L15), for movies with at least 30 ratings. Movies with a single genre are coloured by it. The model never saw a genre, yet sci-fi, horror, comedy and romance each gather in their own region, because people who like one sci-fi film tend to like the others." />
+
+### 5. Ratings or rankings? Explicit and implicit feedback
+
+Star ratings are **explicit feedback**. Most systems have far more **implicit feedback**: what people clicked, watched, bought or skipped. It has no negatives (an unwatched movie may be unknown, not disliked) and its absence is informative. Models for implicit data treat every cell as observed with a confidence, or learn to rank watched items above unwatched ones (as in Bayesian personalised ranking).
+
+What matters to users is the short list at the top, so evaluate recommendations as rankings:
+
+- **Precision@K**: the share of the top $K$ recommendations that the user went on to like.
+- **Recall@K**: the share of the items they liked that appeared in the top $K$.
+- **Coverage**: the share of the catalogue that is ever recommended to anyone.
+
+A model with the best rating error is not necessarily the best recommender, and recommending only popular items can score surprisingly well while being useless for discovery.
+
+<Callout kind="core">
+
+**A recommender recipe.** Start with popularity and the bias model as baselines. Use content features where items are new or explanations matter, collaborative filtering or matrix factorisation where there is plenty of interaction data, and usually a mix of both. Tune the regularisation; it matters more than the number of factors. Evaluate as people experience it: hold out later interactions and measure precision and recall at K, plus coverage.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>A movie recommender
+
+<Run title="1. The ratings">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+r = np.random.default_rng(0)
+nu, ni, k = 800, 500, 4
+genres = ["action", "comedy", "drama", "horror", "romance", "sci-fi"]
+G = (r.random((ni, 6)) < 0.1).astype(float); G[np.arange(ni), r.integers(0, 6, ni)] = 1     # each movie's genres
+W = r.normal(0, 0.6, (6, k)); V = G @ W + r.normal(0, 0.4, (ni, k))                         # hidden movie qualities
+U = r.normal(0, 0.6, (nu, k))                                                             # hidden tastes
+bu = r.normal(0, 0.35, nu); bi = r.normal(0, 0.45, ni)
+pop = np.exp(r.normal(0, 1.0, ni)); pop /= pop.sum()
+activity = r.lognormal(3.0, 0.7, nu).astype(int) + 5
+rows, cols = [], []
+for u in range(nu):                                      # people pick popular films and ones they expect to like
+    w = pop * np.exp(0.8 * (U[u] @ V.T + bi)); w /= w.sum()
+    m = min(activity[u], ni // 2); its = r.choice(ni, m, replace=False, p=w)
+    rows += [u] * m; cols += list(its)
+rows, cols = np.array(rows), np.array(cols)
+ratings = np.clip(np.round(3.6 + bu[rows] + bi[cols] + np.sum(U[rows] * V[cols], 1) + r.normal(0, 0.5, len(rows))), 1, 5)
+
+test = np.zeros(len(rows), bool)                         # hold out a fifth of each user's ratings
+for u in range(nu):
+    idx = np.where(rows == u)[0]; test[r.choice(idx, max(1, len(idx) // 5), replace=False)] = True
+tr = ~test; ru, ci = rows[tr], cols[tr]
+title = lambda i: f"{'/'.join(g for g, on in zip(genres, G[i]) if on)} film {i}"
+
+print(f"{len(ratings)} ratings: {len(ratings) / (nu * ni):.1%} of the table; {tr.sum()} for training, {test.sum()} for testing")
+print("how many 1s to 5s:", np.bincount(ratings.astype(int), minlength=6)[1:], f" average {ratings.mean():.2f}")
+cnt = np.bincount(ci, minlength=ni)
+print(f"ratings per user: median {int(np.median(np.bincount(ru)))}; the 50 most-rated movies hold {np.sort(cnt)[-50:].sum() / cnt.sum():.0%} of ratings")
+```
+
+</Run>
+
+The ratings are simulated from hidden tastes and hidden movie qualities, partly tied to genre, so we know what a perfect model would capture. Two features of real data are built in. The average rating is high, 4.14, because people mostly watch what they expect to enjoy. And popularity is uneven: the 50 most-rated movies, a tenth of the catalogue, hold a third of all training ratings.
+
+<Run title="2. Baselines: the average and the biases">
+
+```python
+def rmse(pred, idx): return np.sqrt(np.mean((pred - ratings[idx]) ** 2))
+mu = ratings[tr].mean()
+print(f"predict the average everywhere:   RMSE {rmse(np.full(test.sum(), mu), test):.3f}")
+b_u, b_i, lam = np.zeros(nu), np.zeros(ni), 5
+for it in range(10):                                     # alternate: user offsets, then movie offsets
+    b_u = np.bincount(ru, ratings[tr] - mu - b_i[ci], nu) / (np.bincount(ru, minlength=nu) + lam)
+    b_i = np.bincount(ci, ratings[tr] - mu - b_u[ru], ni) / (np.bincount(ci, minlength=ni) + lam)
+base = lambda idx: mu + b_u[rows[idx]] + b_i[cols[idx]]
+print(f"average + user and movie biases:  RMSE {rmse(base(test), test):.3f}")
+best = np.argsort(-b_i)[:3]
+print("highest movie offsets:", [(title(i), round(b_i[i], 2), int(cnt[i])) for i in best])
+```
+
+</Run>
+
+Predicting 4.14 for everything misses by 0.93 stars (root mean squared error). Adding a generous-or-harsh offset per user and a better-or-worse offset per movie brings that to 0.80. The regularisation of 5 acts like five imaginary average ratings added to every user and movie, so a movie needs many good ratings before its offset grows large.
+
+<Run title="3. Content-based: learn each person's taste for genres">
+
+```python
+res = ratings[tr] - base(tr)                             # what the biases didn't explain
+Wu = np.zeros((nu, 6))
+for u in range(nu):                                      # a small ridge regression for each user
+    j = np.where(ru == u)[0]; Gj = G[ci[j]]
+    Wu[u] = np.linalg.solve(Gj.T @ Gj + 3 * np.eye(6), Gj.T @ res[j])
+content = lambda idx: base(idx) + np.sum(Wu[rows[idx]] * G[cols[idx]], 1)
+print(f"biases + genre tastes:            RMSE {rmse(content(test), test):.3f}")
+print("user 0's genre weights:", dict(zip(genres, Wu[0].round(2))))
+```
+
+</Run>
+
+Each user gets six weights, one per genre, fitted to what the biases left unexplained. In this data genres carry a lot of the taste, so the error falls to 0.715. User 0's weights show a liking for drama and romance and a clear dislike of horror, a profile you could show them as an explanation.
+
+<Run title="4. Collaborative filtering: similar movies">
+
+```python
+R = np.zeros((nu, ni)); M = np.zeros((nu, ni), bool)
+R[ru, ci] = res; M[ru, ci] = True                        # residual ratings; 0 where unknown
+norm = np.sqrt((R ** 2).sum(0)) + 1e-9
+S = (R.T @ R) / np.outer(norm, norm); np.fill_diagonal(S, 0)   # cosine similarity between movies
+def knn(u, i, K=20):
+    rated = np.where(M[u])[0]; s = S[i, rated]; top = np.argsort(-s)[:K]
+    s = np.maximum(s[top], 0)
+    return s @ R[u, rated[top]] / s.sum() if s.sum() > 0 else 0.0
+pred = base(test) + np.array([knn(u, i) for u, i in zip(rows[test], cols[test])])
+print(f"biases + similar movies (K=20):   RMSE {rmse(pred, test):.3f}")
+i0 = int(np.argmax(cnt))
+print(f"\nmost similar to {title(i0)}:")
+for j in np.argsort(-S[i0])[:5]: print(f"  {title(j):28s} similarity {S[i0, j]:.2f}")
+```
+
+</Run>
+
+Item-to-item filtering scores 0.739 with no genre information at all: it discovers from co-ratings which movies go together. Three of the five nearest neighbours of the most-rated movie, an action/horror film, are horror films too, found purely from who liked what. The similarities are small, under 0.2, because most pairs of movies share few raters. Here it loses to the genre model because genres happen to explain taste well in this data; on real catalogues, where genres are crude, neighbours often win.
+
+<Run title="5. Matrix factorisation by alternating least squares">
+
+```python
+by_u = [np.where(ru == u)[0] for u in range(nu)]; by_i = [np.where(ci == i)[0] for i in range(ni)]
+def als(target, target_test, kf, lam, iters=15, seed=0):
+    """Fit P, Q so that P[u] . Q[i] matches target (residual ratings); track train and test RMSE."""
+    rr = np.random.default_rng(seed); P = rr.normal(0, 0.1, (nu, kf)); Q = rr.normal(0, 0.1, (ni, kf))
+    curve = []
+    for it in range(iters):
+        for u in range(nu):                                # Q fixed: a ridge regression per user
+            A = Q[ci[by_u[u]]]; P[u] = np.linalg.solve(A.T @ A + lam * np.eye(kf), A.T @ target[by_u[u]])
+        for i in range(ni):                                # P fixed: a ridge regression per movie
+            if len(by_i[i]) == 0: Q[i] = 0; continue
+            A = P[ru[by_i[i]]]; Q[i] = np.linalg.solve(A.T @ A + lam * np.eye(kf), A.T @ target[by_i[i]])
+        fit_tr = np.sum(P[ru] * Q[ci], 1); fit_te = np.sum(P[rows[test]] * Q[cols[test]], 1)
+        curve.append((np.sqrt(np.mean((fit_tr - target) ** 2)), np.sqrt(np.mean((fit_te - target_test) ** 2))))
+    return P, Q, np.array(curve)
+
+res_test = ratings[test] - base(test)                    # the residual RMSE equals the full RMSE
+for kf, lam in ((10, 0.1), (10, 5), (10, 15)):
+    P, Q, curve = als(res, res_test, kf, lam)
+    print(f"factors {kf}, lambda {lam:4}: training RMSE {curve[-1, 0]:.3f}, test RMSE {curve[-1, 1]:.3f}")
+    if lam != 15:
+        plt.plot(range(1, 16), curve[:, 0], "--", label=f"training, lambda {lam}")
+        plt.plot(range(1, 16), curve[:, 1], label=f"test, lambda {lam}")
+P, Q, _ = als(res, res_test, 10, 5)
+plt.xlabel("ALS round"); plt.ylabel("RMSE"); plt.legend(fontsize=8); plt.show()
+
+res_c = ratings[tr] - content(tr)                        # a hybrid: factors on top of the genre model
+Ph, Qh, ch = als(res_c, ratings[test] - content(test), 4, 5)
+print(f"hybrid (genre tastes + 4 factors): test RMSE {ch[-1, 1]:.3f}")
+```
+
+</Run>
+
+With almost no regularisation, $\lambda = 0.1$, the factors memorise the training ratings (training error 0.28) and the test error, 1.09, is worse than predicting the average. With $\lambda = 5$ the model generalises: 0.731, better than item neighbours. Too much, $\lambda = 15$, and it underfits. The best model of all is the hybrid: genre tastes for what genres explain, plus a few learned factors for what they don't, at 0.700. Real systems are nearly always hybrids.
+
+<Run title="6. From ratings to recommendations">
+
+```python
+liked_test = [set(cols[test & (rows == u) & (ratings >= 4)]) for u in range(nu)]
+def evaluate(scores, K=10):
+    hits, n_liked, shown = [], [], set()
+    for u in range(nu):
+        s = scores(u).astype(float); s[M[u]] = -np.inf     # never recommend what they've already rated
+        top = np.argsort(-s)[:K]; shown.update(top)
+        hits.append(len(liked_test[u] & set(top))); n_liked.append(len(liked_test[u]))
+    return np.mean(hits) / K, np.sum(hits) / np.sum(n_liked), len(shown) / ni
+U_, S_, Vt_ = np.linalg.svd(M.astype(float), full_matrices=False)      # implicit: who rated what, not the stars
+recommenders = {
+    "most popular":                    lambda u: cnt,
+    "best predicted rating (MF)":      lambda u: mu + b_u[u] + b_i + P[u] @ Q.T,
+    "who-watched-what (SVD, 10)":      lambda u: (U_[u, :10] * S_[:10]) @ Vt_[:10],
+}
+print("recommender                   | precision@10 | recall@10 | coverage")
+for name, f in recommenders.items():
+    p_, r_, c_ = evaluate(f)
+    print(f"{name:29s} |    {p_:.3f}     |   {r_:.3f}   |  {c_:.0%}")
+u = 0; s = recommenders["best predicted rating (MF)"](u); s[M[u]] = -np.inf
+print(f"\ntop 5 for user 0:", [title(i) for i in np.argsort(-s)[:5]])
+```
+
+</Run>
+
+Now the question is the one users care about: of the ten films shown, how many did they go on to rate 4 or more? The numbers look small because each user has only a few held-out liked films, but they compare fairly. Recommending the most popular films does as well as the best rating predictor, while showing only a few percent of the catalogue. The best recommender here uses no stars at all: a low-rank factorisation of *who rated what*, which learns what people choose to watch, and choosing is exactly what the held-out data records. Rating accuracy and ranking quality are different goals, and a recommender should be tuned on the one users experience.
+
+## Check yourself
+
+<div class="quiz" data-q="recsys"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>A new user
+
+A new user rates three movies: the most-rated sci-fi film 5 stars, the most-rated horror film 5 stars, and the most-rated romance film 1 star. Without retraining, estimate their factor vector $\mathbf p$ with one ridge regression against the fixed item factors $Q$, and list their top 5 recommendations.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def most_rated(g): return max((i for i in range(ni) if G[i, genres.index(g)] and G[i].sum() == 1), key=lambda i: cnt[i])
+seen = [most_rated("sci-fi"), most_rated("horror"), most_rated("romance")]
+stars = np.array([5.0, 5.0, 1.0])
+A = Q[seen]; target = stars - mu - b_i[seen]               # no user bias yet
+p_new = np.linalg.solve(A.T @ A + 5 * np.eye(10), A.T @ target)
+score = mu + b_i + Q @ p_new; score[seen] = -np.inf
+for i in np.argsort(-score)[:5]: print(title(i), round(score[i], 2))
+```
+
+This "folding in" is how a factor model handles a new user between retrains: the item factors are fixed, so the user's vector is one small ridge regression. Every one of the top five has horror or sci-fi in it, and none is a romance, from just three ratings. This is the cold-start problem, and it is where content features and popularity earn their place.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>How many factors?
+
+Fit ALS on the bias residuals with 1, 2, 4, 8 and 16 factors, keeping $\lambda = 5$. Plot test RMSE against the number of factors. The data were simulated with 4 hidden qualities; does the best $k$ match?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+ks, errs = [1, 2, 4, 8, 16], []
+for kf in ks:
+    _, _, c_ = als(res, res_test, kf, 5, iters=10)
+    errs.append(c_[-1, 1])
+    print(f"k = {kf:2d}: test RMSE {errs[-1]:.3f}")
+plt.plot(ks, errs, "o-"); plt.xscale("log", base=2); plt.xlabel("factors"); plt.ylabel("test RMSE"); plt.show()
+```
+
+The error drops quickly up to a few factors and then flattens or rises a little, since extra factors mostly fit noise. Here the best is $k = 4$, the true number, though everything from 2 to 16 is within 0.01 of it, because the regularisation stops extra factors from doing much harm. In practice tune $k$ and $\lambda$ together (L17), and expect $\lambda$ to matter more.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Popularity bias
+
+For each recommender in cell 6, compute the share of all recommendations that come from the 50 most-rated movies. Which one recommends the long tail?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+top50 = set(np.argsort(-cnt)[:50])
+for name, f in recommenders.items():
+    recs = []
+    for u in range(nu):
+        s = f(u).astype(float); s[M[u]] = -np.inf; recs += list(np.argsort(-s)[:10])
+    print(f"{name:29s} {np.mean([i in top50 for i in recs]):.0%} of recommendations from the 50 most-rated movies")
+```
+
+The popularity recommender, by definition, shows only the most-rated films. The factorisation of who-watched-what also leans heavily on popular films, because popularity is the biggest pattern in viewing data. The rating predictor spreads its recommendations far more widely, but it also recommends obscure films with few ratings that it can't really judge. Production systems balance the two, with business rules or explicit diversity in the ranking.
+
+</details>
+</div>
+
+## Summary
+
+- A recommender fills in a sparse **user × item** table. The gaps are not random, and new users and items have no data (**cold start**).
+- **Biases** (overall average plus user and item offsets) are a strong baseline.
+- **Content-based** filtering learns each user's taste for item features; **collaborative filtering** learns from co-ratings, for example by **item-to-item** similarity.
+- **Matrix factorisation** learns a vector per user and per item; fit it by **SGD** or **alternating least squares**, with regularisation tuned carefully. **Hybrids** combine content and factors.
+- Evaluate recommendations as **rankings**: precision and recall at K, plus coverage. Rating accuracy is not the same goal, and popularity is a strong ranking baseline.
