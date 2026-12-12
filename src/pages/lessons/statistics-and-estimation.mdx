@@ -1,0 +1,347 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Statistics and estimation
+module: m9
+meta: About 55 minutes · Learning numbers from data, honestly · 7 runnable cells · 5-question quiz · 3 exercises
+lede: 'Probability goes from a known model to the data it produces. Statistics runs the other way: from data you have seen to the model that probably made it, along with how sure you can be. Training a model is exactly this, so the ideas here, maximum likelihood above all, are the foundation of every loss function you will meet.'
+next: { href: 'lessons/information-theory/', label: 'Next lesson: information theory' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Which coin would most likely do that?
+
+You toss a coin 10 times and get 7 heads. What is the coin's chance of heads, $\theta$? For every possible $\theta$ you can ask how likely 7 heads in 10 would be. That curve is the **likelihood**, and its peak is the **maximum likelihood estimate**: the $\theta$ that makes what you saw most probable.
+
+<Fig name="m9-mle" wide caption="<b>Two ways to estimate a coin.</b> Left: the likelihood of the data peaks at θ = 0.7. Right: if you already believed coins are usually close to fair (grey prior), Bayes' theorem combines that belief with the data (blue) into a posterior (purple), whose peak, the MAP estimate, sits between the two at 0.611." />
+
+An estimate on its own is not enough. Ten tosses is very little evidence, and a good statistician always reports **how uncertain** the estimate is. A 95% confidence interval is a recipe that, used over and over on fresh samples, catches the true value 95% of the time.
+
+<Fig name="m9-ci" wide caption="<b>What 95% confidence means.</b> Each line is the interval from a different random sample of 20 values. Most contain the true mean; about 1 in 20 miss it. Any one interval either contains the truth or doesn't: the 95% describes the recipe, not one interval." />
+
+## <span class="sec-tag">The theory</span>From data to model
+
+### 1. Samples, estimators and standard errors
+
+A **population** is everything you could measure; a **sample** is the part you did measure. A **statistic** is a number computed from the sample, and when it is used to guess a population quantity it is an **estimator**: the sample mean $\bar x$ estimates the population mean $\mu$.
+
+An estimator is a random variable, because a different sample gives a different value. Two properties matter:
+
+- **Bias**: does it aim at the right value on average? $\text{bias} = \mathbb E[\hat\theta] - \theta$.
+- **Variance**: how much does it wobble from sample to sample? Its standard deviation is called the **standard error**. For the sample mean it is $\sigma/\sqrt n$, the result from M8.
+
+Their combined effect is the mean squared error, $\text{MSE} = \text{bias}^2 + \text{variance}$. Machine learning lives on this trade-off (L6).
+
+### 2. Maximum likelihood (MLE)
+
+Given independent data $x_1,\dots,x_n$ and a model $p(x\mid\theta)$, the **likelihood** is the probability of all the data as a function of $\theta$:
+
+$$
+L(\theta) = \prod_{i=1}^n p(x_i \mid \theta), \qquad
+\hat\theta_{\text{MLE}} = \arg\max_\theta \sum_{i=1}^n \log p(x_i\mid\theta)
+$$
+
+We take logs because a product of many small numbers underflows, and a sum is easier to differentiate. The log doesn't move the peak.
+
+For the coin, $\log L(\theta) = h\log\theta + t\log(1-\theta)$. Setting the derivative $h/\theta - t/(1-\theta)$ to zero gives $\hat\theta = h/(h+t)$, the fraction of heads: maximum likelihood agrees with common sense. For a Gaussian, the MLE of $\mu$ is the sample mean and the MLE of $\sigma^2$ is $\frac1n\sum(x_i-\bar x)^2$. That variance estimate is slightly **biased** low, because the data sit closer to their own mean than to the true one; dividing by $n-1$ instead fixes it.
+
+<Callout kind="core">
+
+**Every loss function in this course is a negative log-likelihood.** If you assume $y = f(x) + \text{Gaussian noise}$, maximising the likelihood is minimising the sum of squared errors: that is why linear regression uses MSE. If you assume each label is a Bernoulli draw with probability $f(x)$, maximising the likelihood is minimising the **cross-entropy**: that is logistic regression (L4) and every classifier network. Training a model *is* maximum likelihood estimation.
+
+</Callout>
+
+### 3. MAP and the Bayesian view
+
+Bayes' theorem (M7) treats $\theta$ itself as uncertain. Start with a **prior** $p(\theta)$, then:
+
+$$
+\underbrace{p(\theta\mid \text{data})}_{\text{posterior}} \;\propto\; \underbrace{p(\text{data}\mid\theta)}_{\text{likelihood}}\;\underbrace{p(\theta)}_{\text{prior}}
+$$
+
+The **maximum a posteriori (MAP)** estimate is the peak of the posterior. For the coin with a $\text{Beta}(a, b)$ prior, the posterior is $\text{Beta}(h+a,\ t+b)$ and
+
+$$
+\hat\theta_{\text{MAP}} = \frac{h + a - 1}{n + a + b - 2}
+$$
+
+The prior acts like $a-1$ imaginary heads and $b-1$ imaginary tails added to the data. With little data it pulls the estimate a lot; with lots of data it hardly matters.
+
+Taking logs, MAP maximises $\log p(\text{data}\mid\theta) + \log p(\theta)$: the likelihood plus a penalty from the prior. A Gaussian prior on a model's weights gives a penalty proportional to $\lVert\mathbf w\rVert^2$, which is exactly **L2 regularisation** (ridge regression, weight decay). A Laplace prior gives L1. Regularisation is a prior in disguise.
+
+A fully Bayesian answer keeps the whole posterior, not just its peak. Its middle 95% is a **credible interval**, and unlike a confidence interval it does mean "given the data and the prior, there's a 95% chance $\theta$ is in here".
+
+### 4. Confidence intervals
+
+For a mean from $n$ values with sample standard deviation $s$:
+
+$$
+\bar x \pm t^{*}\,\frac{s}{\sqrt n}
+$$
+
+where $t^*$ comes from Student's t-distribution with $n-1$ degrees of freedom (2.045 for $n = 30$). It is a little wider than the Gaussian's 1.96 to allow for $s$ being estimated too. The interval relies on the CLT, so it works best when $n$ is large or the data are not too skewed.
+
+### 5. Hypothesis tests and p-values
+
+To ask whether a difference is real, assume it isn't. The **null hypothesis** $H_0$ says there is no effect. The **p-value** is the probability, if $H_0$ were true, of a result at least as extreme as the one you saw. A small p-value means the data would be surprising under $H_0$.
+
+Read p-values carefully:
+
+- A p-value is **not** the probability that $H_0$ is true.
+- $p < 0.05$ is a convention, not a law of nature. If there is no effect at all, 5% of tests still come out "significant".
+- Run 20 tests on noise and you expect one "discovery". Testing many things (features, models, subgroups) needs a correction, or a fresh test set.
+- A tiny effect can be "significant" with enough data. Always report the size of the effect with an interval, not just the p-value.
+
+A **permutation test** makes the logic concrete: if group labels didn't matter, shuffling them shouldn't change anything. Shuffle many times, and see how often the shuffled difference is as large as the real one.
+
+### 6. The bootstrap
+
+What if there is no formula for a statistic's standard error, say for a median, a correlation or a model's accuracy? The **bootstrap** pretends the sample is the population: draw $n$ values from your sample **with replacement**, recompute the statistic, repeat thousands of times. The spread of those values estimates the standard error, and their middle 95% is a confidence interval. It is a few lines of code and works for almost anything, which is why it is used to put error bars on model scores.
+
+<Fig name="m9-test" wide caption="<b>A permutation test.</b> The grey histogram is the difference in means you would get by chance if the two groups' labels were shuffled. The real difference sits far out in the tail: only 1.8% of shuffles were as extreme, so the difference is unlikely to be chance alone." />
+
+## <span class="sec-tag">The code</span>Estimate, bound and test
+
+<Run title="1. The standard error in action">
+
+```python
+import numpy as np
+from scipy import stats
+rng = np.random.default_rng(1)
+
+# a population we pretend we can't see: delivery times in minutes
+population = rng.gamma(shape=4, scale=8, size=1_000_000)
+print("true mean", population.mean().round(2), " true sd", population.std().round(2))
+
+for n in (10, 100, 1000):
+    means = [rng.choice(population, n).mean() for _ in range(2000)]
+    print(f"n = {n:4d}: sample means spread {np.std(means):.3f},  σ/√n = {population.std() / np.sqrt(n):.3f}")
+```
+
+</Run>
+
+Ten times more data makes the estimate only about $\sqrt{10} \approx 3.2$ times more precise. Halving an error bar costs four times the data.
+
+<Run title="2. Maximum likelihood">
+
+```python
+tosses = np.array([1, 0, 1, 1, 0, 1, 1, 1, 0, 1])          # 7 heads in 10
+theta = np.linspace(0.001, 0.999, 999)
+h = tosses.sum(); t = len(tosses) - h
+loglik = h * np.log(theta) + t * np.log(1 - theta)
+print("grid search MLE:", theta[np.argmax(loglik)].round(3), "  closed form h/n:", tosses.mean())
+
+x = rng.normal(50, 10, size=8)
+mu_hat = x.mean()
+var_mle = np.mean((x - mu_hat) ** 2)            # divide by n: the MLE
+var_unb = x.var(ddof=1)                         # divide by n - 1: unbiased
+print(f"Gaussian MLE: mean {mu_hat:.2f}, variance {var_mle:.1f};  dividing by n - 1: {var_unb:.1f}")
+```
+
+</Run>
+
+With only 8 values, dividing by $n$ or $n-1$ makes a 14% difference ($8/7$). With thousands of values it makes none worth worrying about. NumPy's `var` divides by $n$ by default; pandas divides by $n-1$, a frequent source of tiny mismatches.
+
+<Run title="3. MAP and the posterior">
+
+```python
+from scipy.optimize import minimize_scalar
+
+a, b = 5, 5                                    # Beta(5, 5) prior: "probably near fair"
+neg_log_post = lambda th: -((h + a - 1) * np.log(th) + (t + b - 1) * np.log(1 - th))
+res = minimize_scalar(neg_log_post, bounds=(1e-6, 1 - 1e-6), method="bounded")
+print("MAP by optimiser:", round(res.x, 4), "  formula:", round((h + a - 1) / (h + t + a + b - 2), 4))
+
+post = stats.beta(h + a, t + b)
+print("posterior mean", round(post.mean(), 4), "  95% credible interval", post.ppf([0.025, 0.975]).round(3))
+
+for n_flips in (10, 100, 1000):
+    hh = int(0.7 * n_flips)
+    print(f"{hh}/{n_flips} heads: MLE 0.700, MAP {(hh + a - 1) / (n_flips + a + b - 2):.3f}")
+```
+
+</Run>
+
+The prior's pull fades as data arrives: 0.611 with 10 tosses, 0.685 with 100, 0.698 with 1,000. The credible interval is wide, roughly 0.38 to 0.80: ten tosses can't tell you much.
+
+<Run title="4. A confidence interval, and checking it">
+
+```python
+sample = rng.choice(population, 30)
+m, se = sample.mean(), sample.std(ddof=1) / np.sqrt(30)
+tcrit = stats.t.ppf(0.975, df=29)
+print(f"mean {m:.2f}, standard error {se:.2f}, t* = {tcrit:.3f}")
+print(f"95% CI: {m - tcrit*se:.2f} to {m + tcrit*se:.2f}   (true mean {population.mean():.2f})")
+
+hits = 0
+for _ in range(2000):
+    s = rng.choice(population, 30)
+    m_, se_ = s.mean(), s.std(ddof=1) / np.sqrt(30)
+    hits += (m_ - tcrit * se_ <= population.mean() <= m_ + tcrit * se_)
+print("coverage over 2000 repeats:", hits / 2000)
+```
+
+</Run>
+
+The coverage comes out a little under 95%. The population is skewed (delivery times have a long right tail), and with $n = 30$ the CLT hasn't quite finished its work, as M8 showed. Simulating the recipe like this is a good habit whenever you doubt a formula's assumptions.
+
+<Run title="5. Testing a difference">
+
+```python
+old = rng.normal(5.0, 1.0, 25)      # page load times in seconds, old code
+new = rng.normal(5.6, 1.0, 25)      # ...and new code
+t_stat, p_t = stats.ttest_ind(new, old, equal_var=False)
+print(f"difference in means {new.mean() - old.mean():.3f},  Welch t = {t_stat:.2f},  p = {p_t:.4f}")
+
+both, obs = np.r_[old, new], new.mean() - old.mean()
+null = np.empty(10_000)
+for i in range(10_000):
+    shuffled = rng.permutation(both)
+    null[i] = shuffled[25:].mean() - shuffled[:25].mean()
+print(f"permutation test p = {np.mean(np.abs(null) >= abs(obs)):.4f}")
+
+fake = [stats.ttest_ind(rng.normal(size=25), rng.normal(size=25)).pvalue for _ in range(1000)]
+print("no real difference, 1000 tests: share with p < 0.05 =", np.mean(np.array(fake) < 0.05))
+```
+
+</Run>
+
+The t-test and the permutation test agree closely. The last line is the warning in numbers: with no real effect anywhere, about 1 test in 20 still crosses $p < 0.05$.
+
+<Run title="6. The bootstrap for a median">
+
+```python
+import matplotlib.pyplot as plt
+
+small = rng.choice(population, 40)
+boots = np.array([np.median(rng.choice(small, len(small))) for _ in range(5000)])
+lo, hi = np.percentile(boots, [2.5, 97.5])
+print(f"sample median {np.median(small):.2f},  bootstrap 95% CI {lo:.2f} to {hi:.2f},"
+      f"  true median {np.median(population):.2f}")
+
+fig, ax = plt.subplots(figsize=(7, 3.2))
+ax.hist(boots, bins=40, alpha=0.6)
+for v in (lo, hi): ax.axvline(v, color="tab:orange", ls="--")
+ax.set_xlabel("median of a bootstrap resample"); plt.show()
+```
+
+</Run>
+
+The histogram is lumpy because a median of 40 values can only take a limited set of values. That is fine: the percentiles still give a sensible interval.
+
+<Run title="7. Project: a coin's bias three ways">
+
+```python
+coin_rng = np.random.default_rng(42)
+flips = (coin_rng.random(40) < 0.62).astype(int)      # a secretly biased coin
+heads, n = flips.sum(), len(flips)
+print(f"{heads} heads in {n} flips")
+
+# 1. Maximum likelihood, with the Gaussian-approximation (Wald) interval
+mle = heads / n
+se = np.sqrt(mle * (1 - mle) / n)
+print(f"1. MLE {mle:.3f},  95% CI {mle - 1.96*se:.3f} to {mle + 1.96*se:.3f}")
+
+# 2. Bayesian, with a gentle Beta(2, 2) prior
+post = stats.beta(heads + 2, n - heads + 2)
+print(f"2. MAP {(heads + 1) / (n + 2):.3f},  posterior mean {post.mean():.3f},"
+      f"  95% credible interval {post.ppf(0.025):.3f} to {post.ppf(0.975):.3f}")
+print("   P(the coin favours heads | data) =", round(1 - post.cdf(0.5), 3))
+
+# 3. Bootstrap
+boot = coin_rng.choice(flips, size=(5000, n)).mean(axis=1)
+print(f"3. bootstrap 95% CI {np.percentile(boot, 2.5):.3f} to {np.percentile(boot, 97.5):.3f}")
+```
+
+</Run>
+
+The coin is secretly biased (0.62), yet these 40 flips came out 21 heads, and all three methods agree on an estimate near 0.52. Every interval runs from about 0.37 to 0.68, so it contains both 0.5 and 0.62: 40 flips simply can't tell this coin from a fair one. The Bayesian answer says so directly, putting only a 62% chance on the coin favouring heads. Change the 40 to 400 and run the cell again: the estimate lands on 0.620, the intervals shrink to about 0.57 to 0.67, and the chance it favours heads rises above 0.999.
+
+The Bayesian method is the only one of the three that can answer the question people actually ask, "how likely is it that the coin favours heads?", because only it puts a probability on $\theta$.
+
+<Callout kind="warn">
+
+Every interval and test here assumes the data points are **independent**. Measurements from the same user, the same day or the same patient are correlated, and treating them as independent makes intervals far too narrow. The same mistake in ML is called **leakage** across train and test splits (L6).
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="stats"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>MLE for a Poisson rate
+
+A help desk gets these numbers of calls in eight hours: 3, 5, 2, 4, 6, 3, 4, 5. Find the MLE of the Poisson rate $\lambda$ by grid search over the log-likelihood, and check it against the sample mean.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+calls = np.array([3, 5, 2, 4, 6, 3, 4, 5])
+lam = np.linspace(0.5, 10, 1901)
+ll = np.array([stats.poisson.logpmf(calls, l).sum() for l in lam])
+print("grid MLE:", lam[np.argmax(ll)], "  sample mean:", calls.mean())
+```
+
+Both give 4.0. The log-likelihood is $\sum_i (x_i\log\lambda - \lambda - \log x_i!)$; its derivative $\sum x_i/\lambda - n$ is zero at $\lambda = \bar x$.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>How many people do you need?
+
+You want to estimate the share of users who click a button, to within ±2 percentage points with 95% confidence. The share is probably around 30%. How big a sample do you need?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+p, margin = 0.30, 0.02
+n_needed = (1.96 / margin) ** 2 * p * (1 - p)
+print("users needed:", int(np.ceil(n_needed)))
+```
+
+The margin is $1.96\sqrt{p(1-p)/n}$; solving for $n$ gives about 2,017 users. To halve the margin to ±1 point you would need four times as many.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Bootstrap a correlation
+
+Make 30 points with $y = 0.5x + \text{noise}$, compute their correlation, and bootstrap a 95% interval for it. Remember to resample **pairs**, not $x$ and $y$ separately.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+ex_rng = np.random.default_rng(3)
+xs = ex_rng.normal(size=30)
+ys = 0.5 * xs + ex_rng.normal(size=30)
+r = np.corrcoef(xs, ys)[0, 1]
+idx = ex_rng.integers(0, 30, size=(5000, 30))      # the same rows for x and y
+rs = np.array([np.corrcoef(xs[i], ys[i])[0, 1] for i in idx])
+print(f"r = {r:.3f},  bootstrap 95% CI {np.percentile(rs, 2.5):.3f} to {np.percentile(rs, 97.5):.3f}")
+```
+
+Resampling $x$ and $y$ separately would break the pairs and destroy the very relationship you are measuring, giving intervals around zero.
+
+</details>
+</div>
+
+## Summary
+
+- An **estimator** turns a sample into a guess; judge it by its **bias** and its **standard error**, which for a mean is $\sigma/\sqrt n$.
+- **Maximum likelihood** picks the parameters that make the data most probable. Squared error and cross-entropy are negative log-likelihoods, so training a model is MLE.
+- **MAP** adds a prior, which acts like regularisation; the full **posterior** gives credible intervals.
+- A **95% confidence interval** comes from a recipe that catches the truth 95% of the time.
+- A **p-value** is how surprising the data would be if there were no effect. It is not the chance the effect is real, and many tests produce false discoveries.
+- The **bootstrap** resamples your data to put an interval on almost any statistic.

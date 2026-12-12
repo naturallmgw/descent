@@ -1,0 +1,340 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Optimisation
+module: m6
+meta: About 55 minutes · Getting to the bottom of a loss · 6 runnable cells · 5-question quiz · 3 exercises
+lede: 'Training is optimisation: find the parameters that make the loss as small as possible. This lesson covers what makes that easy or hard (convexity, curvature, the learning rate), then builds momentum, RMSProp and Adam from scratch and races them down the same valley.'
+next: { href: 'lessons/probability/', label: 'Next lesson: probability' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Walking downhill in fog
+
+Imagine standing on a hillside in thick fog, trying to reach the lowest point of the valley. You cannot see the valley, only the slope under your feet. The sensible plan: step in the steepest downhill direction, check the slope again, repeat. That is **gradient descent**, and almost every model in this course is trained with some version of it.
+
+Two things decide whether it works. The first is the **step size**, called the learning rate. Too small and you crawl; too large and you overshoot the bottom, land higher up the other side, and can bounce right out of the valley.
+
+<Fig name="m6-lr" wide caption="<b>One loss, four learning rates.</b> Gradient descent on (x − 3)², starting at x = 0, for 8 steps. At 0.05 it creeps; at 0.5 it lands on the minimum in one step; at 0.9 it overshoots back and forth but settles; at 1.05 every step overshoots further and it diverges." />
+
+The second is the **shape of the ground**. A smooth bowl with one bottom is easy. Real losses can have several dips, flat plateaus and long, curving valleys.
+
+<Fig name="m6-landscape" caption="<b>Not every flat spot is the answer.</b> The gradient is zero at all three marked points. Gradient descent stops wherever it lands first, so where you start can decide which minimum you find." />
+
+## <span class="sec-tag">The theory</span>Gradient descent and its improvements
+
+### 1. The update rule
+
+With parameters $\boldsymbol\theta$, loss $L(\boldsymbol\theta)$ and learning rate $\eta$, gradient descent repeats
+
+$$
+\boldsymbol\theta \leftarrow \boldsymbol\theta - \eta\,\nabla L(\boldsymbol\theta)
+$$
+
+It stops moving when the gradient is zero, at a **stationary point**: a minimum, a maximum or a saddle.
+
+### 2. Convex problems: one valley, no traps
+
+A function is **convex** if the straight line between any two points on its graph never dips below the graph. Equivalently, its Hessian has no negative eigenvalues anywhere: it curves upwards in every direction. For a convex loss, **every local minimum is the global minimum**, and gradient descent with a small enough step will find it. Linear regression, logistic regression and support vector machines all have convex losses, which is one reason they are so dependable. Neural networks do not, which is why their training needs more care.
+
+### 3. Why the learning rate has a limit
+
+Near a minimum, any smooth loss looks like a bowl $L \approx \tfrac12\boldsymbol\theta^\top H\boldsymbol\theta$, with $H$ the Hessian from M4. Along each eigenvector of $H$, with curvature $\lambda$, a gradient step multiplies the distance from the minimum by $(1 - \eta\lambda)$. For that to shrink, $|1 - \eta\lambda| < 1$, so
+
+$$
+\eta < \frac{2}{\lambda_{\max}}
+$$
+
+The steepest direction sets the speed limit. But the slow progress happens along the **flattest** direction, where each step only shrinks the distance by a factor of $(1 - \eta\lambda_{\min})$. When $\lambda_{\max}/\lambda_{\min}$, the **condition number** of the Hessian, is large, you are stuck with a small step in a long narrow valley: gradient descent zig-zags across the valley and inches along it. Standardising features (L7) shrinks this ratio, which is why it speeds up training.
+
+### 4. Momentum
+
+A ball rolling down a valley does not zig-zag much: it builds up speed along the valley floor while the side-to-side pushes cancel out. **Momentum** copies this by keeping a running "velocity", a decaying sum of past gradients:
+
+$$
+\mathbf v \leftarrow \beta\mathbf v + \nabla L(\boldsymbol\theta), \qquad \boldsymbol\theta \leftarrow \boldsymbol\theta - \eta\,\mathbf v
+$$
+
+With $\beta = 0.9$, consistent gradients add up to roughly ten times their size, while gradients that flip sign each step mostly cancel.
+
+### 5. Adaptive steps: RMSProp and Adam
+
+Different parameters often need different step sizes. **RMSProp** keeps a running average of each parameter's squared gradient and divides by its square root, so parameters with big, noisy gradients take smaller steps and parameters with tiny gradients take bigger ones:
+
+$$
+\mathbf s \leftarrow \beta\mathbf s + (1-\beta)\,\mathbf g^2, \qquad \boldsymbol\theta \leftarrow \boldsymbol\theta - \eta\,\frac{\mathbf g}{\sqrt{\mathbf s} + \epsilon}
+$$
+
+**Adam** combines both ideas: a momentum-style average of the gradient ($\mathbf m$) and an RMSProp-style average of its square ($\mathbf v$), with a small correction because both start at zero:
+
+$$
+\hat{\mathbf m} = \frac{\mathbf m}{1-\beta_1^t}, \quad \hat{\mathbf v} = \frac{\mathbf v}{1-\beta_2^t}, \quad \boldsymbol\theta \leftarrow \boldsymbol\theta - \eta\,\frac{\hat{\mathbf m}}{\sqrt{\hat{\mathbf v}} + \epsilon}
+$$
+
+The defaults $\beta_1 = 0.9$, $\beta_2 = 0.999$ work for most problems, which is why Adam is the usual first choice for neural networks.
+
+<Fig name="m6-race" wide caption="<b>Four optimisers on the Rosenbrock valley</b>, a classic test whose minimum at (1, 1) lies at the end of a long, curved, nearly flat valley. Plain gradient descent stalls partway along; RMSProp gets close; momentum and Adam reach the minimum. Cell 3 below runs this race." />
+
+### 6. Stochastic gradients
+
+The loss is an average over the training set, so its gradient is too. Computing it over a million examples for every step is wasteful. **Stochastic gradient descent (SGD)** estimates the gradient from a small random **mini-batch** instead. Each step is noisier but far cheaper, so you get many more steps for the same work. The noise even helps a little in deep learning, shaking the parameters out of sharp, narrow minima.
+
+### 7. Constraints and Lagrange multipliers
+
+Sometimes the parameters must obey a rule, such as weights that sum to 1. To minimise $f(\mathbf x)$ subject to $g(\mathbf x) = 0$: at the best point, you cannot improve $f$ without breaking the constraint, which means $\nabla f$ points straight across the constraint surface, parallel to $\nabla g$:
+
+$$
+\nabla f(\mathbf x) = \lambda\,\nabla g(\mathbf x)
+$$
+
+The number $\lambda$ is the **Lagrange multiplier**. This condition is the starting point for deriving support vector machines in L12.
+
+## <span class="sec-tag">The code</span>Build the optimisers and race them
+
+<Run title="1. Four learning rates on a parabola">
+
+```python
+import numpy as np
+
+f  = lambda x: (x - 3) ** 2
+df = lambda x: 2 * (x - 3)
+
+for lr in (0.05, 0.5, 0.9, 1.05):
+    x = 0.0
+    for step in range(20):
+        x = x - lr * df(x)
+    print(f"learning rate {lr:<5}: after 20 steps x = {x:9.4f}, loss = {f(x):.6f}")
+```
+
+</Run>
+
+The curvature of $(x-3)^2$ is 2, so the limit is $\eta < 2/2 = 1$. At 1.05 the distance to the minimum grows by a factor of 1.1 every step and the loss explodes.
+
+<Run title="2. A long, narrow valley">
+
+```python
+H = np.diag([1.0, 25.0])                 # curvatures 1 and 25: condition number 25
+loss = lambda p: 0.5 * p @ H @ p
+grad = lambda p: H @ p
+
+print("limit: 2 / λmax =", 2 / 25)
+for lr in (0.01, 0.07, 0.079, 0.081):
+    p = np.array([-4.0, 1.0])
+    for step in range(100):
+        p = p - lr * grad(p)
+    print(f"learning rate {lr}: loss after 100 steps = {loss(p):.3g}")
+```
+
+</Run>
+
+At 0.079, just under the limit, the steep direction barely settles: it flips sign every step and shrinks only slightly. At 0.081 it blows up. Meanwhile the flat direction always needs many steps. The best rate here, 0.07, is a compromise between the two directions.
+
+<Run title="3. Momentum, RMSProp and Adam from scratch">
+
+```python
+def rosenbrock(p):
+    x, y = p
+    return (1 - x) ** 2 + 100 * (y - x ** 2) ** 2
+
+def rosenbrock_grad(p):
+    x, y = p
+    return np.array([-2 * (1 - x) - 400 * x * (y - x ** 2), 200 * (y - x ** 2)])
+
+def descend(kind, lr, steps=2000, start=(-1.5, 2.0)):
+    p = np.array(start); m = np.zeros(2); v = np.zeros(2); path = [p.copy()]
+    for t in range(1, steps + 1):
+        g = rosenbrock_grad(p)
+        if kind == "gradient descent":
+            p = p - lr * g
+        elif kind == "momentum":
+            m = 0.9 * m + g
+            p = p - lr * m
+        elif kind == "RMSProp":
+            v = 0.9 * v + 0.1 * g ** 2
+            p = p - lr * g / (np.sqrt(v) + 1e-8)
+        elif kind == "Adam":
+            m = 0.9 * m + 0.1 * g
+            v = 0.999 * v + 0.001 * g ** 2
+            m_hat, v_hat = m / (1 - 0.9 ** t), v / (1 - 0.999 ** t)
+            p = p - lr * m_hat / (np.sqrt(v_hat) + 1e-8)
+        path.append(p.copy())
+    return np.array(path)
+
+settings = {"gradient descent": 1e-3, "momentum": 1e-3, "RMSProp": 3e-3, "Adam": 5e-2}
+paths = {}
+for kind, lr in settings.items():
+    P = paths[kind] = descend(kind, lr)
+    dist = np.linalg.norm(P - [1, 1], axis=1)
+    arrived = int(np.argmax(dist < 0.05)) if (dist < 0.05).any() else "not yet"
+    print(f"{kind:17s} ends at {P[-1].round(4)}  loss {rosenbrock(P[-1]):.1e}  within 0.05 of (1, 1) at step {arrived}")
+```
+
+</Run>
+
+The **Rosenbrock function** is a classic test: a curved, banana-shaped valley that is easy to fall into and slow to follow. Each optimiser got a learning rate I tuned roughly by hand. Plain gradient descent is still a long way from the minimum after 2,000 steps, and RMSProp is close but jittering. Momentum and Adam both arrive.
+
+<Run title="4. Watch the race">
+
+```python
+import matplotlib.pyplot as plt
+
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.2))
+X, Y = np.meshgrid(np.linspace(-2, 2, 200), np.linspace(-1, 3, 200))
+a1.contour(X, Y, np.log10(rosenbrock((X, Y)) + 1e-3), levels=15, colors="gray", linewidths=0.5)
+for kind, P in paths.items():
+    a1.plot(P[:, 0], P[:, 1], lw=1.4, label=kind)
+    a2.semilogy([rosenbrock(p) + 1e-16 for p in P], label=kind)
+a1.plot(1, 1, "r*", ms=14); a1.legend(fontsize=8)
+a2.set_xlabel("step"); a2.set_ylabel("loss"); a2.legend(fontsize=8)
+plt.show()
+```
+
+</Run>
+
+Momentum gets ahead early, then Adam overtakes it late on. Change the learning rates in cell 3 and the order changes: no optimiser wins on every problem. In practice Adam needs the least tuning, and well-tuned SGD with momentum is still often used to squeeze out the last bit of accuracy.
+
+<Run title="5. Full batch, mini-batch and single examples">
+
+```python
+rng = np.random.default_rng(3)
+n = 1000
+X = np.column_stack([np.ones(n), rng.normal(size=(n, 3))])
+y = X @ np.array([2.0, -1.0, 0.5, 3.0]) + rng.normal(0, 1.0, n)
+mse = lambda th: np.mean((X @ th - y) ** 2)
+print("best possible MSE:", round(mse(np.linalg.lstsq(X, y, rcond=None)[0]), 3))
+
+def train(batch, lr, epochs=5):
+    r = np.random.default_rng(0); th = np.zeros(4); history = []
+    for epoch in range(epochs):                     # one epoch = one pass over the data
+        order = r.permutation(n)
+        for start in range(0, n, batch):
+            b = order[start:start + batch]
+            th -= lr * 2 / len(b) * X[b].T @ (X[b] @ th - y[b])
+        history.append(round(float(mse(th)), 3))
+    return history
+
+for batch, lr in ((1000, 0.1), (32, 0.05), (1, 0.005)):
+    print(f"batch size {batch:4d}: MSE after each epoch {train(batch, lr)}")
+```
+
+</Run>
+
+All three runs look at every example five times, so they do the same amount of arithmetic. Full-batch gradient descent takes just 5 careful steps and is nowhere near the bottom. Mini-batches of 32 take 160 rough steps and are already at 0.99 after one epoch, close to the best possible 0.978. Single examples take 5,000 very noisy steps and wander just above the bottom without settling. Mini-batches are the sweet spot, and with GPUs they are also the fastest to compute.
+
+<Run title="6. An optimisation with a constraint">
+
+```python
+from scipy.optimize import minimize
+
+# minimise x² + y² (distance from the origin) on the line x + 2y = 5
+result = minimize(lambda p: p[0] ** 2 + p[1] ** 2, x0=[0.0, 0.0],
+                  constraints=[{"type": "eq", "fun": lambda p: p[0] + 2 * p[1] - 5}])
+x, y_ = result.x
+print("best point:", result.x.round(4), "  value:", round(result.fun, 4))
+
+grad_f = np.array([2 * x, 2 * y_]); grad_g = np.array([1.0, 2.0])
+print("∇f =", grad_f.round(4), " ∇g =", grad_g, " ratio:", (grad_f / grad_g).round(4))
+```
+
+</Run>
+
+At the answer $(1, 2)$, $\nabla f = (2, 4)$ is exactly 2 times $\nabla g = (1, 2)$, so the Lagrange multiplier is $\lambda = 2$. Geometrically, the closest point on a line to the origin is where the line is at right angles to the direction from the origin, the same idea as the projection in M2.
+
+<Callout kind="tip">
+
+When training misbehaves, look at the learning rate first. Loss going up or turning into `nan` means it is too high. Loss falling but painfully slowly means it is too low or the features need scaling. A useful habit is to try rates spaced by factors of 3 or 10 (0.001, 0.003, 0.01, 0.03…) and keep the largest one that trains smoothly.
+
+</Callout>
+
+<Callout kind="core">
+
+Why do huge, non-convex neural networks train at all? Part of the answer is that in very high dimensions, a point where the gradient is zero is almost never a bad local minimum: for that, the curvature would have to be upward in all of millions of directions at once. Most stationary points are saddles, which noisy SGD escapes. And because large networks can fit the data in many different ways, there are a great many good minima to find.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="optim"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Find the edge
+
+Theory says gradient descent on $(x-3)^2$ converges for learning rates below 1. Run 50 steps at 0.99, 1.0 and 1.01 from $x = 0$ and describe what happens at each.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for lr in (0.99, 1.0, 1.01):
+    x = 0.0
+    for step in range(50):
+        x = x - lr * df(x)
+    print(lr, round(x, 4))
+```
+
+At 0.99 each step only shrinks the distance by 2%, flipping sides each time, so after 50 steps it is still at about 1.91. At exactly 1.0 it jumps between 0 and 6 forever, never getting closer. At 1.01 each step grows the distance by 2%, and after 50 steps it is at about −5.07 and getting worse.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Rescue the narrow valley with momentum
+
+In cell 2's valley, run plain gradient descent at learning rate 0.07 and momentum with $\beta = 0.6$ and learning rate 0.05, each for 100 steps. Which gets lower?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+p = np.array([-4.0, 1.0])
+for step in range(100):
+    p = p - 0.07 * grad(p)
+print("gradient descent:", loss(p))
+
+p = np.array([-4.0, 1.0]); vel = np.zeros(2)
+for step in range(100):
+    vel = 0.6 * vel + grad(p)
+    p = p - 0.05 * vel
+print("momentum:", loss(p))
+```
+
+Gradient descent reaches about $4\times10^{-6}$; momentum reaches about $5\times10^{-18}$, a trillion times lower. Velocity builds up along the flat direction where plain steps were too timid, while the steep direction's back-and-forth cancels. The best $\beta$ depends on the valley: theory gives $\left(\frac{\sqrt\kappa - 1}{\sqrt\kappa + 1}\right)^2 \approx 0.44$ for condition number $\kappa = 25$. Try $\beta = 0.9$ here and momentum actually does worse, because it overshoots the narrow direction.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Is it convex?
+
+Check whether $h(x, y) = x^2 + 3xy + y^2$ is convex by computing the eigenvalues of its Hessian. Then confirm by finding two points where the midpoint of the chord lies below the surface.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+H2 = np.array([[2.0, 3.0], [3.0, 2.0]])
+print("eigenvalues:", np.linalg.eigvalsh(H2))
+h = lambda p: p[0] ** 2 + 3 * p[0] * p[1] + p[1] ** 2
+a, b = np.array([1.0, -1.0]), np.array([-1.0, 1.0])
+print("h at the midpoint:", h((a + b) / 2), "  average of the ends:", (h(a) + h(b)) / 2)
+```
+
+The eigenvalues are −1 and 5: one negative, so $h$ is a saddle, not convex. Along the direction $(1, -1)$ it curves down: $h(1, -1) = h(-1, 1) = -1$, while the midpoint $(0, 0)$ gives 0, above the chord's average of −1. For a convex function the midpoint would never be higher.
+
+</details>
+</div>
+
+## Summary
+
+- **Gradient descent** steps against the gradient: $\boldsymbol\theta \leftarrow \boldsymbol\theta - \eta\nabla L$.
+- **Convex** losses have a single valley, so every local minimum is global. Neural network losses are not convex.
+- The learning rate must be below $2/\lambda_{\max}$; a large ratio of curvatures (bad conditioning) makes progress slow.
+- **Momentum** smooths the path, **RMSProp** gives each parameter its own step size, and **Adam** does both.
+- **Mini-batch SGD** trades exact gradients for many more cheap steps, and wins for the same amount of work.
+- **Lagrange multipliers** handle equality constraints: at the best point $\nabla f = \lambda\nabla g$.

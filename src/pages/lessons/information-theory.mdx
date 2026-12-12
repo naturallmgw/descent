@@ -1,0 +1,298 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Information theory
+module: m10
+meta: About 45 minutes · Surprise, measured · 6 runnable cells · 5-question quiz · 3 exercises
+lede: Information theory gives a precise meaning to "how surprising" and "how different". Its three main quantities, entropy, cross-entropy and KL divergence, sit at the centre of machine learning, because the loss that trains almost every classifier, from logistic regression to large language models, is a cross-entropy.
+next: { href: 'lessons/linear-regression/', label: 'Next lesson: linear regression' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>How much is there to learn?
+
+If you already know what will happen, being told tells you nothing. If anything could happen, being told tells you a lot. **Entropy** measures this: the average surprise of a random outcome, in **bits**, where one bit is the surprise of one fair coin toss.
+
+<Fig name="m10-entropy" wide caption="<b>Entropy measures uncertainty.</b> A fair coin has 1 bit, a coin you can predict has less, and a certain one has none. With four outcomes, an even spread has the most entropy (2 bits, the same as two coin tosses) and a near-certain one very little." />
+
+Entropy is also a length. If you had to send the outcome as a string of 0s and 1s, the best possible code needs, on average, exactly the entropy in bits. A code designed for the wrong distribution wastes bits, and that waste is the **KL divergence**. Cross-entropy is the total: what you actually pay.
+
+## <span class="sec-tag">The theory</span>Entropy, cross-entropy and divergence
+
+### 1. Surprise and entropy
+
+An outcome with probability $p$ carries $-\log_2 p$ bits of **surprise**: a probability of 1/2 gives 1 bit, 1/4 gives 2 bits, and a certainty gives 0. **Entropy** is the expected surprise:
+
+$$
+H(p) = -\sum_x p(x)\log p(x)
+$$
+
+With $\log_2$ it is measured in bits; with the natural log, in **nats** ($1\text{ nat} = 1/\ln 2 \approx 1.44$ bits). ML code nearly always uses nats. For $K$ outcomes, entropy runs from 0 (one outcome is certain) to $\log K$ (all equally likely). Recall from M8 that, for a fixed mean and variance, the Gaussian is the distribution with the most entropy.
+
+### 2. Cross-entropy
+
+Suppose the outcomes really follow $p$, but you believe, or your model predicts, $q$. The average surprise you experience is the **cross-entropy**:
+
+$$
+H(p, q) = -\sum_x p(x)\log q(x)
+$$
+
+It is always at least $H(p)$, and equal only when $q = p$. Being wrong always costs extra surprise.
+
+### 3. KL divergence
+
+The extra cost is the **Kullback–Leibler divergence**:
+
+$$
+D_{\text{KL}}(p\,\|\,q) = H(p, q) - H(p) = \sum_x p(x)\log\frac{p(x)}{q(x)} \;\ge\; 0
+$$
+
+It is zero exactly when the distributions match, which makes it a natural "how different are these" score. It is **not** a distance, though: in general $D_{\text{KL}}(p\|q) \neq D_{\text{KL}}(q\|p)$, and the two directions behave differently when you fit a simple $q$ to a complicated $p$.
+
+<Fig name="m10-kl" wide caption="<b>The two directions of KL.</b> Fitting one Gaussian q to data p with two peaks. KL(p‖q) is huge wherever p has mass and q doesn't, so q spreads out to cover both peaks. KL(q‖p) is huge wherever q has mass and p doesn't, so q hides inside one peak." />
+
+Maximum likelihood (M9) minimises $D_{\text{KL}}(p_{\text{data}}\|q_{\text{model}})$, the covering direction. Variational inference, as in a variational autoencoder, minimises the other direction. KL also appears directly in VAE losses, in knowledge distillation and in the penalty that keeps a fine-tuned language model close to the original.
+
+### 4. Cross-entropy as the classification loss
+
+A classifier outputs a distribution $q$ over classes for each example. The true label is a distribution $p$ that puts all its mass on the right class $y$. Their cross-entropy collapses to one term:
+
+$$
+H(p, q) = -\log q(y)
+$$
+
+So the loss is simply minus the log of the probability the model gave to the correct answer. Averaged over a dataset, it is the negative log-likelihood of the labels: minimising cross-entropy **is** maximum likelihood, as M9 promised. Because $H(p)=0$ for a one-hot label, minimising cross-entropy is also minimising KL from the truth.
+
+<Fig name="m10-loss" wide caption="<b>Why cross-entropy and not squared error?</b> Squared error on a probability is at most 1, so a confident wrong answer is barely punished more than a hesitant one. Cross-entropy grows without limit as the probability of the right class goes to 0, so confident mistakes produce large gradients." />
+
+When the probabilities come from a softmax over scores $z$ (logits), the gradient of the loss is beautifully simple:
+
+$$
+\frac{\partial}{\partial z_k}\bigl(-\log \operatorname{softmax}(z)_y\bigr) = \operatorname{softmax}(z)_k - [k = y]
+$$
+
+predicted minus true. You will see this line in the backward pass of every neural network classifier.
+
+### 5. Mutual information
+
+How much does knowing $X$ tell you about $Y$? The **mutual information** is the drop in $Y$'s uncertainty once you know $X$:
+
+$$
+I(X; Y) = H(Y) - H(Y\mid X) = \sum_{x,y} p(x,y)\log\frac{p(x,y)}{p(x)\,p(y)}
+$$
+
+It is zero exactly when $X$ and $Y$ are independent, and, unlike correlation, it notices **any** kind of relationship, not just straight lines. In ML it is used to rank features, and the "information gain" that decision trees use to choose splits (L10) is mutual information between a feature and the label.
+
+## <span class="sec-tag">The code</span>Bits, codes and losses
+
+<Run title="1. Entropy">
+
+```python
+import numpy as np
+from scipy import stats
+
+def entropy(p, base=2):
+    p = np.asarray(p, dtype=float)
+    p = p[p > 0]                       # 0 log 0 counts as 0
+    return -(p * np.log(p)).sum() / np.log(base)
+
+for name, p in [("fair coin", [0.5, 0.5]), ("90/10 coin", [0.9, 0.1]),
+                ("fair die", [1/6] * 6), ("uniform over 4", [0.25] * 4),
+                ("uneven over 4", [0.5, 0.25, 0.125, 0.125]), ("nearly certain", [0.97, 0.01, 0.01, 0.01])]:
+    print(f"{name:15s} H = {entropy(p):.3f} bits")
+
+print("in nats, fair coin:", round(entropy([0.5, 0.5], base=np.e), 4),
+      "  scipy agrees:", round(stats.entropy([0.5, 0.5]), 4))
+```
+
+</Run>
+
+A 90/10 coin carries less than half a bit per toss: most tosses tell you what you expected. A fair die carries $\log_2 6 \approx 2.585$ bits.
+
+<Run title="2. Entropy is the shortest average code">
+
+```python
+rng = np.random.default_rng(0)
+p = np.array([0.5, 0.25, 0.125, 0.125])
+code = {0: "0", 1: "10", 2: "110", 3: "111"}      # short codes for common symbols
+msg = rng.choice(4, size=100_000, p=p)
+bits = sum(len(code[s]) for s in msg)
+print("average bits per symbol:", bits / len(msg), "  entropy:", entropy(p), "  fixed 2-bit code: 2")
+```
+
+</Run>
+
+Give each symbol a code word $-\log_2 p$ bits long (1, 2, 3 and 3 bits here) and the average length matches the entropy, 1.75 bits, beating the obvious 2-bit code. No code that can be decoded does better on average: that is Shannon's source coding theorem, and it is how file compression works.
+
+<Run title="3. Cross-entropy and KL divergence">
+
+```python
+def cross_entropy(p, q, base=2):
+    p, q = np.asarray(p, float), np.asarray(q, float)
+    m = p > 0
+    return -(p[m] * np.log(q[m])).sum() / np.log(base)
+
+def kl(p, q, base=2):
+    return cross_entropy(p, q, base) - entropy(p, base)
+
+q = np.array([0.25, 0.25, 0.25, 0.25])     # a code built for the wrong distribution
+print(f"H(p) = {entropy(p):.3f},  H(p, q) = {cross_entropy(p, q):.3f},  KL(p‖q) = {kl(p, q):.3f} bits")
+print("scipy KL in bits:", round(stats.entropy(p, q, base=2), 3))
+
+r = np.array([0.9, 0.05, 0.03, 0.02])
+print(f"KL(p‖r) = {kl(p, r):.3f} bits,  KL(r‖p) = {kl(r, p):.3f} bits   (not symmetric)")
+```
+
+</Run>
+
+Using the fixed 2-bit code (built for the uniform $q$) on data from $p$ costs 2 bits per symbol, 0.25 more than the best possible: exactly the KL divergence. The last line shows the two directions of KL giving different answers.
+
+<Run title="4. Cross-entropy as a loss, and its gradient">
+
+```python
+def softmax(z):
+    e = np.exp(z - z.max())               # subtract the max so exp can't overflow
+    return e / e.sum()
+
+logits = np.array([2.0, 0.5, -1.0])
+probs = softmax(logits); y = 0            # the true class is 0
+print("probabilities", probs.round(3), "  loss:", round(-np.log(probs[y]), 4))
+
+grad = probs.copy(); grad[y] -= 1         # softmax minus one-hot
+eps, num = 1e-6, np.zeros(3)
+for i in range(3):
+    zp, zm = logits.copy(), logits.copy(); zp[i] += eps; zm[i] -= eps
+    num[i] = (np.log(softmax(zm)[y]) - np.log(softmax(zp)[y])) / (2 * eps)
+print("gradient (softmax − one-hot):", grad.round(4), "  numerical:", num.round(4))
+
+for p_true in (0.9, 0.5, 0.1, 0.01):
+    print(f"model gives the true class {p_true:4}: loss {-np.log(p_true):.3f}")
+```
+
+</Run>
+
+The formula and the finite-difference check from M4 agree. The loss table shows the scale to expect in practice: a classifier that is 90% sure of the right class pays 0.105 nats, a coin-flip guess between two classes pays $\ln 2 \approx 0.693$, and a confident mistake pays several nats.
+
+<Run title="5. Mutual information">
+
+```python
+joint = np.array([[0.30, 0.10],          # rows: carrying an umbrella, yes / no
+                  [0.05, 0.55]])         # columns: rain / no rain
+px, py = joint.sum(axis=1), joint.sum(axis=0)
+mi = sum(joint[i, j] * np.log2(joint[i, j] / (px[i] * py[j])) for i in range(2) for j in range(2))
+print(f"H(rain) = {entropy(py):.3f} bits,  I(umbrella; rain) = {mi:.3f} bits,"
+      f"  H(rain | umbrella) = {entropy(py) - mi:.3f} bits")
+
+from sklearn.datasets import load_iris
+from sklearn.feature_selection import mutual_info_classif
+iris = load_iris()
+for name, v in zip(iris.feature_names, mutual_info_classif(iris.data, iris.target, random_state=0)):
+    print(f"{name:20s} MI with species = {v:.3f} nats")
+```
+
+</Run>
+
+Seeing the umbrella removes about 0.36 of rain's 0.93 bits of uncertainty. On the iris flowers, the petal measurements carry far more information about the species than the sepal ones, so a model should lean on them. `mutual_info_classif` estimates MI from samples (it uses nearest neighbours), so its numbers are approximate.
+
+<Run title="6. KL between two Gaussians">
+
+```python
+def kl_gauss(m1, s1, m2, s2):
+    """KL( N(m1, s1²) ‖ N(m2, s2²) ) in nats"""
+    return np.log(s2 / s1) + (s1**2 + (m1 - m2)**2) / (2 * s2**2) - 0.5
+
+x = np.linspace(-15, 15, 200_001); dx = x[1] - x[0]
+pp, qq = stats.norm.pdf(x, 1, 1), stats.norm.pdf(x, 0, 2)
+print("closed form", round(kl_gauss(1, 1, 0, 2), 5), "  numerical", round(np.sum(pp * np.log(pp / qq)) * dx, 5), "nats")
+print("KL to N(0, 1), as in a VAE:", round(kl_gauss(1, 1, 0, 1), 3), "nats")
+```
+
+</Run>
+
+For Gaussians, KL has a closed form, which is why a variational autoencoder can add "stay close to a standard normal" to its loss at almost no cost.
+
+<Callout kind="tip">
+
+When you see a training log report a loss of 2.3 on a 10-class problem in the first steps, that is $\ln 10 \approx 2.303$: the model is guessing uniformly, as a freshly initialised one should. A starting loss far from $\ln K$ usually means a bug in the labels or the final layer.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="info"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Binary cross-entropy by hand
+
+A spam filter gives four emails these probabilities of spam: 0.9, 0.2, 0.6 and 0.05. The true labels are spam, not spam, not spam and not spam. Compute the average binary cross-entropy in nats, then check it with scikit-learn's `log_loss`.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from sklearn.metrics import log_loss
+q_spam = np.array([0.9, 0.2, 0.6, 0.05])
+labels = np.array([1, 0, 0, 0])
+bce = -np.mean(labels * np.log(q_spam) + (1 - labels) * np.log(1 - q_spam))
+print("by hand:", round(bce, 4), "  sklearn:", round(log_loss(labels, q_spam), 4))
+```
+
+Both give 0.324. The third email, which the filter called 60% likely spam though it wasn't, contributes $-\ln 0.4 \approx 0.92$, most of the total.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Label smoothing
+
+Some classifiers are trained on "smoothed" labels: 0.9 on the true class and the remaining 0.1 shared among the others. For 10 classes, what is the lowest cross-entropy a model can then reach, and what prediction achieves it?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+smooth = np.full(10, 0.1 / 9); smooth[0] = 0.9
+print("lowest possible loss (nats):", round(entropy(smooth, base=np.e), 4))
+print("predicting the hard label 0.999 costs:", round(cross_entropy(smooth, np.r_[0.999, np.full(9, 0.001 / 9)], base=np.e), 4))
+```
+
+Cross-entropy is lowest when $q = p$, so the best prediction is the smoothed label itself, at a loss equal to its entropy, 0.5448 nats. An over-confident prediction of 0.999 costs far more (0.9114), so smoothing discourages over-confidence.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Mutual information sees what correlation misses
+
+Make $x$ uniform on $[-1, 1]$ and $y = x^2$ plus a little noise. Compare their correlation with their estimated mutual information.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from sklearn.feature_selection import mutual_info_regression
+ex_rng = np.random.default_rng(5)
+xs = ex_rng.uniform(-1, 1, 2000)
+ys = xs**2 + ex_rng.normal(0, 0.05, 2000)
+print("correlation:", round(np.corrcoef(xs, ys)[0, 1], 3))
+print("mutual information (nats):", round(mutual_info_regression(xs.reshape(-1, 1), ys, random_state=0)[0], 3))
+```
+
+The correlation is close to 0, because the relationship isn't a straight line (rising on one side cancels falling on the other). The mutual information is clearly positive, because $y$ is almost completely determined by $x$.
+
+</details>
+</div>
+
+## Summary
+
+- **Entropy** $H(p)$ is the average surprise of an outcome, and the shortest possible average code length.
+- **Cross-entropy** $H(p, q)$ is the surprise you experience when the truth is $p$ but you expect $q$.
+- **KL divergence** $D_{\text{KL}}(p\|q) = H(p,q) - H(p) \ge 0$ measures how far $q$ is from $p$, and it is not symmetric.
+- The **classification loss** $-\log q(y)$ is a cross-entropy, and minimising it is maximum likelihood. Its gradient through a softmax is predicted minus true.
+- **Mutual information** measures how much one variable tells you about another, catching relationships correlation misses.

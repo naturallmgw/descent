@@ -1,0 +1,301 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Probability
+module: m7
+meta: About 45 minutes · Reasoning about uncertainty · 6 runnable cells · 5-question quiz · 3 exercises
+lede: A model never knows the answer for sure. It says "probably spam", "70% chance of rain", "most likely a 7". Probability is the language for those statements and the rules for combining them. The centrepiece is Bayes' theorem, which tells you how to update a belief when evidence arrives.
+next: { href: 'lessons/distributions/', label: 'Next lesson: distributions' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A positive test that is probably wrong
+
+A disease affects 1 in 100 people. A test catches 90% of real cases, and wrongly flags 9% of healthy people. You test positive. How worried should you be?
+
+Most people guess around 90%. Count it out with 1,000 people instead:
+
+<Fig name="m7-bayes" wide caption="<b>1,000 people, one test.</b> 10 people are sick and the test catches 9 of them (green). But 990 are healthy, and 9% of them, 89 people, also test positive (pink). Of the 98 positives, only 9 are actually sick: about 9%." />
+
+The test is good, yet a positive result means only about a 9% chance of disease, because healthy people vastly outnumber sick ones. The starting rate, 1%, matters as much as the test's accuracy. This is **Bayes' theorem** at work, and forgetting the starting rate is so common it has a name: the **base rate fallacy**.
+
+The same reasoning drives spam filters, medical AI, fraud detection and every classifier that outputs a probability.
+
+## <span class="sec-tag">The theory</span>The rules of probability
+
+### 1. Events and the basic rules
+
+An **experiment** has a set of possible outcomes, the **sample space**. An **event** is a set of outcomes, such as "the die shows an even number". A probability $P(A)$ is a number between 0 and 1 with three rules:
+
+- $P(\text{something happens}) = 1$.
+- $P(\text{not } A) = 1 - P(A)$.
+- If $A$ and $B$ cannot both happen, $P(A \text{ or } B) = P(A) + P(B)$. In general, $P(A \cup B) = P(A) + P(B) - P(A \cap B)$, subtracting the overlap so it is not counted twice.
+
+When all outcomes are equally likely, a probability is just a count: $P(A) = \dfrac{\text{outcomes in } A}{\text{all outcomes}}$. Two dice have 36 equally likely outcomes and six of them sum to 7, so $P(\text{sum} = 7) = 6/36 = 1/6$.
+
+### 2. Conditional probability
+
+$P(A \mid B)$, read "the probability of $A$ given $B$", is the probability of $A$ once you know $B$ happened. Knowing $B$ shrinks the world to just the outcomes in $B$:
+
+$$
+P(A \mid B) = \frac{P(A \cap B)}{P(B)}
+$$
+
+Rearranged, this gives the **product rule**: $P(A \cap B) = P(A \mid B)\,P(B)$.
+
+$P(A\mid B)$ and $P(B\mid A)$ are different things. The probability that a sick person tests positive (90%) is not the probability that a positive tester is sick (9%). Mixing them up is the base rate fallacy again.
+
+### 3. Bayes' theorem
+
+Write the product rule both ways round, $P(A\mid B)P(B) = P(B\mid A)P(A)$, and divide:
+
+$$
+P(A \mid B) = \frac{P(B \mid A)\,P(A)}{P(B)}
+$$
+
+Each part has a name. $P(A)$ is the **prior**, what you believed before. $P(B\mid A)$ is the **likelihood**, how well $A$ explains the evidence. $P(A\mid B)$ is the **posterior**, your updated belief. The bottom, $P(B)$, adds up every way the evidence could happen (the **law of total probability**):
+
+$$
+P(B) = P(B\mid A)P(A) + P(B\mid \text{not }A)\,P(\text{not }A)
+$$
+
+For the test: $P(\text{sick}\mid +) = \dfrac{0.9 \times 0.01}{0.9\times 0.01 + 0.09\times 0.99} = \dfrac{0.009}{0.0981} \approx 0.092$.
+
+### 4. Independence
+
+$A$ and $B$ are **independent** if knowing one tells you nothing about the other: $P(A\mid B) = P(A)$, or equivalently $P(A\cap B) = P(A)P(B)$. Two separate dice are independent. Height and weight are not. Naive Bayes (L9) makes the bold assumption that features are independent given the class, and works surprisingly well anyway.
+
+### 5. Random variables, expectation and variance
+
+A **random variable** is a number that depends on chance, like the value of a die, $X$. Its **expectation** is the probability-weighted average of its values:
+
+$$
+\mathbb E[X] = \sum_x x\,P(X = x)
+$$
+
+For a fair die, $\mathbb E[X] = (1+2+\dots+6)/6 = 3.5$. The **variance** measures spread, the expected squared distance from the mean, and the **standard deviation** is its square root:
+
+$$
+\operatorname{Var}(X) = \mathbb E\big[(X - \mathbb E[X])^2\big] = \mathbb E[X^2] - \mathbb E[X]^2
+$$
+
+For the die, $\mathbb E[X^2] = 91/6$, so $\operatorname{Var}(X) = 91/6 - 3.5^2 = 35/12 \approx 2.92$.
+
+Two rules are used constantly. Expectation is **linear**: $\mathbb E[aX + bY] = a\,\mathbb E[X] + b\,\mathbb E[Y]$, always. Variances **add** for independent variables: $\operatorname{Var}(X + Y) = \operatorname{Var}(X) + \operatorname{Var}(Y)$.
+
+### 6. The law of large numbers
+
+The average of many independent draws gets closer and closer to the expectation. This is why a probability can be estimated by simulation, and why a model's average loss on a large test set is a reliable estimate of how it will do on new data.
+
+<Fig name="m7-lln" caption="<b>The law of large numbers.</b> Each line is one person's running average of their rolls. Early on the averages wander widely; after a few thousand rolls they all settle near 3.5." />
+
+## <span class="sec-tag">The code</span>Count, simulate and update
+
+<Run title="1. Counting outcomes and simulating them">
+
+```python
+import numpy as np
+from itertools import product
+
+outcomes = list(product(range(1, 7), repeat=2))          # all 36 pairs
+sevens = [o for o in outcomes if sum(o) == 7]
+print("exact P(sum = 7):", len(sevens), "/", len(outcomes), "=", round(len(sevens) / len(outcomes), 4))
+
+rng = np.random.default_rng(0)
+rolls = rng.integers(1, 7, size=(100_000, 2))           # 100,000 throws of two dice
+print("simulated:        ", (rolls.sum(axis=1) == 7).mean())
+```
+
+</Run>
+
+<Run title="2. The Monty Hall puzzle">
+
+```python
+# A prize is behind one of three doors. You pick one. The host, who knows where the
+# prize is, opens a different door with nothing behind it. Should you switch?
+n = 100_000
+prize = rng.integers(0, 3, n)
+pick = rng.integers(0, 3, n)
+stay_wins = (pick == prize).mean()
+switch_wins = (pick != prize).mean()       # switching wins exactly when your first pick was wrong
+print(f"stay:   {stay_wins:.3f}")
+print(f"switch: {switch_wins:.3f}")
+```
+
+</Run>
+
+Switching wins two thirds of the time. Your first pick is right with probability 1/3, and nothing the host does changes that. The host's choice is not random, it depends on where the prize is, so the remaining door collects the other 2/3. When intuition and maths disagree, a simulation settles the argument.
+
+<Run title="3. Bayes' theorem for the medical test">
+
+```python
+prior = 0.01            # P(sick)
+sens = 0.90             # P(positive | sick)
+false_pos = 0.09        # P(positive | healthy)
+
+evidence = sens * prior + false_pos * (1 - prior)      # P(positive)
+posterior = sens * prior / evidence
+print(f"P(positive) = {evidence:.4f}")
+print(f"P(sick | positive) = {posterior:.3f}")
+
+# check by simulating a million people
+n = 1_000_000
+sick = rng.random(n) < prior
+positive = np.where(sick, rng.random(n) < sens, rng.random(n) < false_pos)
+print(f"simulated: {sick[positive].mean():.3f}")
+```
+
+</Run>
+
+<Run title="4. A spam filter on paper">
+
+```python
+# Out of 1,000 past emails, 300 were spam.
+# "free" appeared in 120 spam emails and 35 normal ones.
+# "meeting" appeared in 6 spam emails and 210 normal ones.
+p_spam = 300 / 1000
+p_word = {"free":    (120 / 300, 35 / 700),     # (P(word | spam), P(word | normal))
+          "meeting": (6 / 300, 210 / 700)}
+
+def p_spam_given(words):
+    s, h = p_spam, 1 - p_spam                   # start from the prior
+    for w in words:                             # multiply in each word's likelihood
+        s *= p_word[w][0]
+        h *= p_word[w][1]
+    return s / (s + h)                          # normalise so the two add to 1
+
+for words in ([], ["free"], ["meeting"], ["free", "meeting"]):
+    print(f"{str(words):22s} P(spam) = {p_spam_given(words):.3f}")
+```
+
+</Run>
+
+Before reading anything, the filter says 30%. Seeing "free" pushes it to 77%, because "free" is 8 times more common in spam. Seeing "meeting" drops it to about 3%. Seeing both, the evidence pulls both ways and lands at about 19%. Multiplying the word probabilities assumes the words are independent within each class, which is the "naive" in Naive Bayes.
+
+<Run title="5. Expectation, variance and the rules for sums">
+
+```python
+faces = np.arange(1, 7)
+p = np.full(6, 1 / 6)
+E = np.sum(faces * p)
+Var = np.sum((faces - E) ** 2 * p)
+print(f"one die:  E = {E}, Var = {Var:.4f} (35/12 = {35/12:.4f}), sd = {np.sqrt(Var):.4f}")
+
+two = rng.integers(1, 7, size=(200_000, 2)).sum(axis=1)
+print(f"sum of two dice, simulated:  mean {two.mean():.3f}  variance {two.var():.3f}")
+print(f"rules: E adds to {2 * E}, Var adds to {2 * Var:.3f}")
+```
+
+</Run>
+
+<Run title="6. Watch the law of large numbers">
+
+```python
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots(figsize=(7, 3.6))
+for person in range(4):
+    r = rng.integers(1, 7, 2000)
+    ax.plot(np.cumsum(r) / np.arange(1, 2001))
+ax.axhline(3.5, ls="--", color="k")
+ax.set_xscale("log"); ax.set_xlabel("rolls"); ax.set_ylabel("running average")
+plt.show()
+
+for n in (10, 100, 1000, 10000, 100000):
+    avgs = rng.integers(1, 7, size=(200, n)).mean(axis=1)
+    print(f"n = {n:6d}: typical distance of the average from 3.5 = {np.abs(avgs - 3.5).mean():.4f}")
+```
+
+</Run>
+
+Each ten-times increase in rolls shrinks the typical error by about $\sqrt{10} \approx 3.2$. The error falls like $1/\sqrt{n}$, a fact you will meet again as the standard error in M9. Getting one more correct decimal place costs a hundred times more data.
+
+<Callout kind="warn">
+
+A classifier's output is a posterior: it depends on the prior, the class balance in the training data. A fraud model trained on data that is 50% fraud will badly overestimate fraud in the real world, where it might be 0.1%. L18 shows how to correct probabilities for this.
+
+</Callout>
+
+<Callout kind="core">
+
+Probability theory rests on three short axioms written down by Andrey Kolmogorov in 1933: probabilities are non-negative, the whole sample space has probability 1, and probabilities of non-overlapping events add up. Every rule in this lesson, Bayes' theorem included, follows from those three plus the definition of conditional probability. There are two views of what a probability means, long-run frequency or degree of belief, and the maths is the same for both. M9 shows where they lead to different methods.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="prob"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>The birthday problem
+
+In a room of 23 people, what is the chance that at least two share a birthday? Ignore leap years. Work it out exactly using "1 minus the chance that all are different", then check by simulation.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+p_all_diff = np.prod([(365 - k) / 365 for k in range(23)])
+print("exact:", round(1 - p_all_diff, 4))
+bdays = rng.integers(0, 365, size=(100_000, 23))
+shared = np.array([len(set(row)) < 23 for row in bdays])
+print("simulated:", shared.mean())
+```
+
+About 50.7%. It feels too high because we think about our own birthday, but there are $23\times22/2 = 253$ pairs of people, each a chance for a match.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>At least one six
+
+What is the probability of getting at least one six in four rolls of a die? Use the complement rule and independence.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+exact = 1 - (5 / 6) ** 4
+sim = (rng.integers(1, 7, size=(200_000, 4)) == 6).any(axis=1).mean()
+print(round(exact, 4), round(sim, 4))
+```
+
+$1 - (5/6)^4 \approx 0.518$. "No six in four rolls" is four independent events each with probability 5/6, so you multiply them. This exact bet was argued about by 17th-century gamblers, and their letters helped start probability theory.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Test again
+
+The patient who tested positive takes the test a second time, independently, and it is positive again. Use the first posterior as the new prior. What is the chance of disease now?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+prior2 = posterior
+post2 = sens * prior2 / (sens * prior2 + false_pos * (1 - prior2))
+print(round(post2, 3))
+```
+
+About 50%. Each positive result multiplies the odds of being sick by $0.9/0.09 = 10$. The prior odds were 1 to 99; one positive makes them 10 to 99, and two make them 100 to 99, roughly even. Yesterday's posterior is today's prior: that is learning, in one line.
+
+</details>
+</div>
+
+## Summary
+
+- Probabilities follow simple rules: complements, adding non-overlapping events, and subtracting overlaps.
+- **Conditional probability** $P(A\mid B) = P(A\cap B)/P(B)$ restricts the world to what you know.
+- **Bayes' theorem** turns a prior and a likelihood into a posterior. Never ignore the base rate.
+- **Independent** events multiply: $P(A\cap B) = P(A)P(B)$.
+- **Expectation** is a weighted average and is always linear; **variance** measures spread and adds for independent variables.
+- The **law of large numbers**: averages settle on the expectation, with error shrinking like $1/\sqrt n$.
