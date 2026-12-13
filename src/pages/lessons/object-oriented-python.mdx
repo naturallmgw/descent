@@ -1,0 +1,824 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Object-oriented Python
+module: p10
+meta: About 60 minutes · Designing your own types · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Every value in Python is an object of some class, and you can write classes of your own: types that hold data together with the operations that make sense for it. This lesson covers classes and instances, what self really is, how attribute lookup works, the dunder methods that let your objects use +, ==, len and print, properties, inheritance and when to prefer composition, and dataclasses. It ends with a Vector type and a small bank-account model.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Types that you design
+
+<Fig name="p10-classes" wide caption="<b>Left:</b> a class holds the methods and the attributes that every instance shares; each instance holds only its own data, in its <code>__dict__</code>. When you write <code>ayesha.school</code>, Python looks in the instance first, then in its class, then in the parent classes, and the first match wins. <b>Right:</b> two ways to reuse code. <code>Savings</code> and <code>Current</code> inherit from <code>Account</code>: each <i>is an</i> account and can be used wherever one is expected. A <code>Bank</code> is not an account; it <i>has</i> accounts, which it stores and calls. That is composition." />
+
+Three ideas carry this lesson:
+
+1. **A class bundles data with the operations on that data.** The class is a template; each instance is one object made from it, with its own attribute values. Methods are functions stored once on the class, and `self` is simply the instance they were called on.
+2. **Python's syntax is a set of method calls you can supply.** `a + b` calls `a.__add__(b)`, `len(x)` calls `x.__len__()`, `print(x)` calls `x.__str__()`. Define these "dunder" methods and your own types work with operators, `sorted`, sets and f-strings exactly like the built-in ones.
+3. **Reuse code by inheritance only when the new class truly is a kind of the old one.** Otherwise hold the other object as an attribute and call it. Composition keeps classes small and lets you swap the parts.
+
+## <span class="sec-tag">The theory</span>Classes, objects and how they behave
+
+### Why classes
+
+Suppose a program tracks students. You could keep each one as a dictionary, `{"name": "Ayesha", "marks": [88, 92, 79]}`, and write functions such as `average(student)`. That works until the program grows: nothing stops a misspelt key, the functions that understand a student are scattered across files, and nothing says which dictionaries are students. A **class** puts the data and the functions that work on it in one place, gives the combination a name and a type, and can enforce rules about it, such as "marks are between 0 and 100".
+
+You have used classes since the first lesson: `str`, `list`, `dict` and `Path` are all classes, and `"abc".upper()` is a method call on an instance of `str`. scikit-learn's `LinearRegression` and PyTorch's `nn.Linear` are classes too. This lesson is about writing your own.
+
+### Classes and instances
+
+```python
+class Student:
+    school = "Dhaka College"          # class attribute: one value, shared
+
+    def __init__(self, name, marks):  # the initialiser
+        self.name = name              # instance attributes: one per object
+        self.marks = list(marks)
+
+    def average(self):                # a method
+        return sum(self.marks) / len(self.marks)
+```
+
+Calling the class, `Student("Ayesha", [88, 92, 79])`, does two things. Python first creates a new, empty object of type `Student`, then calls `__init__` with that object as the first argument and your arguments after it. `__init__` stores the data on the object; it returns nothing. The result is an **instance**: `isinstance(ayesha, Student)` is `True`, and `type(ayesha)` is `Student`.
+
+There are two places attributes live:
+
+| | Defined | Stored in | Shared? |
+|---|---|---|---|
+| Instance attribute | `self.name = ...`, usually in `__init__` | the instance's `__dict__` | no, one value per object |
+| Class attribute | in the class body, `school = ...` | the class's `__dict__` | yes, every instance sees the same one |
+| Method | `def` in the class body | the class's `__dict__` | yes, the function is stored once |
+
+### What self is
+
+A method is an ordinary function stored on the class. When you write `ayesha.average()`, Python finds `average` on the class and calls it with `ayesha` as the first argument, so the call is exactly `Student.average(ayesha)`. Inside the method, that first parameter, named `self` by universal convention, is the object the method was called on, and `self.marks` is that object's marks. Forgetting `self` in a definition gives the familiar error "takes 0 positional arguments but 1 was given": Python passed the instance and the function had nowhere to put it.
+
+### How attribute lookup works
+
+Reading `obj.name` searches, in order: the instance's own `__dict__`; then its class; then the parent classes in the order given by the class's **method resolution order**, `__mro__`, which always ends at `object`. The first match wins, and if nothing matches you get `AttributeError`. Two consequences matter in practice:
+
+- **Assigning through an instance never changes the class.** `rafi.school = "Rajuk College"` creates an instance attribute that hides the class one, for Rafi only.
+- **A mutable class attribute is shared.** `members = []` in the class body is one list. `self.members.append(x)` does not assign to `self.members`, it reads it, finds the class's list and changes that list for every instance. Create per-object containers in `__init__`.
+
+(Properties, below, are the one exception to "instance first": they live on the class and take priority, which is what lets a property check every assignment.)
+
+<Callout kind="warn" title="Watch out">
+Python lets you set any attribute on almost any object at any time, so `ayesha.mraks = []`, a typo, quietly creates a new attribute and leaves the real `marks` unchanged. Set every attribute an object will have in `__init__`, read the class's `__init__` to learn what it holds, and let a linter or type checker catch names that appear nowhere else.
+</Callout>
+
+### Dunder methods: the data model
+
+Python's operators and built-in functions are calls to specially named methods. Defining them is how a class joins in:
+
+| You write | Python calls | Typical use |
+|---|---|---|
+| `repr(x)`, the shell, lists | `x.__repr__()` | an unambiguous form, ideally code that rebuilds `x` |
+| `print(x)`, `str(x)`, f-strings | `x.__str__()` | a readable form; falls back to `__repr__` |
+| `x == y` | `x.__eq__(y)` | equality; the default is "same object" |
+| `x < y` | `x.__lt__(y)` | ordering, needed by `sorted`, `min` and `max` |
+| `hash(x)`, set member, dict key | `x.__hash__()` | must agree with `__eq__` |
+| `len(x)` | `x.__len__()` | size |
+| `x[i]` | `x.__getitem__(i)` | indexing; also makes `x` iterable |
+| `for a in x` | `x.__iter__()` | iteration (lesson P11) |
+| `x + y`, `x * y`, `x @ y` | `x.__add__(y)`, `x.__mul__(y)`, `x.__matmul__(y)` | arithmetic |
+| `3 * x` when `int` does not know `x` | `x.__rmul__(3)` | the reflected operation |
+| `bool(x)`, `if x:` | `x.__bool__()`, else `x.__len__()` | truth |
+| `x(...)` | `x.__call__(...)` | objects that act like functions |
+| `with x:` | `x.__enter__()`, `x.__exit__(...)` | context managers (lesson P9) |
+
+A binary operator such as `a + b` first tries `a.__add__(b)`. If that method is missing or returns the special value `NotImplemented`, Python tries `b.__radd__(a)`, and only if both fail does it raise `TypeError`. Returning `NotImplemented` for types you do not handle, rather than raising, is what gives the other operand its chance.
+
+Two rules keep equality and hashing consistent. Objects that compare equal must have equal hashes, because sets and dictionaries find things by hash first. And when a class defines `__eq__`, Python sets its `__hash__` to `None`, making it unhashable, until you define a `__hash__` from the same fields. Only hash objects whose fields will not change while they are in a set or used as a key.
+
+<Callout kind="core" title="Under the hood">
+This is how NumPy and PyTorch feel like built-in maths. `np.ndarray` and `torch.Tensor` are classes whose `__add__`, `__mul__` and `__matmul__` run fast compiled loops, so `X @ w + b` calls three methods. A PyTorch model is a class that inherits from `nn.Module`: its `__init__` creates the layers and stores them as attributes (composition), you write `forward`, and calling `model(x)` runs `nn.Module.__call__`, which calls your `forward` along with PyTorch's own bookkeeping. `nn.Module` also defines `__setattr__`, so assigning a layer to `self.fc` registers its parameters for the optimiser. Everything in this lesson is in use on every line of a deep learning script.
+</Callout>
+
+### Properties, class methods and static methods
+
+An attribute that needs checking or computing can become a **property**. To the caller, `t.celsius` still looks like an attribute; behind it, a getter method runs on every read and a setter on every write. That lets you start with a plain attribute and add validation later without changing any code that uses the class, which is why Python code does not write `get_celsius()` and `set_celsius()` methods. A property with no setter is read-only.
+
+Python has no truly private attributes. A single leading underscore, `_balance`, is a convention meaning "internal: do not use from outside". Two leading underscores, `__balance`, makes Python rename the attribute to `_Account__balance` inside the class, which avoids accidental clashes with subclasses but is not security.
+
+- A **class method**, marked `@classmethod`, receives the class as its first argument, `cls`. Its main use is alternative constructors, such as `Temperature.from_fahrenheit(98.6)`, `dict.fromkeys(...)` or `pd.DataFrame.from_records(...)`.
+- A **static method**, marked `@staticmethod`, receives neither the instance nor the class. It is a plain function kept on the class because it belongs with it.
+
+### Inheritance
+
+`class Savings(Account):` makes `Savings` a **subclass** of `Account`. It inherits every method and can add new ones or **override** existing ones by defining a method with the same name. `super().method(...)` calls the parent's version, most often in `__init__` so that the parent sets up its part of the object. A subclass instance passes `isinstance(x, Account)`, so it can be used anywhere an `Account` is expected. That promise is the test for using inheritance: if some code works with an `Account`, it should still work when handed a `Savings`. (This is the Liskov substitution principle.)
+
+Code that calls one method name on many kinds of object, each with its own version, is **polymorphic**. Python takes this further than most languages with **duck typing**: a function that calls `obj.area()` works for any object with an `area` method, whether or not it inherits from anything. scikit-learn relies on this. Every estimator has `fit` and `predict`, which is why `Pipeline`, `GridSearchCV` and `cross_val_score` accept any of them, including classes you write.
+
+To force subclasses to supply a method, the base class can raise `NotImplementedError` in it, or inherit from `abc.ABC` and mark the method `@abstractmethod`, which makes the base class impossible to instantiate. A class can also inherit from several parents; Python then orders them in the MRO with an algorithm called C3 linearisation, and `super()` follows that order. Multiple inheritance is mostly used for small "mixin" classes that each add one ability.
+
+### Inheritance versus composition
+
+Inheritance is the strongest link two classes can have. A subclass depends on the parent's internal details, gets every method the parent has whether it wants them or not, and must keep the parent's promises. A stack that inherits from `list` gets `insert` and `sort`, which break the rule that a stack is only touched at the top. **Composition**, holding another object as an attribute and calling it, avoids all of that: the outer class exposes only what it chooses, and the part can be replaced by anything with the same methods. A common rule of thumb is "prefer composition to inheritance", and use inheritance for true *is a* relationships, often with a parent designed for it, such as `nn.Module`, `Exception` or an abstract base class.
+
+### Dataclasses
+
+`@dataclass` writes the routine methods of a class that mainly holds data. From annotated fields such as `title: str` and `pages: int`, it generates `__init__`, `__repr__` and `__eq__`. Options add more: `order=True` generates comparisons that compare the fields as a tuple, in order, and `frozen=True` makes instances immutable and hashable. A field with a mutable default must use `field(default_factory=list)`, and `__post_init__` is where validation goes. The annotations are not checked at runtime: `Book("x", "y", "many pages")` is accepted, though a type checker would flag it. For data that must be validated from outside sources, libraries such as pydantic do check types.
+
+## <span class="sec-tag">The code</span>Object-oriented Python in practice
+
+Run the cells in order; later cells use names from earlier ones.
+
+<Run title="1. Classes and instances">
+
+```python
+class Student:
+    """One student and their marks."""
+    school = "Dhaka College"                      # a class attribute: shared by every Student
+
+    def __init__(self, name, marks):              # runs when you call Student(...)
+        self.name = name                          # instance attributes: one set per object
+        self.marks = list(marks)
+
+    def average(self):                            # a method: a function stored on the class
+        return sum(self.marks) / len(self.marks)
+
+ayesha = Student("Ayesha", [88, 92, 79])
+rafi = Student("Rafi", [65, 72])
+
+print(type(ayesha).__name__, "|", isinstance(ayesha, Student), "|", ayesha is rafi)
+print(ayesha.name, ayesha.marks, round(ayesha.average(), 2))
+print(rafi.name, rafi.marks, rafi.average())
+print("instance dict:", ayesha.__dict__)
+print("school:", ayesha.school, "| in the instance dict?", "school" in ayesha.__dict__)
+
+ayesha.marks.append(95)                           # each object has its own list
+print(ayesha.marks, rafi.marks)
+ayesha.nickname = "Ayu"                           # you can add attributes later, but it is rarely wise
+print(sorted(ayesha.__dict__), "| rafi has it?", hasattr(rafi, "nickname"))
+print(ayesha)                                     # the default way an object prints
+```
+
+</Run>
+
+`class Student:` makes a new type. Calling it, `Student("Ayesha", [88, 92, 79])`, creates an empty object and passes it to `__init__` as `self`, which fills in its attributes. The two students are separate objects of the same type: `ayesha is rafi` is `False`, and each has its own `name` and `marks`. The `average` method runs on whichever object it is called on.
+
+`__dict__` shows what an instance actually stores: only `name` and `marks`. `school` is not there, yet `ayesha.school` works, because Python looks on the class when the instance does not have the name. Appending to Ayesha's list leaves Rafi's alone, because `__init__` made a new list for each (`list(marks)` also copies the list passed in, so the caller's list is never changed by accident). Python lets you add an attribute such as `nickname` to one object at any time, which is why a typo like `ayesha.mark = ...` silently creates a new attribute instead of raising an error. The last line shows how an object prints when its class says nothing about it: the type and a memory address, which will differ on every run. Cell 3 fixes that.
+
+<Run title="2. Methods, self and class attributes">
+
+```python
+print(ayesha.average())                           # the usual way to call a method
+print(Student.average(ayesha))                    # exactly the same call, spelled out
+m = ayesha.average                                # a bound method remembers its object
+print(m, "->", m())
+
+Student.school = "Notre Dame College"             # change the class attribute ...
+print(ayesha.school, "|", rafi.school)            # ... and both instances see it
+rafi.school = "Rajuk College"                     # assigning through an instance makes a new instance attribute
+print(ayesha.school, "|", rafi.school, "|", "school" in rafi.__dict__)
+del rafi.school                                   # remove it, and the class value shows through again
+print(rafi.school)
+
+class Team:
+    members = []                                  # a mutable class attribute: one list for ALL teams
+    def add(self, name):
+        self.members.append(name)
+
+red, blue = Team(), Team()
+red.add("Ayesha"); blue.add("Rafi")
+print("red:", red.members, "| blue:", blue.members, "| same list?", red.members is blue.members)
+
+class FixedTeam:
+    def __init__(self):
+        self.members = []                         # made in __init__: one list per team
+    def add(self, name):
+        self.members.append(name)
+
+red, blue = FixedTeam(), FixedTeam()
+red.add("Ayesha"); blue.add("Rafi")
+print("red:", red.members, "| blue:", blue.members)
+```
+
+</Run>
+
+`ayesha.average()` is shorthand for `Student.average(ayesha)`: Python finds the function on the class and passes the object as the first argument, which is all `self` is. The name `self` is only a convention, but every Python programmer uses it. `ayesha.average` without brackets is a **bound method**, a small object that remembers both the function and the instance, so it can be stored and called later.
+
+Changing `Student.school` changes what every instance sees, because none of them stores its own copy. Assigning `rafi.school = ...` does **not** change the class: it creates an attribute on Rafi alone that hides the class value, and deleting it lets the class value show through again. The `Team` class shows the classic bug that follows from this. `members = []` in the class body makes one list shared by every team, and `self.members.append` reaches that shared list, so both teams end up with both players. Creating the list in `__init__` gives each team its own.
+
+<Run title="3. Dunder methods: printing, comparing and hashing">
+
+```python
+from functools import total_ordering
+
+@total_ordering                                   # writes <=, > and >= from __eq__ and __lt__
+class Money:
+    def __init__(self, amount, currency="BDT"):
+        self.amount = round(amount, 2)
+        self.currency = currency
+
+    def __repr__(self):                           # for developers: unambiguous
+        return f"Money({self.amount!r}, {self.currency!r})"
+
+    def __str__(self):                            # for people: readable
+        return f"{self.amount:,.2f} {self.currency}"
+
+    def __eq__(self, other):
+        if not isinstance(other, Money):
+            return NotImplemented                 # "I don't know how": let Python try the other side
+        return (self.amount, self.currency) == (other.amount, other.currency)
+
+    def __lt__(self, other):
+        if not isinstance(other, Money) or other.currency != self.currency:
+            return NotImplemented
+        return self.amount < other.amount
+
+    def __hash__(self):                           # equal objects must have equal hashes
+        return hash((self.amount, self.currency))
+
+    def __bool__(self):
+        return self.amount != 0
+
+price = Money(1250.5)
+print(repr(price), "|", str(price), "|", f"{price}", "|", [price])
+print(Money(10) == Money(10.0), Money(10) == Money(10, "USD"), Money(10) == 10)
+print(Money(5) < Money(7), Money(7) >= Money(5), max(Money(3), Money(9), Money(4)))
+print(sorted([Money(300), Money(25), Money(120)]))
+print(len({Money(10), Money(10.0), Money(20)}), "distinct amounts in the set")
+print(bool(Money(0)), bool(price))
+try:
+    Money(5) < Money(5, "USD")
+except TypeError as err:
+    print("TypeError:", err)
+
+class Plain:
+    pass
+a, b = Plain(), Plain()
+print(a == b, a == a)                             # without __eq__, == means "is the same object"
+```
+
+</Run>
+
+Methods with double underscores, "dunder" methods, are how a class plugs into Python's own syntax. `__repr__` is what you see in the shell, in lists and in debuggers, and the convention is that it looks like the code that would rebuild the object. `__str__` is what `print` and f-strings use, and here it shows the amount with thousands separators.
+
+`__eq__` decides `==`. Returning `NotImplemented` for a type it does not understand tells Python to try the other side, and when neither side knows, `==` falls back to "same object?", so `Money(10) == 10` is `False` instead of an error. `__lt__` makes `<` work, and `@total_ordering` fills in `<=`, `>` and `>=` from it, which is enough for `max` and `sorted`. Comparing taka with dollars returns `NotImplemented` from both sides, so Python raises `TypeError`, which is right: there is no sensible answer. Because `__eq__` is defined, Python removes the default `__hash__`, so the class defines one from the same fields. Equal objects then have equal hashes, and the set keeps one `Money(10)`. `__bool__` makes zero money count as false. The `Plain` class at the end has none of this, so two empty objects are not equal.
+
+<Run title="4. A Vector class">
+
+```python
+import math
+
+class Vector:
+    """A vector of numbers that supports +, -, * by a number, dot product, len and abs."""
+    def __init__(self, *components):
+        self.c = tuple(float(x) for x in components)
+
+    def __repr__(self):
+        return f"Vector{self.c}"
+
+    def __len__(self):                            # len(v): the number of components
+        return len(self.c)
+
+    def __getitem__(self, i):                     # v[i], and it also makes v iterable
+        return self.c[i]
+
+    def __eq__(self, other):
+        return isinstance(other, Vector) and self.c == other.c
+
+    def _check(self, other):
+        if not isinstance(other, Vector):
+            return False
+        if len(other) != len(self):
+            raise ValueError(f"lengths differ: {len(self)} and {len(other)}")
+        return True
+
+    def __add__(self, other):                     # v + w
+        if not self._check(other):
+            return NotImplemented
+        return Vector(*(a + b for a, b in zip(self, other)))
+
+    def __sub__(self, other):                     # v - w
+        if not self._check(other):
+            return NotImplemented
+        return Vector(*(a - b for a, b in zip(self, other)))
+
+    def __mul__(self, k):                         # v * 3
+        if isinstance(k, (int, float)):
+            return Vector(*(k * a for a in self))
+        return NotImplemented
+
+    __rmul__ = __mul__                            # 3 * v: Python asks the right-hand side
+
+    def __matmul__(self, other):                  # v @ w: the dot product, as in NumPy
+        if not self._check(other):
+            return NotImplemented
+        return sum(a * b for a, b in zip(self, other))
+
+    def __abs__(self):                            # abs(v): the length of the arrow
+        return math.sqrt(self @ self)
+
+    def __neg__(self):
+        return -1 * self
+
+v, w = Vector(3, 4), Vector(1, -2)
+print(v, w, "| len:", len(v), "| v[0]:", v[0], "| list:", list(v))
+print("v + w =", v + w, "| v - w =", v - w, "| -w =", -w)
+print("v * 2 =", v * 2, "| 0.5 * v =", 0.5 * v)
+print("v @ w =", v @ w, "| abs(v) =", abs(v))
+print("unit vector:", v * (1 / abs(v)), "length", abs(v * (1 / abs(v))))
+print(v + w == Vector(4, 2), "| x, y = v:", *v)
+for bad in ["v + 5", "Vector(1, 2) + Vector(1, 2, 3)", "v * w"]:
+    try:
+        eval(bad)
+    except (TypeError, ValueError) as err:
+        print(f"{bad:32} {type(err).__name__}: {err}")
+```
+
+</Run>
+
+This is the first part of the project: a vector that behaves like a built-in number type. `__len__` makes `len(v)` work, and `__getitem__` makes `v[0]` work. Python also uses `__getitem__` to loop over an object that has no `__iter__`, which is why `list(v)`, `zip(self, other)` and `x, y = v` all work without more code.
+
+`v + w` calls `v.__add__(w)`. `v * 2` calls `v.__mul__(2)`, but `0.5 * v` first asks the float, whose `__mul__` does not know vectors and returns `NotImplemented`, so Python then calls `v.__rmul__(0.5)`, the "reflected" version. Setting `__rmul__ = __mul__` reuses the same code. `@` is the matrix multiplication operator, the one NumPy and PyTorch use, so the dot product goes there: (3)(1) + (4)(−2) = −5. `abs(v)` is the length, √(3² + 4²) = 5, and scaling by 1/5 gives a unit vector, printed with the usual floating-point fuzz in its first component. The last three lines show the three kinds of failure: adding a number is not defined, so Python's `TypeError` names both types; vectors of different lengths raise our own `ValueError` with the reason; and `v * w` is deliberately left undefined, because "multiply two vectors" could mean several different things.
+
+<Run title="5. Properties, class methods and static methods">
+
+```python
+class Temperature:
+    def __init__(self, celsius):
+        self.celsius = celsius                    # goes through the setter below, so it is checked
+
+    @property
+    def celsius(self):                            # read with t.celsius, no brackets
+        return self._celsius
+
+    @celsius.setter
+    def celsius(self, value):                     # runs on t.celsius = value
+        if value < -273.15:
+            raise ValueError(f"{value} °C is below absolute zero")
+        self._celsius = float(value)
+
+    @property
+    def fahrenheit(self):                         # computed from celsius every time; no setter, so read-only
+        return self._celsius * 9 / 5 + 32
+
+    @classmethod
+    def from_fahrenheit(cls, f):                  # another way to build one: gets the class, not an instance
+        return cls((f - 32) * 5 / 9)
+
+    @staticmethod
+    def is_fever(celsius):                        # a plain function that lives on the class
+        return celsius >= 38.0
+
+    def __repr__(self):
+        return f"Temperature({self._celsius:.1f} °C)"
+
+t = Temperature(36.6)
+print(t, "|", t.celsius, "°C =", round(t.fahrenheit, 2), "°F")
+t.celsius = 39.2
+print(t, "| fever?", Temperature.is_fever(t.celsius))
+print(Temperature.from_fahrenheit(212), Temperature.from_fahrenheit(98.6))
+for action in ["t.celsius = -300", "t.fahrenheit = 100", "Temperature(-500)"]:
+    try:
+        exec(action)
+    except (ValueError, AttributeError) as err:
+        print(f"{action:20} {type(err).__name__}: {err}")
+print("still", t, "| stored as:", t.__dict__)
+print(type(Temperature.__dict__["celsius"]).__name__, type(Temperature.__dict__["from_fahrenheit"]).__name__)
+```
+
+</Run>
+
+`@property` turns a method into something read like an attribute: `t.celsius`, no brackets. The matching `@celsius.setter` runs on every assignment, including the one inside `__init__`, so the check against absolute zero cannot be skipped. The value itself is kept in `_celsius`. The leading underscore is a convention meaning "internal, use the property instead"; Python does not enforce it. `fahrenheit` has no setter, so it is computed on demand and assigning to it raises `AttributeError`. Every failure left `t` at its last valid value.
+
+`@classmethod` receives the class, `cls`, instead of an instance, which makes it the standard way to offer another constructor: `Temperature.from_fahrenheit(212)` builds a 100 °C object. (Using `cls` rather than writing `Temperature` means a subclass calling it gets an instance of the subclass.) `@staticmethod` receives neither, so it is just a function that is grouped with the class because it belongs with it. The last line shows that these decorators really do store different kinds of objects on the class.
+
+<Run title="6. Inheritance, duck typing and composition">
+
+```python
+class Shape:
+    def __init__(self, name):
+        self.name = name
+    def area(self):
+        raise NotImplementedError("each shape must define area()")
+    def describe(self):                           # written once, works for every subclass
+        return f"{self.name} with area {self.area():.2f}"
+
+class Rectangle(Shape):                           # a Rectangle IS a Shape
+    def __init__(self, w, h):
+        super().__init__("rectangle")             # let the parent set up its part
+        self.w, self.h = w, h
+    def area(self):
+        return self.w * self.h
+
+class Square(Rectangle):
+    def __init__(self, side):
+        super().__init__(side, side)
+        self.name = "square"
+
+class Circle(Shape):
+    def __init__(self, r):
+        super().__init__("circle")
+        self.r = r
+    def area(self):
+        return math.pi * self.r ** 2
+
+shapes = [Rectangle(3, 4), Square(2), Circle(1)]
+for s in shapes:
+    print(s.describe())                           # one call, three different area() methods
+print([c.__name__ for c in Square.__mro__])
+print(isinstance(Square(1), Rectangle), isinstance(Square(1), Shape), issubclass(Circle, Rectangle))
+try:
+    Shape("blob").describe()
+except NotImplementedError as err:
+    print("NotImplementedError:", err)
+
+# Duck typing: anything with an area() method works, whether or not it inherits from Shape
+class Field:
+    def __init__(self, acres): self.acres = acres
+    def area(self): return self.acres * 4046.86
+    def describe(self): return f"field with area {self.area():.2f}"
+print("total area:", round(sum(s.area() for s in shapes + [Field(0.5)]), 2))
+
+# Composition: a Pipeline HAS a scaler and a model, instead of being one
+class Scaler:
+    def fit(self, xs):
+        self.lo, self.hi = min(xs), max(xs); return self
+    def transform(self, xs):
+        return [(x - self.lo) / (self.hi - self.lo) for x in xs]
+
+class ThresholdModel:
+    def __init__(self, cut): self.cut = cut
+    def predict(self, xs): return [int(x >= self.cut) for x in xs]
+
+class Pipeline:
+    def __init__(self, scaler, model):
+        self.scaler, self.model = scaler, model   # parts, which can be swapped
+    def fit(self, xs):
+        self.scaler.fit(xs); return self
+    def predict(self, xs):
+        return self.model.predict(self.scaler.transform(xs))
+
+pipe = Pipeline(Scaler(), ThresholdModel(0.5)).fit([40, 55, 70, 85, 100])
+print(pipe.predict([45, 70, 95]), "| swap the model:", Pipeline(pipe.scaler, ThresholdModel(0.9)).predict([45, 70, 95]))
+```
+
+</Run>
+
+`Rectangle(Shape)` means a rectangle is a shape: it inherits `describe` and supplies its own `area`. `super().__init__("rectangle")` runs the parent's `__init__` so the parent's part of the object is set up too; forgetting it is a common bug, and the object then lacks `name`. `Square` inherits from `Rectangle` and only fixes the two sides to be equal. The loop calls one method, `describe`, and each object runs its own `area`: this is **polymorphism**. `__mro__` is the method resolution order, the list of classes Python searches for a method, from the most specific to `object`. The base `Shape.area` raises `NotImplementedError`, so forgetting to write `area` in a new shape fails loudly.
+
+`Field` does not inherit from `Shape`, yet the total area works, because the code only calls `.area()`. Python cares what an object can do, not what it inherits from: "if it walks like a duck". The `Pipeline` is **composition**: it holds a scaler and a model and passes the work to them. It is not a kind of scaler, so it should not inherit from one, and holding the parts lets you swap the model, here a stricter threshold, without touching anything else. scikit-learn's `Pipeline`, which you met in the machine learning lessons, is built the same way.
+
+<Run title="7. Dataclasses">
+
+```python
+from dataclasses import dataclass, field, asdict, replace
+
+@dataclass
+class Book:
+    title: str
+    author: str
+    pages: int
+    tags: list = field(default_factory=list)      # a fresh list for each book
+    rating: float = 0.0
+
+b1 = Book("Padma Nadir Majhi", "Manik Bandopadhyay", 168, ["novel"])
+b2 = Book("Padma Nadir Majhi", "Manik Bandopadhyay", 168, ["novel"])
+print(b1)                                         # __repr__ written for you
+print(b1 == b2, b1 is b2)                         # and __eq__, field by field
+b1.tags.append("classic")
+print(b1.tags, Book("x", "y", 1).tags)            # each book got its own list
+print(asdict(b1))
+
+@dataclass(frozen=True, order=True)               # frozen: cannot change; order: <, sorted, max
+class Version:
+    major: int
+    minor: int
+    patch: int = 0
+
+    def __str__(self):
+        return f"{self.major}.{self.minor}.{self.patch}"
+
+vs = [Version(2, 1), Version(1, 13, 2), Version(2, 0, 7), Version(1, 9)]
+print([str(v) for v in sorted(vs)], "| newest:", max(vs))
+print(Version(1, 9) < Version(1, 13), "| as strings:", "1.9" < "1.13")
+v = Version(3, 2)
+try:
+    v.minor = 5
+except AttributeError as err:                     # FrozenInstanceError is a kind of AttributeError
+    print(type(err).__name__, "->", err)
+print(replace(v, minor=5), "| original unchanged:", v, "| hashable:", len({v, Version(3, 2)}))
+
+@dataclass
+class Config:
+    lr: float = 0.01
+    epochs: int = 10
+    def __post_init__(self):                      # runs after the generated __init__: validate here
+        if self.lr <= 0:
+            raise ValueError("lr must be positive")
+print(Config(), Config(epochs=50))
+try:
+    Config(lr=-1)
+except ValueError as err:
+    print("ValueError:", err)
+```
+
+</Run>
+
+A class that mainly stores data needs the same boilerplate every time: an `__init__` that copies each argument, a `__repr__` and an `__eq__`. `@dataclass` writes them from the annotated fields. `Book` gets an `__init__` with the fields in order, a readable repr, and an `==` that compares field by field, so two books with the same data are equal though they are different objects. A list default must use `field(default_factory=list)`, which calls `list()` for every new book; a plain `= []` would be the shared-list bug from cell 2, and dataclasses refuse it with an error. `asdict` gives a dictionary, ready for `json.dumps`.
+
+`frozen=True` makes instances read-only and hashable, and `order=True` compares them as tuples of their fields in order, so versions sort correctly: 1.9 comes before 1.13, which string comparison gets wrong. `replace` makes a changed copy. `__post_init__` runs after the generated `__init__`, so validation goes there. PyTorch and Hugging Face use dataclasses for exactly this kind of configuration object.
+
+<Run title="8. Project: a bank-account model">
+
+```python
+from datetime import date
+
+class InsufficientFunds(Exception):
+    pass
+
+class Account:
+    _next_number = 1001                           # shared counter for account numbers
+
+    def __init__(self, owner, opening=0.0):
+        self.owner = owner
+        self.number = Account._next_number
+        Account._next_number += 1
+        self._balance = 0.0
+        self.history = []                         # (date, kind, amount, balance after)
+        if opening:
+            self.deposit(opening, when=date(2025, 1, 1))
+
+    @property
+    def balance(self):                            # read-only from outside: only methods change it
+        return round(self._balance, 2)
+
+    def _record(self, kind, amount, when):
+        self.history.append((when, kind, round(amount, 2), self.balance))
+
+    def deposit(self, amount, when=date(2025, 1, 1)):
+        if amount <= 0:
+            raise ValueError("deposit must be positive")
+        self._balance += amount
+        self._record("deposit", amount, when)
+
+    def limit(self):                              # how far the balance may go: 0 for a plain account
+        return 0.0
+
+    def withdraw(self, amount, when=date(2025, 1, 1)):
+        if amount <= 0:
+            raise ValueError("withdrawal must be positive")
+        if self._balance - amount < -self.limit():
+            raise InsufficientFunds(f"{self.owner} has {self.balance:,.2f}, cannot take {amount:,.2f}")
+        self._balance -= amount
+        self._record("withdraw", amount, when)
+
+    def __repr__(self):
+        return f"{type(self).__name__}(#{self.number}, {self.owner}, {self.balance:,.2f})"
+
+class Savings(Account):
+    def __init__(self, owner, opening=0.0, rate=0.06):
+        super().__init__(owner, opening)
+        self.rate = rate
+    def add_interest(self, months, when):        # simple monthly interest on the current balance
+        interest = self._balance * self.rate / 12 * months
+        self.deposit(interest, when)
+        return round(interest, 2)
+
+class Current(Account):
+    def __init__(self, owner, opening=0.0, overdraft=5000):
+        super().__init__(owner, opening)
+        self.overdraft = overdraft
+    def limit(self):                              # override: may go below zero, up to the overdraft
+        return self.overdraft
+
+class Bank:                                       # composition: a bank HAS accounts
+    def __init__(self, name):
+        self.name, self.accounts = name, {}
+    def open(self, kind, owner, *args, **kwargs):
+        acc = kind(owner, *args, **kwargs)
+        self.accounts[acc.number] = acc
+        return acc
+    def transfer(self, src, dst, amount, when):
+        src.withdraw(amount, when)                # if this raises, nothing has moved
+        dst.deposit(amount, when)
+    def __len__(self):
+        return len(self.accounts)
+    def total(self):
+        return round(sum(a.balance for a in self.accounts.values()), 2)
+
+bank = Bank("Padma Bank")
+mitu = bank.open(Savings, "Mitu", 20000, rate=0.06)
+rafi = bank.open(Current, "Rafi", 3000, overdraft=5000)
+print(mitu, rafi, "| accounts:", len(bank), "| total:", bank.total())
+
+bank.transfer(mitu, rafi, 2500, date(2025, 2, 3))
+rafi.withdraw(7000, date(2025, 2, 10))            # takes Rafi below zero, inside the overdraft
+print("interest added:", mitu.add_interest(3, date(2025, 4, 30)))
+print(mitu, rafi, "| total:", bank.total())
+
+for attempt in [lambda: rafi.withdraw(4000, date(2025, 3, 1)),
+                lambda: bank.transfer(mitu, rafi, 50000, date(2025, 3, 2)),
+                lambda: mitu.deposit(-10)]:
+    try:
+        attempt()
+    except (InsufficientFunds, ValueError) as err:
+        print(type(err).__name__ + ":", err)
+try:
+    mitu.balance = 1_000_000
+except AttributeError as err:
+    print("AttributeError:", err)
+
+print("Mitu's statement:")
+for when, kind, amount, after in mitu.history:
+    print(f"  {when}  {kind:8} {amount:>10,.2f}  balance {after:>10,.2f}")
+print("unchanged after the failures:", mitu, rafi)
+```
+
+</Run>
+
+The project puts the lesson together. `Account` keeps the balance in `_balance` and exposes it through a read-only `balance` property, so the only way to change money is through `deposit` and `withdraw`, which check their input and write each change to `history`. That is **encapsulation**: the class guards a rule, "the balance only moves through recorded transactions", that the rest of the program can rely on. A class attribute hands out account numbers.
+
+`Savings` adds interest. `Current` changes only `limit()`, and the inherited `withdraw` asks `self.limit()`, so a current account may go into its overdraft without `withdraw` being rewritten. This is the **template method** pattern: the parent fixes the steps and a subclass changes one of them. `Bank` uses composition: it holds the accounts in a dictionary and moves money between them. `transfer` withdraws first, so if the withdrawal raises, no money has been deposited anywhere.
+
+Mitu transferred 2,500 taka to Rafi, Rafi drew 7,000 from a 5,500 balance and went to −1,500 inside his overdraft, and three months' interest at 6% a year added 17,500 × 0.06 / 12 × 3 = 262.50 taka. The total held by the bank fell from 23,000 to 16,262.50: the 7,000 left the bank as cash and 262.50 came in as interest. Every failed operation raised a specific error and left both balances unchanged, and the statement lists exactly three transactions.
+## Check yourself
+
+<div class="quiz" data-q="objectOriented"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Predict the output
+
+Without running anything, work out what each `print` shows.
+
+```python
+from dataclasses import dataclass
+
+class Counter:
+    count = 0
+    def __init__(self):
+        Counter.count += 1
+        self.id = Counter.count
+
+a, b, c = Counter(), Counter(), Counter()
+print(a.id, c.id, a.count)
+a.count = 100
+print(Counter.count, a.count, b.count)
+
+class P:
+    def hello(self): return "P"
+class Q(P):
+    def hello(self): return "Q+" + super().hello()
+print(Q().hello(), P().hello())
+
+@dataclass
+class Pt:
+    x: int
+    y: int = 0
+print(Pt(1) == Pt(1, 0), Pt(2))
+```
+
+<details>
+<summary>Show the answer</summary>
+
+The first line is `1 3 3`. Each `__init__` adds one to the class attribute and stores the new value on the instance, so the ids are 1, 2 and 3, and `a.count` finds the class value, 3.
+
+The second line is `3 100 3`. `a.count = 100` creates an attribute on `a` alone; the class still says 3, and `b` still reads the class.
+
+The third line is `Q+P P`: `Q` overrides `hello` and uses `super()` to call the parent's version.
+
+The last line is `True Pt(x=2, y=0)`: the dataclass compares fields, and `y` defaults to 0. In our run all four lines matched exactly.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>A Polynomial class
+
+Write `Polynomial(*coeffs)`, storing coefficients lowest power first, so `Polynomial(1, 2, 3)` is 1 + 2x + 3x². Give it `degree()`, `p(x)` to evaluate it (use `__call__`), `+` and `*` with another polynomial or a number on either side, `==`, a `derivative()` method, and a `__repr__` that prints `3x^2 + 2x + 1`. Check that the derivative of p × q at x = 1 matches p'(1)q(1) + p(1)q'(1), the product rule.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+class Polynomial:
+    """c0 + c1*x + c2*x^2 + ..., stored lowest power first."""
+    def __init__(self, *coeffs):
+        coeffs = list(coeffs) or [0]
+        while len(coeffs) > 1 and coeffs[-1] == 0:   # drop trailing zeros: 1 + 0x^2 is just 1
+            coeffs.pop()
+        self.c = tuple(coeffs)
+
+    def degree(self):
+        return len(self.c) - 1
+
+    def __call__(self, x):                           # p(x), by Horner's rule
+        total = 0
+        for a in reversed(self.c):
+            total = total * x + a
+        return total
+
+    def __add__(self, other):
+        if isinstance(other, (int, float)):
+            other = Polynomial(other)
+        if not isinstance(other, Polynomial):
+            return NotImplemented
+        n = max(len(self.c), len(other.c))
+        a = self.c + (0,) * (n - len(self.c))
+        b = other.c + (0,) * (n - len(other.c))
+        return Polynomial(*(x + y for x, y in zip(a, b)))
+    __radd__ = __add__
+
+    def __mul__(self, other):
+        if isinstance(other, (int, float)):
+            other = Polynomial(other)
+        if not isinstance(other, Polynomial):
+            return NotImplemented
+        out = [0] * (len(self.c) + len(other.c) - 1)
+        for i, a in enumerate(self.c):
+            for j, b in enumerate(other.c):
+                out[i + j] += a * b
+        return Polynomial(*out)
+    __rmul__ = __mul__
+
+    def __eq__(self, other):
+        return isinstance(other, Polynomial) and self.c == other.c
+
+    def derivative(self):
+        return Polynomial(*(i * a for i, a in enumerate(self.c) if i > 0))
+
+    def __repr__(self):
+        terms = []
+        for i, a in reversed(list(enumerate(self.c))):
+            if a == 0 and len(self.c) > 1:
+                continue
+            k = "" if a == 1 and i > 0 else "-" if a == -1 and i > 0 else f"{a}"
+            terms.append(f"{a}" if i == 0 else f"{k}x" if i == 1 else f"{k}x^{i}")
+        return " + ".join(terms).replace("+ -", "- ")
+
+p = Polynomial(1, 2, 3)                  # 1 + 2x + 3x^2
+q = Polynomial(-1, 1)                    # -1 + x
+print(p, "|", q, "| degree", p.degree())
+print("p(2) =", p(2), "| q(5) =", q(5))
+print("p + q =", p + q, "| p * q =", p * q, "| 2 * p =", 2 * p, "| p + 4 =", p + 4)
+print("p' =", p.derivative(), "| (p*q)' at x=1:", (p * q).derivative()(1))
+print(Polynomial(1, 0, 0) == Polynomial(1), Polynomial(1, 1) * Polynomial(1, -1))
+```
+
+Multiplying collects each product of terms into the power `i + j`. Horner's rule evaluates 1 + 2x + 3x² as 1 + x(2 + x·3), one multiplication per coefficient. Because `__radd__` and `__rmul__` reuse the forward methods, `2 * p` and `4 + p` work too. In our run p(2) was 17, p × q printed `3x^3 - x^2 - x - 1`, and (p × q)'(1) was 6, which matches the product rule: p'(1)q(1) + p(1)q'(1) = 8 × 0 + 6 × 1 = 6. `(1 + x)(1 − x)` printed `-x^2 + 1`.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>A stack, by inheritance and by composition
+
+Write a stack twice: `ListStack(list)`, which inherits from `list` and adds `push` and `peek`, and `Stack`, which holds a list in an attribute and offers only `push`, `pop`, `peek` and `len`. Push 1, 2 and 3 onto each, then find an inherited `list` method that breaks the rule "only the top item is ever added or removed". Which design would you use, and why?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+class ListStack(list):                    # inheritance: a stack IS a list
+    def push(self, x): self.append(x)
+    def peek(self): return self[-1]
+
+class Stack:                              # composition: a stack HAS a list
+    def __init__(self): self._items = []
+    def push(self, x): self._items.append(x)
+    def pop(self): return self._items.pop()
+    def peek(self): return self._items[-1]
+    def __len__(self): return len(self._items)
+    def __repr__(self): return f"Stack({self._items})"
+
+s = ListStack()
+for x in [1, 2, 3]:
+    s.push(x)
+s.insert(0, 99)                           # inherited, and it breaks "only touch the top"
+s.sort(reverse=True)                      # so does this
+print(s, "| top now:", s.peek())
+
+t = Stack()
+for x in [1, 2, 3]:
+    t.push(x)
+print(t, "| top:", t.peek(), "| size:", len(t))
+for name in ["insert", "sort", "__getitem__"]:
+    print(name, "available on Stack?", hasattr(t, name))
+```
+
+`ListStack` inherits every list method, and several of them, `insert`, `sort`, `remove`, `reverse` and indexing, reach into the middle. In our run, `insert(0, 99)` and `sort` turned the stack into `[99, 3, 2, 1]` with 1 on top, though 3 was the last item pushed. The composed `Stack` exposes only the four operations a stack has, so none of those methods exist on it. Use composition: a stack is not a list that happens to have `push`, it is a different type that uses a list to store its items, and keeping the list in `_items` means you could later switch to `collections.deque` without changing any code that uses `Stack`.
+
+</details>
+</div>
+
+## Summary
+
+- A **class** defines a new type: data in attributes plus the methods that work on it. Calling the class creates an **instance** and runs `__init__` on it.
+- A method is a function stored on the class. `obj.method()` is `Class.method(obj)`, and `self` is that object.
+- Attribute lookup checks the instance, then the class, then the parent classes in `__mro__` order. Assigning through an instance never changes the class, and a mutable class attribute is shared by every instance, so create per-object lists and dictionaries in `__init__`.
+- **Dunder methods** connect your class to Python's syntax: `__repr__` and `__str__` for printing, `__eq__`, `__lt__` and `__hash__` for comparing and sets, `__len__` and `__getitem__` for sequences, `__add__`, `__mul__`, `__rmul__` and `__matmul__` for operators, `__call__` for calling. Return `NotImplemented` for types you do not handle.
+- A **property** runs code on attribute reads and writes, for validation or computed values, without changing how callers use the class. `@classmethod` gives alternative constructors; `@staticmethod` is a plain function kept on the class.
+- **Inheritance** is for *is a* relationships, where the subclass can be used anywhere the parent can; `super()` calls the parent's version. **Composition**, holding other objects and calling them, is usually the better way to reuse code. Python's **duck typing** cares about which methods an object has, not what it inherits from.
+- **`@dataclass`** writes `__init__`, `__repr__` and `__eq__` for classes that hold data; `frozen=True` and `order=True` add immutability and ordering.
+- `torch.Tensor`, `nn.Module` and every scikit-learn estimator are built from exactly these pieces.
