@@ -1,0 +1,511 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Recurrent networks
+module: d10
+meta: About 75 minutes · sequences and language models, the recurrent network, backpropagation through time, vanishing and exploding gradients, gradient clipping, LSTM and GRU gates, sampling and temperature · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'Text, speech, prices and sensor readings arrive one step at a time, in sequences of any length, where order matters. A recurrent network reads such a sequence step by step and carries a memory, its hidden state, from each step to the next. This lesson builds one from scratch, trains it on 6,824 first names until it can invent new ones, shows why a plain recurrent network forgets anything more than a few dozen steps back, and builds the LSTM, whose gated memory fixed that and powered machine translation and speech recognition for most of the 2010s.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A network with a memory
+
+<Fig name="d10-rnn" wide caption="<b>Left: a recurrent network unrolled through time.</b> At every step the same weights combine the new input with the hidden state from the step before and predict the next letter. Training sends the gradient back along the orange arrows, through every step. <b>Right: an LSTM cell.</b> Besides the hidden state it keeps a cell state, changed only by a multiplication with the forget gate f and an addition of new content. Because the cell state is not squashed or multiplied by a weight matrix at every step, information and gradients can travel along it for a long way." />
+
+The networks so far take an input of fixed size: a 64-pixel digit, a 24×24 image. A sentence or a recording has no fixed size, and what each part means depends on what came before: *bank* after *river* is not *bank* after *savings*. You could slide a convolution along the sequence (D7 works in one dimension too), but it only ever sees a window of fixed width.
+
+A recurrent network instead reads one element at a time and keeps a running summary, its **hidden state**. It updates the summary with each new element, using the same weights at every step, so a sequence of any length can be processed with a fixed number of parameters. That is the same idea as a convolution sharing its weights across positions in an image, applied across time.
+
+## <span class="sec-tag">The theory</span>Recurrence, backpropagation through time, and gates
+
+### Language models
+
+The task in this lesson is **language modelling**: predict the next symbol from the ones before it. By the chain rule of probability, any sequence can be scored one step at a time,
+
+$$P(x_1, x_2, \dots, x_T) = \prod_{t=1}^{T} P(x_t \mid x_1, \dots, x_{t-1}),$$
+
+so a model that predicts the next symbol well assigns high probability to realistic sequences, and can **generate** new ones by sampling a symbol, feeding it back in, and repeating. The large language models of D13 are trained on exactly this objective, at the level of word pieces rather than letters.
+
+The loss is the average cross-entropy over all predicted symbols, here in **nats per character** (natural logarithms). Guessing uniformly among 27 symbols scores $\ln 27 = 3.30$. Its exponential, $e^{\text{loss}}$, is the **perplexity**: the number of equally likely choices the model is, in effect, hesitating between at each step.
+
+A simple baseline is the **bigram model**, which predicts the next letter from the current one only, using counts from the training data. Cell 2 builds it. A recurrent network should beat it, because it can use the whole prefix.
+
+### The recurrent network
+
+At step $t$ a plain (Elman) recurrent network takes the input $x_t$, here a one-hot vector for a letter, and the previous hidden state $h_{t-1}$:
+
+$$h_t = \tanh\left(x_t W_x + h_{t-1} W_h + b\right), \qquad \hat{y}_t = \operatorname{softmax}\left(h_t W_y + b_y\right),$$
+
+starting from $h_0 = 0$. The same $W_x$, $W_h$ and $W_y$ are used at every step. Multiplying a one-hot vector by $W_x$ just picks out one row, so $W_x$ is also a table of learned letter **embeddings** (D11 is about these).
+
+Recurrent networks can be wired for different jobs:
+
+- **Many to many, step by step:** a prediction at every step, as in this lesson, or a tag for every word.
+- **Many to one:** read the whole sequence and classify it from the last hidden state, for example a review’s sentiment. Cells 5 and 6 work this way.
+- **Sequence to sequence:** an **encoder** RNN reads a sentence into its final hidden state and a **decoder** RNN generates the translation from it. Squeezing a whole sentence into one vector was the bottleneck that attention (D12) was invented to remove.
+
+### Backpropagation through time
+
+To train, unroll the network over the sequence, as in the figure, and it is an ordinary deep network with shared weights, $T$ layers deep. Backpropagation through it is called **backpropagation through time** (BPTT). Two points differ from D3:
+
+- The gradient for each shared weight is the **sum** of its gradients at all steps.
+- The hidden state $h_t$ affects the loss through two routes, the prediction at step $t$ and every later step through $h_{t+1}$. So its gradient is the sum of both, and the backward pass hands a gradient from each step to the one before:
+
+$$\frac{\partial L}{\partial h_{t-1}} = \Big(\frac{\partial L}{\partial h_t} \odot \big(1 - h_t^2\big)\Big) W_h^\top.$$
+
+Cell 3 writes this out in a dozen lines and checks it against finite differences. For very long sequences, such as a whole book, the backward pass is usually cut off after a fixed number of steps (**truncated BPTT**) while the hidden state is still carried forward.
+
+### Vanishing and exploding gradients
+
+Apply that last equation repeatedly and the gradient reaching step 0 from step $T$ has been multiplied by $W_h^\top$ and by a tanh derivative between 0 and 1, $T$ times over. Roughly:
+
+- If those factors shrink vectors, the gradient **vanishes** exponentially. The network gets almost no signal about how an early input affects a late loss, so it cannot learn long-range dependencies. With weights at the usual scale, cell 5 measures a factor of about $10^{-6}$ over 60 steps.
+- If they stretch vectors, it **explodes**, and one update can throw the weights far away.
+
+Explosion has a blunt but effective fix: **gradient clipping**. If the overall length (norm) of the gradient exceeds a threshold, scale it down to that threshold before the update. Its direction is unchanged; only the step is limited. Every RNN in this lesson is trained with it. Vanishing needs a change of architecture.
+
+### The LSTM
+
+The **long short-term memory** (Hochreiter and Schmidhuber, 1997, with the forget gate added by Gers and colleagues in 2000) adds a second state, the **cell state** $c_t$, and three **gates**, each a sigmoid output between 0 and 1 computed from $x_t$ and $h_{t-1}$:
+
+$$
+\begin{aligned}
+f_t &= \sigma(x_t W_{xf} + h_{t-1} W_{hf} + b_f) && \text{forget: how much of the old cell to keep}\\
+i_t &= \sigma(x_t W_{xi} + h_{t-1} W_{hi} + b_i) && \text{input: how much new content to write}\\
+o_t &= \sigma(x_t W_{xo} + h_{t-1} W_{ho} + b_o) && \text{output: how much of the cell to show}\\
+u_t &= \tanh(x_t W_{xu} + h_{t-1} W_{hu} + b_u) && \text{the new content itself}\\
+c_t &= f_t \odot c_{t-1} + i_t \odot u_t, \qquad h_t = o_t \odot \tanh(c_t).
+\end{aligned}
+$$
+
+The key line is the cell update. Along the cell state, the gradient from $c_t$ to $c_{t-1}$ is just multiplied by $f_t$, element by element, with no weight matrix and no squashing. When the forget gate is near 1 the gradient passes back almost unchanged, the same trick as the residual connection of D8 ($y = x + F(x)$), which came later. The network learns when to keep a memory, when to overwrite it and when to use it.
+
+The forget gate’s bias matters at the start of training. With bias 0 the cell keeps half its content per step, $0.5^{60} \approx 10^{-18}$ after 60 steps; the usual default is 1, and for long delays a larger value helps (exercise 1).
+
+### The GRU
+
+The **gated recurrent unit** (Cho and colleagues, 2014) merges the cell and hidden states and uses two gates, an update gate $z_t$ and a reset gate $r_t$:
+
+$$h_t = (1 - z_t) \odot h_{t-1} + z_t \odot \tanh\big(x_t W_x + (r_t \odot h_{t-1}) W_h + b\big).$$
+
+It has three blocks of weights instead of four, so it is a little cheaper, and on many tasks it performs about as well as an LSTM. Both are standard in PyTorch as `nn.LSTM` and `nn.GRU`.
+
+### Sampling and temperature
+
+To generate, feed in the start symbol, sample the next letter from the predicted distribution, feed it back in, and stop at the end symbol. Dividing the logits by a **temperature** $\tau$ before the softmax controls how adventurous the samples are: $\tau < 1$ sharpens the distribution towards the most likely letters (safer, more repetitive), $\tau > 1$ flattens it (more varied, more mistakes). Language models use the same knob.
+
+### Where RNNs stand now
+
+Stacking two or three recurrent layers, running a second RNN backwards over the sequence (**bidirectional** RNNs) and applying dropout between layers were the standard recipe for speech, translation and text until 2017. Their weakness is speed: step $t$ cannot be computed before step $t-1$, so training cannot use a GPU’s parallelism across time. Transformers (D12) process all positions at once and replaced RNNs in most of language processing. Recurrence has come back in **state-space models** such as Mamba (2023), which keep a fixed-size state per step like an RNN but are designed to train in parallel.
+
+<Callout kind="core">
+A recurrent network applies the same weights at every step and carries a hidden state forward, so it handles sequences of any length. It is trained by unrolling it and backpropagating through time. Because the gradient is multiplied by the recurrent weights at every step, it vanishes or explodes over long distances; clipping tames the explosion, and the LSTM’s additive cell state, controlled by gates, lets information and gradient survive.
+</Callout>
+
+## <span class="sec-tag">The code</span>A character-level RNN and an LSTM in NumPy
+
+The six cells share one namespace, so run them in order. Cell 1 downloads a list of 6,824 English first names from this website. Cells 4 and 6 train networks and are the slow ones, under a minute each in the browser.
+
+<Run title="1. Names as sequences of characters">
+
+```python
+import numpy as np, matplotlib.pyplot as plt, time
+from pyodide.http import open_url               # fetches a file from this website; on your own computer use open("names.txt")
+names = open_url("../../data/names.txt").read().split()
+
+chars = "." + "abcdefghijklmnopqrstuvwxyz"       # "." marks both the start and the end of a name
+V = len(chars); idx = {c: i for i, c in enumerate(chars)}
+L = max(map(len, names)) + 1                    # longest name plus one step for the end mark
+
+def encode(ns):
+    """Inputs ".anna", targets "anna." and a mask that is 1 where a target exists, padded to length L."""
+    X = np.zeros((len(ns), L), int); Y = np.zeros((len(ns), L), int); M = np.zeros((len(ns), L))
+    for i, n in enumerate(ns):
+        s = [0] + [idx[c] for c in n] + [0]
+        X[i, :len(s) - 1] = s[:-1]; Y[i, :len(s) - 1] = s[1:]; M[i, :len(s) - 1] = 1
+    return X, Y, M
+
+rng = np.random.default_rng(0); order = rng.permutation(len(names))
+train_names = [names[i] for i in order[:6000]]; val_names = [names[i] for i in order[6000:]]
+Xtr, Ytr, Mtr = encode(train_names); Xva, Yva, Mva = encode(val_names)
+print(f"{len(names):,} names, {V} symbols, longest {L - 1} letters")
+print("some of them:", ", ".join(train_names[:10]))
+print("'anna' as input :", Xtr[train_names.index("anna")]); print("'anna' as target:", Ytr[train_names.index("anna")])
+```
+
+</Run>
+
+Every name becomes a sequence of symbol numbers, with 0 for the dot that marks the start and the end. The input for *anna* is “.anna” and the target is “anna.”, the same letters shifted by one: at each step the network sees one letter and must predict the next. Names are padded with zeros to a common length so they can be processed in batches, and the mask marks which positions hold a real target, so the padding never counts in the loss.
+
+<Run title="2. A baseline that looks back one letter">
+
+```python
+counts = np.ones((V, V))                         # add-one smoothing so nothing has probability 0
+for x, y, m in zip(Xtr.ravel(), Ytr.ravel(), Mtr.ravel()):
+    if m: counts[x, y] += 1
+P_bigram = counts / counts.sum(1, keepdims=True)  # P(next letter | this letter)
+
+def nll(prob_of_targets, M): return -(np.log(prob_of_targets) * M).sum() / M.sum()
+print(f"uniform guess : {np.log(V):.3f} nats per character")
+print(f"bigram        : {nll(P_bigram[Xva, Yva], Mva):.3f} nats per character on the validation names")
+
+def sample_bigram(r):
+    x, out = 0, ""
+    while True:
+        x = r.choice(V, p=P_bigram[x])
+        if x == 0 or len(out) > 15: return out
+        out += chars[x]
+r = np.random.default_rng(1)
+print("bigram names:", ", ".join(sample_bigram(r) for _ in range(12)))
+
+plt.figure(figsize=(6.4, 5.6)); plt.imshow(np.log(P_bigram), cmap="magma")
+plt.xticks(range(V), chars); plt.yticks(range(V), chars); plt.grid(False)
+plt.xlabel("next character"); plt.ylabel("this character"); plt.title("log P(next | this) from the training names")
+plt.colorbar(shrink=0.8); plt.show()
+```
+
+</Run>
+
+Looking back one letter brings the loss from 3.296 nats per character (a uniform guess) to 2.412, a perplexity of about 11 instead of 27. The heat map shows what it knows: which pairs are common, and that, for example, *q* is followed by *u* almost every time. Its names have plausible pairs and no structure at all. It cannot tell that it has already written ten letters, or that “onarelaicerelysp” has wandered off, because it remembers nothing beyond the current letter.
+
+<Run title="3. A recurrent network, forward and backward through time">
+
+```python
+def rnn_init(H, r):
+    return {"Wx": r.normal(0, 0.1, (V, H)),               # one row per input symbol (a one-hot input times Wx)
+            "Wh": r.normal(0, 1 / np.sqrt(H), (H, H)),     # hidden state to hidden state
+            "b": np.zeros(H),
+            "Wy": r.normal(0, 1 / np.sqrt(H), (H, V)), "by": np.zeros(V)}
+
+def rnn_forward(p, X):
+    N, T = X.shape; h = np.zeros((N, p["b"].size)); hs, logits = [h], []
+    for t in range(T):                                   # the same weights at every step
+        h = np.tanh(p["Wx"][X[:, t]] + h @ p["Wh"] + p["b"]); hs.append(h)
+        logits.append(h @ p["Wy"] + p["by"])
+    return np.stack(logits, 1), hs
+
+def softmax(z): z = z - z.max(-1, keepdims=True); e = np.exp(z); return e / e.sum(-1, keepdims=True)
+
+def rnn_loss_grad(p, X, Y, M):
+    """Mean cross-entropy over the real (unpadded) steps, and its gradient by backpropagation through time."""
+    N, T = X.shape; z, hs = rnn_forward(p, X); pr = softmax(z)
+    rows, steps = np.arange(N)[:, None], np.arange(T)
+    loss = -(np.log(pr[rows, steps, Y] + 1e-12) * M).sum() / M.sum()
+    dz = pr.copy(); dz[rows, steps, Y] -= 1; dz *= M[..., None] / M.sum()
+    g = {k: np.zeros_like(v) for k, v in p.items()}; dh_next = np.zeros_like(hs[0])
+    for t in reversed(range(T)):
+        h = hs[t + 1]
+        g["Wy"] += h.T @ dz[:, t]; g["by"] += dz[:, t].sum(0)
+        dh = dz[:, t] @ p["Wy"].T + dh_next              # from this step's output, and from the future
+        da = dh * (1 - h * h)                            # back through tanh
+        g["Wh"] += hs[t].T @ da; g["b"] += da.sum(0); np.add.at(g["Wx"], X[:, t], da)
+        dh_next = da @ p["Wh"].T                         # hand the gradient to the previous step
+    return loss, g
+
+# check the backward pass against finite differences on a few weights
+p = rnn_init(8, np.random.default_rng(0)); b = np.arange(5)
+loss, g = rnn_loss_grad(p, Xtr[b], Ytr[b], Mtr[b])
+for k, i in [("Wh", (2, 5)), ("Wx", (idx["a"], 3)), ("Wy", (4, idx["n"]))]:
+    e = 1e-6; p[k][i] += e; up = rnn_loss_grad(p, Xtr[b], Ytr[b], Mtr[b])[0]
+    p[k][i] -= 2 * e; down = rnn_loss_grad(p, Xtr[b], Ytr[b], Mtr[b])[0]; p[k][i] += e
+    print(f"{k}{i}: backprop {g[k][i]:+.8f}   finite difference {(up - down) / (2 * e):+.8f}")
+```
+
+</Run>
+
+The backward pass agrees with finite differences to all eight printed decimals. Notice its shape: one loop backwards over time, and a variable `dh_next` that carries the gradient from each step to the one before it. Every weight gradient is accumulated with `+=`, because the same weights were used at every step.
+
+<Run title="4. Train it on 6,000 names, then let it write">
+
+```python
+def adam(p, loss_grad, batches, steps, lr=1e-2, clip=5.0):
+    """Adam with gradient clipping: if the gradient's overall length exceeds clip, scale it down to clip."""
+    m = {k: np.zeros_like(v) for k, v in p.items()}; v = {k: np.zeros_like(x) for k, x in p.items()}; history = []
+    for s in range(1, steps + 1):
+        loss, g = loss_grad(p, *batches(s)); history.append(loss)
+        norm = np.sqrt(sum((x * x).sum() for x in g.values()))
+        if norm > clip: g = {k: x * clip / norm for k, x in g.items()}
+        for k in p:
+            m[k] = 0.9 * m[k] + 0.1 * g[k]; v[k] = 0.999 * v[k] + 0.001 * g[k] ** 2
+            p[k] -= lr * m[k] / (1 - 0.9 ** s) / (np.sqrt(v[k] / (1 - 0.999 ** s)) + 1e-8)
+    return history
+
+r = np.random.default_rng(0)
+def name_batches(s): b = r.integers(0, len(Xtr), 128); return Xtr[b], Ytr[b], Mtr[b]
+rnn = rnn_init(64, np.random.default_rng(0))
+t0 = time.time(); hist = adam(rnn, rnn_loss_grad, name_batches, 1200)
+print(f"{sum(v.size for v in rnn.values()):,} parameters, 1,200 steps in {time.time() - t0:.1f} s")
+print(f"validation: RNN {rnn_loss_grad(rnn, Xva, Yva, Mva)[0]:.3f}, bigram {nll(P_bigram[Xva, Yva], Mva):.3f} nats per character")
+
+def sample_rnn(p, r, temperature=1.0):
+    h, x, out = np.zeros(p["b"].size), 0, ""
+    while len(out) < 16:
+        h = np.tanh(p["Wx"][x] + h @ p["Wh"] + p["b"])
+        x = r.choice(V, p=softmax((h @ p["Wy"] + p["by"]) / temperature))
+        if x == 0: break
+        out += chars[x]
+    return out
+known = set(names)
+for temp in [0.5, 1.0, 1.5]:
+    r2 = np.random.default_rng(1); made = [sample_rnn(rnn, r2, temp) for _ in range(200)]
+    print(f"temperature {temp}: {sum(n in known for n in made)} of 200 are real names | " + ", ".join(made[:10]))
+
+plt.figure(figsize=(7, 3.4)); w = 50
+plt.plot(np.convolve(hist, np.ones(w) / w, "valid"), label="RNN, training batches (moving average)")
+plt.axhline(nll(P_bigram[Xva, Yva], Mva), color="#d1793a", ls="--", label="bigram, validation")
+plt.xlabel("step"); plt.ylabel("nats per character"); plt.legend(); plt.title("Learning to spell names"); plt.show()
+```
+
+</Run>
+
+With 64 hidden units and 7,643 parameters, the RNN reaches 2.062 nats per character on names it has never seen, against 2.412 for the bigram model: a perplexity of about 7.9 instead of 11.2. Its names have endings, double letters and lengths that look right. Temperature shows the trade-off: at 0.5, 86 of 200 samples are real names (some it has memorised, some it has rediscovered), and the rest are plausible ones; at 1.5 only 7 are real and many are unpronounceable.
+
+<Run title="5. A task that needs memory, and where the gradient goes">
+
+```python
+K = 4; V2 = 8                                            # symbols 0-3 carry the signal, 4-7 are noise
+def memory_batch(r, N, T):
+    """The first symbol is the signal; the next T - 1 are noise. The answer, at the end, is the signal."""
+    X = r.integers(K, V2, (N, T)); s = r.integers(0, K, N); X[:, 0] = s
+    return X, s
+
+def rnn2_init(H, r, scale=1.0):
+    return {"Wx": r.normal(0, 0.5, (V2, H)), "Wh": r.normal(0, scale / np.sqrt(H), (H, H)), "b": np.zeros(H),
+            "Wy": r.normal(0, 1 / np.sqrt(H), (H, K)), "by": np.zeros(K)}
+
+def rnn2_loss_grad(p, X, s, keep=None):
+    N, T = X.shape; h = np.zeros((N, p["b"].size)); hs = [h]
+    for t in range(T): h = np.tanh(p["Wx"][X[:, t]] + h @ p["Wh"] + p["b"]); hs.append(h)
+    pr = softmax(h @ p["Wy"] + p["by"]); loss = -np.log(pr[np.arange(N), s] + 1e-12).mean()
+    d = pr.copy(); d[np.arange(N), s] -= 1; d /= N
+    g = {k: np.zeros_like(v) for k, v in p.items()}; g["Wy"] = h.T @ d; g["by"] = d.sum(0); dh = d @ p["Wy"].T
+    for t in reversed(range(T)):
+        if keep is not None: keep.append(np.linalg.norm(dh))   # size of the gradient reaching step t
+        h = hs[t + 1]; da = dh * (1 - h * h)
+        g["Wh"] += hs[t].T @ da; g["b"] += da.sum(0); np.add.at(g["Wx"], X[:, t], da); dh = da @ p["Wh"].T
+    return loss, g
+
+X, s = memory_batch(np.random.default_rng(0), 64, 60)
+plt.figure(figsize=(7, 3.6))
+for scale in [0.5, 1.0, 2.0, 4.0]:
+    norms = []; rnn2_loss_grad(rnn2_init(16, np.random.default_rng(0), scale), X, s, keep=norms)
+    norms = np.array(norms[::-1]) / norms[0]                    # step 0 first, relative to the last step
+    plt.semilogy(norms, label=f"recurrent weights × {scale}")
+    print(f"scale {scale}: gradient at step 0 is {norms[0]:.1e} times the gradient at step 59")
+plt.xlabel("time step"); plt.ylabel("gradient size (relative)"); plt.legend(fontsize=9)
+plt.title("A plain RNN at initialisation: the gradient fades going back in time"); plt.show()
+```
+
+</Run>
+
+Names are short, so a plain RNN copes. The task in this cell is built to need memory: the first symbol is one of four signals, and after 59 steps of noise the network must say which one it was. Before any training, the size of the gradient that reaches step 0 depends on the scale of the recurrent weights exactly as the theory says. At the usual scale, a standard deviation of $1/\sqrt{H}$ per weight, it is about $2 \times 10^{-6}$ of its size at the end; at half that it is $10^{-21}$, nothing. At 2 and 4 it grows instead, by 150 and $10^{8}$ times: exploding gradients, which clipping keeps under control.
+
+<Run title="6. An LSTM by hand, and the memory test">
+
+```python
+def sigmoid(z): return 1 / (1 + np.exp(-z))
+
+def lstm_init(H, r, forget_bias=3.0):
+    """All four gates computed by one matrix: [input, forget, output, candidate]."""
+    return {"Wx": r.normal(0, 0.5, (V2, 4 * H)), "Wh": r.normal(0, 1 / np.sqrt(H), (H, 4 * H)),
+            "b": np.r_[np.zeros(H), forget_bias * np.ones(H), np.zeros(2 * H)],
+            "Wy": r.normal(0, 1 / np.sqrt(H), (H, K)), "by": np.zeros(K)}
+
+def lstm_loss_grad(p, X, s, keep=None):
+    N, T = X.shape; H = p["Wh"].shape[0]; h = np.zeros((N, H)); c = np.zeros((N, H)); cache = []
+    for t in range(T):
+        a = p["Wx"][X[:, t]] + h @ p["Wh"] + p["b"]
+        i, f, o, u = sigmoid(a[:, :H]), sigmoid(a[:, H:2 * H]), sigmoid(a[:, 2 * H:3 * H]), np.tanh(a[:, 3 * H:])
+        cache.append((h, c, i, f, o, u)); c = f * c + i * u      # forget some, write some
+        h = o * np.tanh(c)                                       # read some
+    pr = softmax(h @ p["Wy"] + p["by"]); loss = -np.log(pr[np.arange(N), s] + 1e-12).mean()
+    d = pr.copy(); d[np.arange(N), s] -= 1; d /= N
+    g = {k: np.zeros_like(v) for k, v in p.items()}; g["Wy"] = h.T @ d; g["by"] = d.sum(0)
+    dh, dc = d @ p["Wy"].T, np.zeros((N, H))
+    for t in reversed(range(T)):
+        h_prev, c_prev, i, f, o, u = cache[t]; tc = np.tanh(f * c_prev + i * u)
+        dc = dc + dh * o * (1 - tc * tc)
+        if keep is not None: keep.append(np.linalg.norm(dc))     # size of the gradient on the cell state
+        da = np.concatenate([dc * u * i * (1 - i), dc * c_prev * f * (1 - f), dh * tc * o * (1 - o), dc * i * (1 - u * u)], 1)
+        dc = dc * f                                              # the cell state's own path: only multiplied by f
+        g["Wh"] += h_prev.T @ da; g["b"] += da.sum(0); np.add.at(g["Wx"], X[:, t], da); dh = da @ p["Wh"].T
+    return loss, g
+
+def accuracy(p, kind, T):
+    X, s = memory_batch(np.random.default_rng(99), 2000, T)
+    N, H = len(X), (p["Wh"].shape[0]); h = np.zeros((N, H)); c = np.zeros((N, H))
+    for t in range(T):
+        if kind == "rnn": h = np.tanh(p["Wx"][X[:, t]] + h @ p["Wh"] + p["b"]); continue
+        a = p["Wx"][X[:, t]] + h @ p["Wh"] + p["b"]
+        c = sigmoid(a[:, H:2 * H]) * c + sigmoid(a[:, :H]) * np.tanh(a[:, 3 * H:]); h = sigmoid(a[:, 2 * H:3 * H]) * np.tanh(c)
+    return ((h @ p["Wy"] + p["by"]).argmax(1) == s).mean()
+
+for T in [15, 60]:
+    for kind, init, lg in [("rnn", rnn2_init, rnn2_loss_grad), ("lstm", lstm_init, lstm_loss_grad)]:
+        p = init(16, np.random.default_rng(0)); r = np.random.default_rng(1); t0 = time.time()
+        adam(p, lg, lambda step: memory_batch(r, 64, T), 300, clip=1.0)
+        print(f"delay {T:2d}, {kind.upper():4s} ({sum(v.size for v in p.values()):,} parameters): "
+              f"test accuracy {accuracy(p, kind, T):.1%}  ({time.time() - t0:.1f} s)")
+print("guessing gives 25%")
+
+norms = []; lstm_loss_grad(lstm_init(16, np.random.default_rng(0)), X, s, keep=norms)
+print(f"LSTM at initialisation: gradient on the cell state at step 0 is {norms[-1] / norms[0]:.1e} times that at step 59")
+```
+
+</Run>
+
+With a delay of 15 steps both networks learn the task perfectly in 300 updates. With a delay of 60, the plain RNN stays at chance (23.9%, against 25% for guessing), while the LSTM, with 16 hidden units like the RNN, gets 100%. The last line shows why: at initialisation the gradient on the LSTM’s cell state at step 0 is still half its size at step 59, where the plain RNN’s had shrunk to two millionths. Results vary a little with the random seed; with some seeds the LSTM needs more than 300 updates to finish the job, but the plain RNN does not learn the 60-step task in this budget with any seed we tried.
+
+## <span class="sec-tag">PyTorch</span>The same model with nn.LSTM
+
+PyTorch is not available in the browser, so this is for your own computer (`pip install torch`). Save [the names file](../../data/names.txt) next to the script. The model is the usual recipe: an embedding for each character, a two-layer LSTM with dropout between the layers, and a linear layer to the 27 symbols. `nn.LSTM` runs the whole sequence in one call and returns the hidden state at every step; padding positions get the target −100, which `cross_entropy` ignores. Sampling passes the LSTM’s `(h, c)` state back in one step at a time.
+
+```python
+import torch, torch.nn as nn, torch.nn.functional as F
+
+names = open("names.txt").read().split()        # the same file as above: download it from this site
+chars = "." + "abcdefghijklmnopqrstuvwxyz"; idx = {c: i for i, c in enumerate(chars)}
+L = max(map(len, names)) + 1
+X = torch.zeros(len(names), L, dtype=torch.long); Y = torch.full((len(names), L), -100)   # -100 = ignore
+for i, n in enumerate(names):
+    s = [0] + [idx[c] for c in n] + [0]
+    X[i, :len(s) - 1] = torch.tensor(s[:-1]); Y[i, :len(s) - 1] = torch.tensor(s[1:])
+g = torch.Generator().manual_seed(0); perm = torch.randperm(len(names), generator=g)
+tr, va = perm[:6000], perm[6000:]
+
+class CharLSTM(nn.Module):
+    def __init__(self, V=27, E=32, H=128, layers=2):
+        super().__init__()
+        self.emb = nn.Embedding(V, E)
+        self.lstm = nn.LSTM(E, H, num_layers=layers, batch_first=True, dropout=0.2)
+        self.out = nn.Linear(H, V)
+    def forward(self, x, state=None):
+        h, state = self.lstm(self.emb(x), state)      # h: (batch, time, H)
+        return self.out(h), state
+
+torch.manual_seed(0)
+model = CharLSTM(); opt = torch.optim.Adam(model.parameters(), 3e-3)
+print(f"{sum(p.numel() for p in model.parameters()):,} parameters")
+for epoch in range(15):
+    model.train()
+    for b in tr[torch.randperm(len(tr))].split(64):
+        logits, _ = model(X[b])
+        loss = F.cross_entropy(logits.reshape(-1, 27), Y[b].reshape(-1), ignore_index=-100)
+        opt.zero_grad(); loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), 1.0)   # gradient clipping
+        opt.step()
+    model.eval()
+    with torch.no_grad():
+        logits, _ = model(X[va])
+        val = F.cross_entropy(logits.reshape(-1, 27), Y[va].reshape(-1), ignore_index=-100)
+    print(f"epoch {epoch + 1}: validation {val.item():.3f} nats per character")
+
+@torch.no_grad()
+def sample(temperature=0.8):
+    x, state, out = torch.zeros(1, 1, dtype=torch.long), None, ""
+    while len(out) < 16:
+        logits, state = model(x, state)                 # carry the state forward one step at a time
+        x = torch.multinomial(F.softmax(logits[0, -1] / temperature, -1), 1)[None]
+        if x.item() == 0: break
+        out += chars[x.item()]
+    return out
+print(", ".join(sample() for _ in range(15)))
+```
+
+In our run, which took about 15 seconds on a CPU, this model with 219,387 parameters reached 1.95 nats per character on its held-out names after 10 epochs (a perplexity of about 7.0, against 7.9 for the NumPy RNN) and then started to overfit, which is the cue to stop or add more dropout. Its split of the names is not the same as the NumPy one, so the numbers are close but not strictly comparable. Swap `nn.LSTM` for `nn.GRU` and it works unchanged, except that a GRU’s state is a single tensor rather than a pair.
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="rnn"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>The forget gate’s starting point
+
+Train the LSTM on the 60-step memory task with forget-gate biases of 0, 1 and 3, all else equal. How much of the cell state does each keep per step at the start, how much after 60 steps, and which ones learn the task in 300 updates?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for fb in [0.0, 1.0, 3.0]:
+    p = lstm_init(16, np.random.default_rng(0), forget_bias=fb); r = np.random.default_rng(1)
+    adam(p, lstm_loss_grad, lambda step: memory_batch(r, 64, 60), 300, clip=1.0)
+    print(f"forget-gate bias {fb}: starts by keeping {sigmoid(fb):.0%} of the cell per step, "
+          f"{sigmoid(fb) ** 60:.1e} after 60 steps | test accuracy {accuracy(p, 'lstm', 60):.1%}")
+```
+
+With bias 0 the cell keeps 50% per step, about $10^{-18}$ of the signal after 60 steps; with bias 1, 73% and about $7 \times 10^{-9}$; both stay at chance (26.1% and 24.4%). With bias 3 it keeps 95% per step and 5% after 60 steps, enough for the gradient to find the signal, and it reaches 100%. The gates can learn to stay open, but only if some gradient reaches them first. A bias of 1 is the usual default and works for the dependencies of tens of steps found in most text.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>How far back can a plain RNN reach?
+
+Train the plain RNN on the memory task with delays of 10, 20, 30, 40 and 50 steps, 300 updates each. Where does it break down?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for T in [10, 20, 30, 40, 50]:
+    p = rnn2_init(16, np.random.default_rng(0)); r = np.random.default_rng(1)
+    adam(p, rnn2_loss_grad, lambda step: memory_batch(r, 64, T), 300, clip=1.0)
+    print(f"delay {T}: RNN test accuracy {accuracy(p, 'rnn', T):.1%}")
+```
+
+It solves a delay of 10 perfectly, is halfway at 20 (48.4%) and is at chance from 30 on. With many more updates it can stretch a little further, because the gradient is small rather than exactly zero, but every extra step of delay multiplies the difficulty. That is the practical meaning of vanishing gradients: a plain RNN learns dependencies over a dozen or two steps, not hundreds.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Finish a name
+
+Write a function that feeds a prefix such as “chr” through the trained name RNN of cell 4, ignoring its predictions while the prefix is read, and then samples the rest of the name. Try “chr”, “ma”, “zz” and “q”. What does the hidden state do with an unusual prefix?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def complete(p, prefix, r, n=8, temperature=0.8):
+    out = []
+    for _ in range(n):
+        h = np.zeros(p["b"].size); x = 0
+        for ch in prefix:                                  # feed the prefix in, ignoring the predictions
+            h = np.tanh(p["Wx"][x] + h @ p["Wh"] + p["b"]); x = idx[ch]
+        name = prefix
+        while len(name) < 16:
+            h = np.tanh(p["Wx"][x] + h @ p["Wh"] + p["b"])
+            x = r.choice(V, p=softmax((h @ p["Wy"] + p["by"]) / temperature))
+            if x == 0: break
+            name += chars[x]
+        out.append(name)
+    return out
+r = np.random.default_rng(2)
+for prefix in ["chr", "ma", "zz", "q"]:
+    print(f"{prefix:4s}", ", ".join(complete(rnn, prefix, r)))
+```
+
+After “chr” most completions are forms of Christina, Christopher or Christie, and after “q” it goes straight to *u*: the hidden state has summarised the prefix and the network continues the way names starting like that usually go. After “zz”, a start no training name has, it still writes name-like endings, since it has learned how names end, not how this one should. Feeding in a prefix this way, called **priming** or **prompting**, is exactly how you give a large language model the start of a text to continue.
+
+</details>
+</div>
+
+## Summary
+
+- A language model predicts the next symbol from the ones before; its loss is cross-entropy per symbol, and $e^{\text{loss}}$ is the perplexity. Sampling from it one symbol at a time generates text.
+- A recurrent network carries a hidden state from step to step, using the same weights at every step, so it handles sequences of any length.
+- Backpropagation through time unrolls the network over the sequence; each shared weight’s gradient is the sum over all steps.
+- The gradient is multiplied by the recurrent weights and the tanh derivative at every step, so it vanishes or explodes over long distances. Clip the gradient norm to stop explosions.
+- An LSTM adds a cell state updated by $c_t = f_t \odot c_{t-1} + i_t \odot u_t$. Its gradient passes back multiplied only by the forget gate, so memories and gradients survive far longer than in a plain RNN. Initialise the forget gate’s bias to 1 or more.
+- A GRU does much the same with two gates and no separate cell state.
+- Temperature trades safe, repetitive samples ($\tau < 1$) against varied, error-prone ones ($\tau > 1$).
+- RNNs cannot be parallelised across time; transformers, next, replaced them for most language tasks.
