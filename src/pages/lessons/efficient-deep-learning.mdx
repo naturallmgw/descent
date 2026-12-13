@@ -72,7 +72,7 @@ $$q = \operatorname{clip}\!\big(\operatorname{round}(w / s),\ -q_\text{max},\ q_
 
 With $s = \max |w| / q_\text{max}$ nothing is clipped, and each weight moves by at most $s/2$. For 8 bits there are 255 levels, from $-127$ to $127$; for 4 bits only 15. **Asymmetric** (affine) quantisation adds a **zero point** $z$, $w \approx s\,(q - z)$, so that the levels can cover a range such as 0 to 6 that is not centred on zero, which suits the outputs of ReLU.
 
-The choice that matters most is **how many numbers share a scale**. One scale for a whole layer (**per-tensor**) is set by the single largest weight, so if most weights are small they all crowd into a few levels. One scale per output (**per-channel**) adapts to each neuron's weights, and costs one extra number per output. Language models use **per-group** scales, one for every block of 64 or 128 weights. Cell 2 shows that at 3 bits the choice is the difference between 96.0% and 98.6% accuracy.
+The choice that matters most is **how many numbers share a scale**. One scale for a whole layer (**per-tensor**) is set by the single largest weight, so if most weights are small they all crowd into a few levels. One scale per output (**per-channel**) adapts to each neuron's weights, and costs one extra number per output. Language models use **per-group** scales, one for every block of 64 or 128 weights. Cell 2 shows that at 3 bits the choice is the difference between about 96% and over 98% accuracy.
 
 Quantising only the weights saves memory and bandwidth. Quantising the **activations** too lets the arithmetic itself run on integers: with $x \approx s_x q_x$ and $w \approx s_w q_w$,
 
@@ -90,7 +90,7 @@ Large language models brought their own problems. Beyond a few billion parameter
 
 Many weights in a trained network are close to zero and matter little. **Magnitude pruning** sets the smallest fraction of them to exactly zero, then **fine-tunes** the remaining weights for a while, with the pruned ones held at zero, so that the rest can make up for them. Han and colleagues (2015, 2016) removed about 90% of the weights of large image networks this way with no loss of accuracy, and, combined with quantisation and compression, shrank them 35 to 49 times ("Deep Compression"). Pruning **gradually**, a little at a time with fine-tuning in between, does better than pruning all at once.
 
-There is a catch in what this buys. Zeros scattered through a matrix (**unstructured** sparsity) still take space unless the matrix is stored in a sparse format, which keeps each surviving value together with its position, so 90% zeros saves much less than 90%. And they are no faster on ordinary hardware unless almost all the weights are gone, because the sparse format's irregular memory reads waste the hardware's strengths. There are two ways round this. **Structured pruning** removes whole neurons, channels or attention heads, leaving smaller dense matrices that run faster everywhere. **Semi-structured** sparsity is a pattern hardware can use: NVIDIA's recent GPUs run matrices in which exactly 2 of every 4 consecutive weights are zero (**2:4 sparsity**) at up to twice the speed.
+There is a catch in what this buys. Zeros scattered through a matrix (**unstructured** sparsity) still take space unless the matrix is stored in a sparse format, which keeps each surviving value together with its position, so 90% zeros saves much less than 90%. And they are no faster than a well-optimised dense product unless almost all the weights are gone, because the sparse format's irregular memory reads waste the hardware's strengths. There are two ways round this. **Structured pruning** removes whole neurons, channels or attention heads, leaving smaller dense matrices that run faster everywhere. **Semi-structured** sparsity is a pattern hardware can use: NVIDIA's recent GPUs run matrices in which exactly 2 of every 4 consecutive weights are zero (**2:4 sparsity**) at up to twice the speed.
 
 Two research results shape how pruning is understood. The **lottery ticket hypothesis** (Frankle and Carbin, 2019) found that large networks contain small subnetworks which, reset to their original starting weights, train on their own to the full network's accuracy: pruning finds which weights were worth having. And Liu and colleagues (2019) found that, for structured pruning, training the smaller architecture from scratch often does as well as pruning a big one, so the value of structured pruning may lie more in finding a good small shape than in the weights it keeps. Cell 3 sees both effects.
 
@@ -120,13 +120,15 @@ Every claim of "faster" is a measurement, and timing code is easy to get wrong:
 - **Repeat and report the median and spread.** Single timings vary with everything else the computer is doing. The median of many runs resists the occasional slow one.
 - **Wait for the GPU.** GPU work runs in the background; Python moves on before it finishes. Call `torch.cuda.synchronize()` before reading the clock, or use a benchmarking tool that does.
 - **Say which you mean: latency or throughput.** Batching inputs together raises the number of inputs per second but makes each one wait for the whole batch. A server answering one person cares about the first; a job processing a million images, the second.
-- **Measure on the hardware you will use.** Fewer FLOPs or fewer bits only saves time where the hardware and software are built for it. Cell 5 shows float16 arithmetic running far slower than float32 in NumPy, which has no fast float16 code on an ordinary processor.
+- **Measure on the hardware you will use.** Fewer FLOPs or fewer bits only saves time where the hardware and software are built for it. Cell 5 shows float16 arithmetic running slower than float32 in NumPy, which has no fast float16 code on an ordinary processor, and the same code reaching opposite conclusions in this browser and in ordinary Python.
 
 <Callout kind="warn">A smaller model on paper is not a faster model in practice. Count FLOPs and bytes to see what might help, then time the real thing, on the real hardware, with warm-up and many repeats.</Callout>
 
 ## <span class="sec-tag">The code</span>Shrinking a digit classifier, in NumPy
 
 All five cells use the scikit-learn digits again: 1,797 images of 8×8 pixels, 1,297 for training and 500 for testing. The first cell trains in different number formats; the second trains a float32 model with 85,002 parameters and quantises it; the third prunes it; the fourth distils it into a network 35 times smaller; the fifth times what each of these does.
+
+The numbers in the text are from our run in ordinary Python. In your browser most come out the same, but a few may differ by a test digit or two, because tiny rounding differences between computers change the training slightly. The patterns are the same.
 
 <Run title="1. Number formats, and training in 16 bits">
 
@@ -380,7 +382,7 @@ plt.tight_layout(); plt.show()
 
 `fit` trains with Adam and will be used by every remaining cell. Its extra arguments, for pruning masks and a teacher's outputs, are explained when they are used. The model to shrink is a 64-256-256-10 network: 85,002 parameters, 332 KB in float32, with 99.0% test accuracy after 30 epochs.
 
-`quantise` is the symmetric scheme of the theory, with the scale set by the largest weight in the whole layer or in each output's column. The model is then run with every weight replaced by what its integer stands for, scale times integer. Biases and scales stay in float32, a small part of the total. At 8 bits nothing changes, and the model takes 86.6 KB, about a quarter of its float32 size. At 6 bits the accuracy holds, and at 4 bits it falls by at most 3 test digits (98.4% with one scale per layer). At 3 bits one scale per layer loses 3 points (96.0%) where one scale per output still gives 98.6%. The right-hand plot shows why: the largest weights of different outputs differ by up to two times, and with only 7 levels, one shared scale leaves the outputs with small weights just a few of them. At 2 bits there are only three levels, $-1$, 0 and 1 times the scale, and both versions fail.
+`quantise` is the symmetric scheme of the theory, with the scale set by the largest weight in the whole layer or in each output's column. The model is then run with every weight replaced by what its integer stands for, scale times integer. Biases and scales stay in float32, a small part of the total. At 8 bits nothing changes, and the model takes 86.6 KB, about a quarter of its float32 size. At 6 bits the accuracy holds, and at 4 bits it falls by at most 3 test digits (98.4% with one scale per layer). At 3 bits one scale per layer loses about 3 points (96.0% in our run) while one scale per output loses less than 1 (98.6%). The right-hand plot shows why: the largest weights of different outputs differ by up to two times, and with only 7 levels, one shared scale leaves the outputs with small weights just a few of them. At 2 bits there are only three levels, $-1$, 0 and 1 times the scale, and both versions fail.
 
 The last part does the arithmetic in integers. Each layer's input range is calibrated on 500 training digits, the inputs are rounded to int8, and each dot product is an exact sum of products of whole numbers. In the first layer the largest such sum is 127,306, nowhere near int32's limit of about 2.1 billion. One multiplication by the two scales turns the sums back into real numbers. Accuracy stays at 99.0%, and not one of the 500 test predictions differs from the float32 model's.
 
@@ -454,7 +456,7 @@ plt.tight_layout(); plt.show()
 
 `magnitude_masks` keeps the weights above a quantile of each layer's absolute values. Fine-tuning uses `fit` with the masks, which sets the pruned weights back to zero after every Adam step, so they stay pruned.
 
-Removing half the weights costs one point at once (98.0%) and nothing after fine-tuning (99.2%, one test digit better than the original, within the noise). At 90% the pruned network drops to 47.8%, but 10 epochs of fine-tuning bring it back to 94.0%. Pruning gradually, 5 epochs at each step, does better again: 96.2% at 90% and 92.0% at 95%, against 86.4% when the 95% is removed at once. Removing the same number of weights at random and fine-tuning is far worse at high sparsity (85.8% and 51.4%), so the size of a weight really does say how much it matters.
+Removing half the weights costs about one point at once (98.0%) and nothing after fine-tuning (99.2%, one test digit better than the original, within the noise). At 90% the pruned network drops to under half (47.8%), but 10 epochs of fine-tuning bring it back to 94.0%. Pruning gradually, 5 epochs at each step, does better again; in our run it gave 96.2% at 90% and 92.0% at 95%, against 86.4% when the 95% is removed at once. Removing the same number of weights at random and fine-tuning is far worse at high sparsity (85.8% and 51.4%), so the size of a weight really does say how much it matters.
 
 The storage figures show the catch. At 90% sparsity, 8,449 of the 84,480 weights remain, but a sparse format must also store each one's position, so float32 values with int32 positions need 68.3 KB, about a fifth of the dense 330.0 KB, not a tenth. With int8 values and 1-byte positions it falls to 18.8 KB.
 
@@ -579,23 +581,23 @@ print(f"\nwhole model on the 500 test digits: {n_params(base):,} parameters {d_b
 fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
 axes[0].bar(["float64", "float32", "float16", "int32"], type_ms, color=["tab:gray", "tab:blue", "tab:orange", "tab:purple"])
 axes[0].set_yscale("log"); axes[0].set_ylabel("milliseconds (log scale)")
-axes[0].set_title("fewer bits is not faster without hardware made for them", fontsize=9)
+axes[0].set_title("the same product in four number types", fontsize=9)
 pos = np.arange(len(batches))
 axes[1].plot(pos, per_input, "o-", color="tab:blue", label="microseconds per input")
 axes[1].plot(pos, np.array(per_batch) * 1000, "s--", color="tab:orange", label="microseconds per batch (the wait)")
 axes[1].set_yscale("log"); axes[1].set_xticks(pos); axes[1].set_xticklabels([str(b) for b in batches])
 axes[1].set_xlabel("batch size"); axes[1].legend(fontsize=8)
-axes[1].set_title("bigger batches: more inputs per second, longer wait for each", fontsize=9)
+axes[1].set_title("time per input and per batch, by batch size", fontsize=9)
 plt.tight_layout(); plt.show()
 ```
 
 </Run>
 
-`bench` follows the rules of the theory: warm-up runs first, then the median of many runs with the middle half of them as the spread. The timings are from your own computer, so your numbers will differ from ours; the patterns should not.
+`bench` follows the rules of the theory: warm-up runs first, then the median of many runs with the middle half of them as the spread. Then it times four questions: does a smaller number type make a product faster, does a sparse format make a pruned layer faster, what does batching buy, and is the neuron-pruned model of cell 3 faster?
 
-The first call is usually slower than the median, because it pays one-off costs. float32 takes about half float64's time, since it moves half the bytes and NumPy's matrix code processes twice as many float32 numbers per instruction. But float16 and int32 are tens of times slower than float64 (in our run 65 and 22 times): ordinary processors have no fast matrix routines for them, so NumPy falls back to a slow general loop. Fewer bits helps only with hardware and software made for it.
+This cell is the one place where your numbers will not match ours, and the difference is the lesson. We ran it twice. In ordinary Python on a laptop processor, the 256×512 by 512×512 product took about 1 ms. float32 took half float64's time, but float16 was 60 to 80 times slower than float64 and int32 20 to 30 times slower, because NumPy hands float32 and float64 products to an optimised matrix library (BLAS) and does everything else with a slow general loop. The sparse format lost at 50% zeros, broke even at 90% and won only at 99%. Larger batches cut the time per input about fourfold, while the wait for a whole batch grew. The neuron-pruned model was 7 to 8 times faster than the original.
 
-The sparse format loses to the dense product at 50% zeros, breaks even at about 90%, and wins only at 99%. Larger batches cut the time per input severalfold, but the time to finish a whole batch grows, which is the latency against throughput trade-off. Finally the whole model: the neuron-pruned network with 64 neurons per layer, from cell 3, is roughly 7 to 8 times faster than the original on the 500 test digits, at 98.0% accuracy against 99.0%. Of everything in this lesson, structured pruning (and its cousin, a smaller network) is the only change that made NumPy itself faster.
+In this browser the NumPy has no such optimised library, so every product uses a plain loop, and the same product took about 70 ms. Now int32 was faster than float64 and float16 only 2.5 times slower; the sparse format won even at 50% zeros, and by 89 times at 99%; batching saved nothing, at about 0.3 ms per input whatever the batch size; and the neuron-pruned model was 14 times faster. Almost every conclusion flipped. Only two held on both: float32 beat float64, and structured pruning, a genuinely smaller network, made the model faster. That is why the theory says to measure on the hardware and software you will actually use.
 ## <span class="sec-tag">PyTorch</span>The same four tools, built in
 
 PyTorch does not run in the browser, so this is for your own computer (`pip install torch scikit-learn`). Each tool of the lesson is a few lines: `torch.autocast` runs each operation in the right precision (bfloat16 on a processor, float16 on a GPU, where `GradScaler` adds dynamic loss scaling); `quantize_dynamic` stores the weights of every `Linear` layer as int8 and quantises the activations as they arrive; `torch.nn.utils.prune` applies masks that stay in place during fine-tuning until `prune.remove` makes the zeros permanent; distillation is one extra loss term with `kl_div`; and `torch.utils.benchmark` times code with warm-up, GPU synchronisation and a median. PyTorch's quantisation tools are moving to a separate library, torchao, which also offers 4-bit and FP8 formats, so the code silences a warning about that.
