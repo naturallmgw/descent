@@ -1,0 +1,561 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Attention and transformers
+module: d12
+meta: About 90 minutes · attention as a soft lookup, queries, keys and values, scaled dot-product attention, self-attention, multi-head attention, causal masking, positional encoding, the transformer block, GPT · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'In 2017 a paper called “Attention is all you need” threw away recurrence and convolution and built a sequence model from one operation: every token looks at every other token and takes a weighted average of what it finds. That model, the transformer, now underlies nearly every large language model. This lesson builds attention from a dictionary lookup, assembles a complete GPT in NumPy with its backward pass written by hand, trains it to write in the style of Newton’s Opticks, and shows it solving in a few seconds the memory task that defeated the recurrent network of D10.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Every token looks at every other
+
+<Fig name="d12-attn" wide caption="<b>Left:</b> one attention head. Each token produces a key and a value; the newest token produces a query, scores it against every key, turns the scores into weights with a softmax and takes the weighted average of the values. Here “bent” draws mostly on “red”. <b>Right:</b> a GPT. Token and position embeddings flow up a residual stream through L blocks, each adding the output of a causal multi-head attention layer and then of a small MLP, and a final linear layer turns the last vector into probabilities for the next token." />
+
+A recurrent network (D10) reads a sentence one token at a time and squeezes everything it has read into one hidden state. To connect a word with one fifty tokens back, the information has to survive fifty updates, and the gradient has to travel fifty steps back. And because each step needs the one before, the steps cannot run in parallel.
+
+Attention removes both limits. Each token asks a question (its **query**), every token advertises what it holds (its **key**) and what it would pass on (its **value**), and each token takes a weighted average of the values whose keys match its query. Any two positions are one step apart, however far apart they are in the text, and all positions are computed at once as a few matrix products. A **transformer** stacks this operation with small MLPs, residual connections and layer norm. A **GPT** is a transformer trained to predict the next token.
+
+## <span class="sec-tag">The theory</span>From a lookup table to a GPT
+
+### Attention as a soft lookup
+
+A Python dictionary maps keys to values: give it a query, it finds the key equal to the query and returns that one value. Attention makes every part of this continuous. Given a query vector $\mathbf{q}$, keys $\mathbf{k}_1, \dots, \mathbf{k}_n$ and values $\mathbf{v}_1, \dots, \mathbf{v}_n$, it scores each key by its dot product with the query, turns the scores into weights with a softmax and returns the weighted average of the values:
+
+$$\alpha_j = \frac{\exp(\mathbf{q} \cdot \mathbf{k}_j / \sqrt{d})}{\sum_{j'} \exp(\mathbf{q} \cdot \mathbf{k}_{j'} / \sqrt{d})}, \qquad \text{output} = \sum_j \alpha_j \mathbf{v}_j.$$
+
+The weights are positive and add up to 1. A key that matches the query well gets most of the weight; if one key dominates, attention behaves like the dictionary, and if none does, the output blends several values. Because every step is differentiable, the network can learn what to put in the queries, keys and values by gradient descent.
+
+Attention was first used this way by Bahdanau, Cho and Bengio (2014) for translation: while writing each word of the output, a recurrent decoder looked back over all the encoder’s hidden states instead of relying on one summary vector. Vaswani and colleagues (2017) then showed that attention alone, without the recurrent network, was enough.
+
+### Why divide by √d
+
+Suppose the entries of $\mathbf{q}$ and $\mathbf{k}$ are independent with mean 0 and variance 1. Then $\mathbf{q} \cdot \mathbf{k} = \sum_{i=1}^{d} q_i k_i$ is a sum of $d$ terms with variance 1 each, so its variance is $d$ and its standard deviation $\sqrt{d}$. With $d = 512$ the scores are spread over a range of about ±45, and a softmax of numbers that far apart puts nearly all its weight on the largest. That is bad for learning: a saturated softmax has gradients near zero for every other key (the same problem as a saturated sigmoid, D5). Dividing by $\sqrt{d}$ brings the scores back to unit variance whatever the width. Cell 1 measures both effects.
+
+### Self-attention in matrix form
+
+In **self-attention**, the queries, keys and values all come from the same sequence. Stack the $T$ token vectors of a sequence as the rows of $X \in \mathbb{R}^{T \times d}$ and give the layer three learned matrices:
+
+$$Q = X W_Q, \qquad K = X W_K, \qquad V = X W_V.$$
+
+Then all $T$ lookups happen at once:
+
+$$\text{Attention}(Q, K, V) = \text{softmax}\!\left(\frac{Q K^\top}{\sqrt{d_k}}\right) V,$$
+
+where the softmax runs along each row of the $T \times T$ score matrix. Row $t$ of the result is token $t$’s weighted average of all the values. The three projections matter: they let a token look for something different from what it offers. A verb might query for its subject while advertising itself as a verb.
+
+Without anything else, self-attention ignores order. Shuffle the rows of $X$ and the rows of the output are shuffled the same way, but otherwise unchanged (cell 2 checks this): the layer sees a bag of tokens. *The dog bit the man* and *the man bit the dog* would look the same.
+
+### Multi-head attention
+
+One softmax gives each token one weighted average, so one head can attend to one kind of thing at a time. **Multi-head attention** runs $H$ heads side by side, each with its own projections into a smaller space of $d_h = d / H$ dimensions, concatenates their outputs and mixes them with an output matrix $W_O$:
+
+$$\text{head}_i = \text{Attention}(X W_Q^{(i)}, X W_K^{(i)}, X W_V^{(i)}), \qquad \text{MultiHead}(X) = [\text{head}_1, \dots, \text{head}_H]\, W_O.$$
+
+Because each head works in $d/H$ dimensions, $H$ heads cost about the same as one head of full width. In practice the $H$ projections are one $d \times d$ matrix whose output is split into $H$ pieces, which is what the code does. One head might track the previous word while another looks for the subject of the sentence; cell 5 looks at what the heads of a trained model actually do.
+
+### Causal masking
+
+A language model predicts each token from the ones before it. If token $t$ could attend to token $t+1$, it could simply read the answer. The **causal mask** prevents that: before the softmax, every score where the key comes after the query is set to $-\infty$, so its weight is exactly zero:
+
+$$S_{tj} = \begin{cases} \mathbf{q}_t \cdot \mathbf{k}_j / \sqrt{d_k} & j \le t \\ -\infty & j \gt t \end{cases}$$
+
+The mask has a second, larger benefit. With it, the output at position $t$ depends only on tokens $1, \dots, t$, so one pass over a window of $T$ tokens produces $T$ predictions at once, each from its own prefix, and all $T$ can be trained in parallel. A recurrent network has to step through the window; a transformer handles every position in a few matrix products. This is the main reason transformers could be trained on so much more text.
+
+### Positional encoding
+
+To give the model order, add a vector that depends on the position to each token’s embedding before the first layer: $\mathbf{x}_t = \mathbf{e}_{\text{token}_t} + \mathbf{p}_t$. The original transformer used fixed sinusoids of geometrically spaced frequencies,
+
+$$p_{t, 2i} = \sin\!\left(\frac{t}{10000^{2i/d}}\right), \qquad p_{t, 2i+1} = \cos\!\left(\frac{t}{10000^{2i/d}}\right),$$
+
+so that each position has a unique pattern and a shift by $k$ positions is a fixed linear map of the pattern, which makes relative positions easy to compute. GPT-2 instead learns a table of $T$ position vectors, like a second embedding table, and so does the code here. Most recent models, such as Llama, use **rotary position embeddings** (RoPE; Su and colleagues, 2021), which rotate each query and key by an angle proportional to its position, so that the score $\mathbf{q}_t \cdot \mathbf{k}_j$ depends on the positions only through $t - j$.
+
+### The transformer block
+
+Attention lets tokens exchange information; it does little computation on each token. Each **transformer block** therefore pairs an attention layer with a small MLP applied to every position separately, and wraps both in the two tools that make deep networks trainable, residual connections (D8) and layer norm (D5):
+
+$$\mathbf{x} \leftarrow \mathbf{x} + \text{MultiHead}(\text{LN}(\mathbf{x})), \qquad \mathbf{x} \leftarrow \mathbf{x} + \text{MLP}(\text{LN}(\mathbf{x})).$$
+
+The MLP widens each vector to $4d$, applies a nonlinearity (GELU in GPT; ReLU in this lesson’s code, for a simpler backward pass) and projects it back to $d$. The vector that passes from block to block through the additions is called the **residual stream**: each sub-layer reads it, computes something and adds its result back. This is the **pre-norm** arrangement used by GPT-2 and later models; the original transformer put the layer norm after each addition, which trains less reliably in deep stacks without a careful warm-up.
+
+A block holds four weight matrices: $3d^2$ for the queries, keys and values, $d^2$ for $W_O$ and $8d^2$ for the MLP, so about $12d^2$ parameters. GPT-3, with $d = 12{,}288$ and 96 blocks, has $96 \times 12 \times 12{,}288^2 \approx 174$ billion parameters in its blocks, most of its 175 billion.
+
+### GPT: a decoder-only transformer
+
+A **GPT** (generative pre-trained transformer; Radford and colleagues, 2018) is a stack of $L$ such blocks with causal attention. Token and position embeddings go in at the bottom; a final layer norm and a linear layer to $V$ outputs come out at the top, and a softmax turns each position’s outputs into a distribution over the next token. The loss is the average cross-entropy of the true next token over all positions of all windows, exactly the softmax cross-entropy of D4, applied $T$ times per window.
+
+To generate text, feed in a prompt, sample the next token from the last position’s distribution (with a **temperature** below 1 to sharpen it, as in D10), append it and repeat. Each new token needs a pass over the whole context; D13 shows how a cache of keys and values avoids recomputing them.
+
+The original transformer had two halves: an **encoder** with unmasked self-attention that read the source sentence, and a **decoder** with causal self-attention plus **cross-attention**, whose queries come from the decoder and whose keys and values come from the encoder. BERT (2018) keeps only the encoder and is trained to fill in masked words, which makes it good at understanding tasks; GPT keeps only the decoder, which makes it a text generator. Vision transformers (2020) cut an image into patches and feed them to an encoder as tokens.
+
+### The backward pass of attention
+
+The code writes the backward pass by hand, and only one piece is new. Writing $S$ for the scaled scores, $P = \text{softmax}(S)$ by rows and $O = PV$, the gradients of $O = PV$ are those of any matrix product (D2): $\partial L / \partial V = P^\top\, \partial L / \partial O$ and $\partial L / \partial P = (\partial L / \partial O)\, V^\top$. For the row softmax, with $\mathbf{p}$ one row of $P$ and $\mathbf{g}$ the matching row of $\partial L / \partial P$,
+
+$$\frac{\partial L}{\partial s_j} = p_j \Big(g_j - \sum_i g_i p_i\Big),$$
+
+which follows from $\partial p_i / \partial s_j = p_i(\delta_{ij} - p_j)$. Masked entries have $p_j = 0$, so they get no gradient. The rest is the chain rule through $S = QK^\top / \sqrt{d_k}$ and the three projections. Cell 3 checks all of it against finite differences.
+
+### What attention costs
+
+The score matrix is $T \times T$ for each head and each layer, so attention takes time and memory that grow with the square of the context length, where a recurrent network grows linearly. Doubling the context quadruples the attention work (exercise 3 measures it). For a context of 100,000 tokens this dominates everything else. **FlashAttention** (Dao and colleagues, 2022) computes exact attention in tiles without ever storing the full matrix, which removes the memory problem and makes it several times faster; many other designs (sparse, sliding-window and linear attention) trade some accuracy for lower cost.
+
+<Callout kind="core">
+Attention is a differentiable lookup: each token’s query is scored against every key, the scores are scaled by $1/\sqrt{d_k}$ and turned into weights by a softmax, and the output is the weighted average of the values, $\text{softmax}(QK^\top/\sqrt{d_k})V$. Self-attention ignores order, so positions are added to the embeddings; several heads attend in parallel; a causal mask lets a model train on every position of a window at once without seeing the future. A transformer block adds multi-head attention and then an MLP to a residual stream, each after a layer norm, and a GPT is a stack of such blocks trained to predict the next token.
+</Callout>
+
+## <span class="sec-tag">The code</span>A GPT in NumPy
+
+The six cells share one namespace, so run them in order. Cell 3 holds the whole model, forward and backward, in about 60 lines. Cells 4 and 6 train it; each takes up to half a minute in the browser.
+
+<Run title="1. A soft lookup, and why scale by √d">
+
+```python
+import numpy as np, matplotlib.pyplot as plt, re, time
+
+def softmax(z, axis=-1):
+    z = z - z.max(axis, keepdims=True); e = np.exp(z); return e / e.sum(axis, keepdims=True)
+
+# A dictionary lookup: the query must match a key exactly, and you get exactly one value back.
+table = {"red": 650, "green": 530, "blue": 470}            # colour -> wavelength in nm
+print("hard lookup, 'green':", table["green"])
+
+# Attention is the same lookup made soft: every key is compared with the query,
+# the scores become weights that add up to 1, and the answer is a weighted average of the values.
+r = np.random.default_rng(0); d = 16
+keys = r.normal(0, 1, (3, d)); values = np.array([650.0, 530.0, 470.0])
+query = keys[1] + r.normal(0, 0.3, d)                       # a noisy copy of the "green" key
+scores = keys @ query / np.sqrt(d)
+w = softmax(scores)
+print("scores:", np.round(scores, 2), " weights:", np.round(w, 3), " answer:", round(w @ values, 1))
+
+# Why divide by sqrt(d)? For random vectors with unit-variance entries, q·k has variance d.
+for d in [4, 64, 512]:
+    q = r.normal(0, 1, (2000, d)); k = r.normal(0, 1, (2000, 10, d))
+    raw = np.einsum("nd,nkd->nk", q, k)
+    print(f"d = {d:3d}: std of q·k = {raw.std():5.1f}, of q·k/√d = {(raw / np.sqrt(d)).std():.2f}; "
+          f"largest softmax weight on average {softmax(raw).max(1).mean():.2f} unscaled, {softmax(raw / np.sqrt(d)).max(1).mean():.2f} scaled")
+
+fig, ax = plt.subplots(1, 2, figsize=(7.6, 3.0), sharey=True)
+q = r.normal(0, 1, 512); k = r.normal(0, 1, (10, 512)); raw = k @ q
+for a, s, t in [(ax[0], raw, "q·k, d = 512"), (ax[1], raw / np.sqrt(512), "q·k / √512")]:
+    a.bar(range(10), softmax(s)); a.set_title(f"softmax of {t}"); a.set_xlabel("key")
+ax[0].set_ylabel("attention weight"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The dictionary returns 530 and nothing else. Attention, given a noisy copy of the *green* key, puts 0.77 of its weight on green and the rest on the other two, so its answer, 550.4, is mostly green’s value with a little of the others mixed in. A sharper match would give a sharper answer.
+
+The second part checks the variance argument. The standard deviation of the raw scores is 2.0, 8.0 and 22.5 for $d$ = 4, 64 and 512, close to $\sqrt{d}$, and after dividing by $\sqrt{d}$ it is 1.00 every time. Without scaling, the largest of 10 softmax weights averages 0.95 at $d = 512$: the softmax has nearly turned into a hard maximum, and the other nine keys get almost no gradient. With scaling it stays at about 0.31 at every width. The two bar charts show one such query.
+
+<Run title="2. Self-attention, several heads, and a mask">
+
+```python
+def self_attention(X, Wq, Wk, Wv, Wo, H, causal=False):
+    """Multi-head self-attention. X is (T, d); each of the H heads works in d/H dimensions."""
+    T, d = X.shape; dh = d // H
+    Q, K, Vv = [(X @ W).reshape(T, H, dh).transpose(1, 0, 2) for W in (Wq, Wk, Wv)]   # (H, T, dh)
+    S = Q @ K.transpose(0, 2, 1) / np.sqrt(dh)                                          # (H, T, T) scores
+    if causal: S = np.where(np.triu(np.ones((T, T), bool), 1), -np.inf, S)              # no peeking ahead
+    P = softmax(S)                                                                      # each row sums to 1
+    out = (P @ Vv).transpose(1, 0, 2).reshape(T, d)                                     # concatenate the heads
+    return out @ Wo, P
+
+r = np.random.default_rng(1); T, d, H = 6, 8, 2
+X = r.normal(0, 1, (T, d)); Wq, Wk, Wv, Wo = [r.normal(0, 1 / np.sqrt(d), (d, d)) for _ in range(4)]
+out, P = self_attention(X, Wq, Wk, Wv, Wo, H)
+print("output shape", out.shape, "| attention shape", P.shape, "| rows sum to", P.sum(-1)[0].round(6))
+
+# Shuffle the tokens: without a causal mask the outputs are the same vectors, shuffled the same way.
+perm = r.permutation(T)
+out_p, _ = self_attention(X[perm], Wq, Wk, Wv, Wo, H)
+print("shuffled input gives shuffled output:", np.allclose(out_p, out[perm]))
+# So self-attention on its own sees a bag of tokens. Adding a position vector to each token breaks the symmetry.
+pos = r.normal(0, 1, (T, d))
+out2, _ = self_attention(X + pos, Wq, Wk, Wv, Wo, H); out2_p, _ = self_attention(X[perm] + pos, Wq, Wk, Wv, Wo, H)
+print("with position vectors added:          ", np.allclose(out2_p, out2[perm]))
+
+_, Pc = self_attention(X, Wq, Wk, Wv, Wo, H, causal=True)
+fig, ax = plt.subplots(1, 3, figsize=(8.4, 2.9))
+for a, M, t in [(ax[0], P[0], "head 1"), (ax[1], P[1], "head 2"), (ax[2], Pc[0], "head 1, causal")]:
+    a.imshow(M, cmap="Blues", vmin=0, vmax=1); a.set_title(t); a.set_xlabel("attends to (key)")
+    a.set_xticks(range(T)); a.set_yticks(range(T))
+ax[0].set_ylabel("token (query)"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`self_attention` is the formula of the theory section in five lines, with the $H$ heads handled by reshaping the projections into $H$ slices. Each head has its own $T \times T$ pattern of weights, every row adds up to 1, and with the mask the upper triangle is exactly zero: the first token can only attend to itself.
+
+The shuffle test confirms that self-attention by itself cannot tell order: permuting the six input vectors permutes the outputs and changes nothing else. Once a different position vector is added at each place, the same shuffle gives different outputs. Exercise 1 asks what a trained model loses without positions.
+
+<Run title="3. A complete GPT: forward, backward and a gradient check">
+
+```python
+from pyodide.http import open_url               # on your own computer use open("opticks.txt")
+text = open_url("../../data/opticks.txt").read().lower().replace("æ", "ae").replace("œ", "oe")
+text = re.sub(r"\s+", " ", re.sub(r"[^a-z .,;:'\n]", "", text))     # keep letters, space and . , ; : '
+chars = sorted(set(text)); V = len(chars); stoi = {c: i for i, c in enumerate(chars)}
+data = np.array([stoi[c] for c in text]); n = int(0.9 * len(data)); train, val = data[:n], data[n:]
+print(f"{len(text):,} characters, vocabulary of {V}: {''.join(chars)!r}")
+
+def ln_fwd(x, g, b, eps=1e-5):                  # layer norm (D5), with what the backward pass needs
+    mu = x.mean(-1, keepdims=True); inv = 1 / np.sqrt(x.var(-1, keepdims=True) + eps); xh = (x - mu) * inv
+    return g * xh + b, (xh, inv, g)
+def ln_bwd(dy, c):
+    xh, inv, g = c; N = xh.shape[-1]; dxh = dy * g
+    dx = inv / N * (N * dxh - dxh.sum(-1, keepdims=True) - xh * (dxh * xh).sum(-1, keepdims=True))
+    return dx, (dy * xh).reshape(-1, N).sum(0), dy.reshape(-1, N).sum(0)
+
+def init(V, T, d=32, H=2, L=2, seed=0):
+    r = np.random.default_rng(seed); s = 0.02
+    p = {"tok": r.normal(0, s, (V, d)), "pos": r.normal(0, s, (T, d)),           # token and position embeddings
+         "gf": np.ones(d), "bf": np.zeros(d), "Wout": r.normal(0, s, (d, V)), "H": H, "L": L}
+    for l in range(L):                                                           # L transformer blocks
+        p.update({f"g1{l}": np.ones(d), f"b1{l}": np.zeros(d), f"Wqkv{l}": r.normal(0, s, (d, 3 * d)),
+                  f"Wo{l}": r.normal(0, s / np.sqrt(2 * L), (d, d)), f"g2{l}": np.ones(d), f"b2{l}": np.zeros(d),
+                  f"W1{l}": r.normal(0, s, (d, 4 * d)), f"c1{l}": np.zeros(4 * d),
+                  f"W2{l}": r.normal(0, s / np.sqrt(2 * L), (4 * d, d)), f"c2{l}": np.zeros(d)})
+    return p
+
+def forward(p, idx, targets=None, mask=None):
+    B, T = idx.shape; H, L = p["H"], p["L"]; d = p["tok"].shape[1]; dh = d // H
+    x = p["tok"][idx] + p["pos"][:T]; caches = []; future = np.triu(np.ones((T, T), bool), 1)
+    for l in range(L):
+        h, c1 = ln_fwd(x, p[f"g1{l}"], p[f"b1{l}"])                               # 1. attention sub-layer
+        q, k, v = [t.reshape(B, T, H, dh).transpose(0, 2, 1, 3) for t in np.split(h @ p[f"Wqkv{l}"], 3, -1)]
+        S = q @ k.transpose(0, 1, 3, 2) / np.sqrt(dh); S[..., future] = -1e9
+        P = softmax(S); O = (P @ v).transpose(0, 2, 1, 3).reshape(B, T, d)
+        x = x + O @ p[f"Wo{l}"]                                                  # residual connection
+        h2, c2 = ln_fwd(x, p[f"g2{l}"], p[f"b2{l}"])                             # 2. MLP sub-layer
+        a = h2 @ p[f"W1{l}"] + p[f"c1{l}"]; z = np.maximum(a, 0)
+        x = x + z @ p[f"W2{l}"] + p[f"c2{l}"]                                    # residual connection
+        caches.append((h, c1, q, k, v, P, O, h2, c2, a, z))
+    hf, cf = ln_fwd(x, p["gf"], p["bf"]); logits = hf @ p["Wout"]
+    if targets is None: return logits, caches
+    m = np.ones((B, T)) if mask is None else mask                               # which positions count in the loss
+    lp = logits - logits.max(-1, keepdims=True); lp = lp - np.log(np.exp(lp).sum(-1, keepdims=True))
+    loss = -(np.take_along_axis(lp, targets[..., None], -1)[..., 0] * m).sum() / m.sum()
+    return logits, (loss, idx, targets, m, lp, hf, cf, caches)
+
+def backward(p, cache):
+    loss, idx, targets, m, lp, hf, cf, caches = cache
+    B, T = idx.shape; H, L = p["H"], p["L"]; d = p["tok"].shape[1]; dh = d // H; g = {}
+    dlog = np.exp(lp); np.put_along_axis(dlog, targets[..., None], np.take_along_axis(dlog, targets[..., None], -1) - 1, -1)
+    dlog *= (m / m.sum())[..., None]                                             # softmax minus one-hot, as in D4
+    g["Wout"] = hf.reshape(-1, d).T @ dlog.reshape(-1, dlog.shape[-1])
+    dx, g["gf"], g["bf"] = ln_bwd(dlog @ p["Wout"].T, cf)
+    for l in reversed(range(L)):
+        h, c1, q, k, v, P, O, h2, c2, a, z = caches[l]
+        g[f"c2{l}"] = dx.reshape(-1, d).sum(0); g[f"W2{l}"] = z.reshape(-1, 4 * d).T @ dx.reshape(-1, d)
+        da = (dx @ p[f"W2{l}"].T) * (a > 0)
+        g[f"c1{l}"] = da.reshape(-1, 4 * d).sum(0); g[f"W1{l}"] = h2.reshape(-1, d).T @ da.reshape(-1, 4 * d)
+        dh2, g[f"g2{l}"], g[f"b2{l}"] = ln_bwd(da @ p[f"W1{l}"].T, c2); dx = dx + dh2      # through the residual
+        g[f"Wo{l}"] = O.reshape(-1, d).T @ dx.reshape(-1, d)
+        dO = (dx @ p[f"Wo{l}"].T).reshape(B, T, H, dh).transpose(0, 2, 1, 3)
+        dP = dO @ v.transpose(0, 1, 3, 2); dv = P.transpose(0, 1, 3, 2) @ dO
+        dS = P * (dP - (dP * P).sum(-1, keepdims=True)) / np.sqrt(dh)                     # softmax backward
+        dq = dS @ k; dk = dS.transpose(0, 1, 3, 2) @ q
+        dqkv = np.concatenate([t.transpose(0, 2, 1, 3).reshape(B, T, d) for t in (dq, dk, dv)], -1)
+        g[f"Wqkv{l}"] = h.reshape(-1, d).T @ dqkv.reshape(-1, 3 * d)
+        dh1, g[f"g1{l}"], g[f"b1{l}"] = ln_bwd(dqkv @ p[f"Wqkv{l}"].T, c1); dx = dx + dh1
+    g["pos"] = np.zeros_like(p["pos"]); g["pos"][:T] = dx.sum(0)
+    g["tok"] = np.zeros_like(p["tok"]); np.add.at(g["tok"], idx, dx)
+    return g
+
+# Gradient check (D2): nudge single weights and compare with the backward pass.
+pc = init(V, 8, d=16, H=2, L=2, seed=1); rc = np.random.default_rng(2)
+for kk in pc:
+    if isinstance(pc[kk], np.ndarray): pc[kk] = pc[kk] + rc.normal(0, 0.3, pc[kk].shape)
+xb, yb = rc.integers(0, V, (3, 8)), rc.integers(0, V, (3, 8)); gc = backward(pc, forward(pc, xb, yb)[1])
+worst = 0
+for name in ["tok", "pos", "Wqkv0", "Wo0", "W11", "c21", "g10", "b21", "Wout"]:
+    for _ in range(3):
+        ij = tuple(rc.integers(0, s) for s in pc[name].shape); old = pc[name][ij]
+        pc[name][ij] = old + 1e-5; up = forward(pc, xb, yb)[1][0]
+        pc[name][ij] = old - 1e-5; dn = forward(pc, xb, yb)[1][0]; pc[name][ij] = old
+        num = (up - dn) / 2e-5; worst = max(worst, abs(num - gc[name][ij]) / max(1e-8, abs(num) + abs(gc[name][ij])))
+print(f"gradient check on 27 weights in 9 tensors: largest relative error {worst:.1e}")
+p = init(V, 32); print(f"a GPT with d = 32, 2 heads, 2 blocks: {sum(v.size for v in p.values() if isinstance(v, np.ndarray)):,} parameters")
+```
+
+</Run>
+
+This cell is the whole model. Opticks is lower-cased and cut down to 32 characters (the letters, a space and five punctuation marks), leaving 548,921 characters, of which the first 90% are for training. The model is a character-level GPT: each character is a token.
+
+`forward` follows the right half of the figure: embeddings plus positions, then for each block a layer norm, causal multi-head attention and a residual addition, then a layer norm, the MLP and another addition, and finally the output layer. It keeps every intermediate result in `caches` so that `backward` can run the chain rule back through each step in reverse order, including the softmax gradient derived above. The optional `mask` lets a loss count only some positions, which cell 6 uses.
+
+The gradient check perturbs 27 weights spread over 9 different tensors, from the token table to the attention and MLP weights of both blocks, and the largest relative difference from the backward pass is about $10^{-8}$: the hand-written gradients are right. The model used from here on has $d = 32$, 2 heads and 2 blocks, 28,288 parameters in all, which matches the count in the theory: $12d^2 = 12{,}288$ per block plus biases and layer norms, and three $32 \times 32$ tables for tokens, positions and the output.
+
+<Run title="4. Training it on Newton’s Opticks">
+
+```python
+def adam(p, get_batch, steps, lr=1e-2, warmup=50):
+    """Adam (D4) with a short warm-up and a cosine decay, the usual schedule for transformers."""
+    keys = [k for k in p if isinstance(p[k], np.ndarray)]
+    m = {k: np.zeros_like(p[k]) for k in keys}; s = {k: np.zeros_like(p[k]) for k in keys}; losses = []
+    for t in range(1, steps + 1):
+        _, c = forward(p, *get_batch()); g = backward(p, c); losses.append(c[0])
+        a = lr * min(1, t / warmup) * (0.1 + 0.45 * (1 + np.cos(np.pi * t / steps)))
+        for k in keys:
+            m[k] = 0.9 * m[k] + 0.1 * g[k]; s[k] = 0.99 * s[k] + 0.01 * g[k] ** 2
+            p[k] -= a * (m[k] / (1 - 0.9 ** t)) / (np.sqrt(s[k] / (1 - 0.99 ** t)) + 1e-8)
+    return losses
+
+T = 32; rb = np.random.default_rng(0)
+def text_batch(B=16, src=train, r=rb):
+    """B random windows of T characters; the target is the same window shifted one character on."""
+    ix = r.integers(0, len(src) - T - 1, B)
+    return np.stack([src[i:i + T] for i in ix]), np.stack([src[i + 1:i + T + 1] for i in ix])
+def val_loss(p, n=64):
+    return forward(p, *text_batch(n, val, np.random.default_rng(9)))[1][0]
+
+# Two baselines from counting: the next character given the last one (bigram) or the last two (trigram).
+C2 = np.ones((V, V)); np.add.at(C2, (train[:-1], train[1:]), 1); C2 /= C2.sum(1, keepdims=True)
+C3 = np.full((V, V, V), 0.1); np.add.at(C3, (train[:-2], train[1:-1], train[2:]), 1); C3 /= C3.sum(2, keepdims=True)
+bigram = -np.log(C2[val[:-1], val[1:]]).mean(); trigram = -np.log(C3[val[:-2], val[1:-1], val[2:]]).mean()
+
+p = init(V, T); t0 = time.time()
+losses = adam(p, text_batch, 600)
+print(f"trained 600 steps in {time.time() - t0:.0f} s; validation loss {val_loss(p):.3f} "
+      f"(guessing uniformly {np.log(V):.3f}, bigram {bigram:.3f}, trigram {trigram:.3f})")
+
+def generate(p, prompt, n, temperature=0.8, seed=0):
+    r = np.random.default_rng(seed); idx = [stoi[c] for c in prompt]
+    for _ in range(n):                                       # feed the last T characters, sample the next one
+        logits, _ = forward(p, np.array([idx[-T:]]))
+        idx.append(r.choice(V, p=softmax(logits[0, -1] / temperature)))
+    return "".join(chars[i] for i in idx)
+print(generate(p, "the rays of light ", 160))
+
+plt.figure(figsize=(6.6, 3.4))
+plt.plot(np.convolve(losses, np.ones(20) / 20, "valid"), label="training loss (average of 20 steps)")
+for y, lab, ls in [(bigram, "bigram", "--"), (trigram, "trigram", ":")]: plt.axhline(y, color="gray", ls=ls, lw=1, label=lab)
+plt.xlabel("step"); plt.ylabel("cross-entropy (nats per character)"); plt.ylim(1.5, 3.6); plt.legend(fontsize=9)
+plt.title("A 28,288-parameter GPT learning Newton’s English"); plt.show()
+```
+
+</Run>
+
+The model trains on random windows of 32 characters, 16 windows per step, and every window gives 32 predictions at once thanks to the causal mask. After 600 steps of Adam its validation loss is 1.96 nats per character. Guessing uniformly among 32 characters costs 3.47, and a bigram table, which predicts each character from the one before, reaches 2.31: the transformer has learned more than which letter follows which. It has not yet caught up with a trigram table, 1.89, which counts every pair of preceding characters and has 32,768 entries, more than the model has parameters.
+
+The sample shows where it stands: real words (*the*, *light*, *and*, *on*), English-looking spacing and endings, and many invented words. Small models learn slowly; the loss is still falling at the end of the chart. Trained for 3,000 steps (`adam(p, text_batch, 3000)` on a fresh model, about two and a half minutes in the browser), the same model reaches 1.68 and passes the trigram table, and the PyTorch version below, 29 times larger and trained longer, gets to 1.47.
+
+<Run title="5. What did the heads learn?">
+
+```python
+# What did the heads learn to look at? Average attention by distance back, over 256 validation windows.
+xb, _ = text_batch(256, val, np.random.default_rng(3)); _, caches = forward(p, xb)
+for l in range(p["L"]):
+    for h in range(p["H"]):
+        M = caches[l][5][:, h]                                   # (windows, query, key)
+        by_dist = [np.mean([M[:, t, t - k].mean() for t in range(k, T)]) for k in range(5)]
+        far = np.mean([M[:, t, :t - 4].sum(1).mean() for t in range(8, T)])          # 5 or more places back
+        print(f"block {l + 1}, head {h + 1}: 0 to 4 places back", np.round(by_dist, 2), f"| 5 or more back {far:.2f}")
+
+phrase = "the rays of light are refracted"
+_, caches = forward(p, np.array([[stoi[c] for c in phrase]]))
+fig, ax = plt.subplots(1, 4, figsize=(11, 3.3))
+for i, (l, h) in enumerate([(0, 0), (0, 1), (1, 0), (1, 1)]):
+    ax[i].imshow(caches[l][5][0, h], cmap="Blues", vmin=0, vmax=0.8)
+    ax[i].set_xticks(range(len(phrase))); ax[i].set_xticklabels(list(phrase), fontsize=6)
+    ax[i].set_yticks(range(len(phrase))); ax[i].set_yticklabels(list(phrase), fontsize=6)
+    ax[i].set_title(f"block {l + 1}, head {h + 1}", fontsize=10)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The two heads of block 1 have learned to look mostly one or two characters back: 35% and 39% of their weight goes to the previous character, much like the bigram and trigram tables. The heads of block 2 spread out, with about 0.68 of their weight on characters five or more places back, which is where whole words and the space before them are. Specialised heads like this are common in trained transformers; in large models, researchers have found heads that copy a token seen earlier in the same context, and these **induction heads** appear to explain much of how language models learn from the examples in their prompt (Olsson and colleagues, 2022).
+
+<Run title="6. Attention against the memory test of D10">
+
+```python
+# D10's memory test: the first of 60 symbols is a signal (0-3), the rest is noise (4-7);
+# at the last step the network must say which signal it saw. The plain RNN stayed at chance.
+K, V2, T60 = 4, 8, 60; rm = np.random.default_rng(0)
+def memory_batch(N, r=rm):
+    X = r.integers(K, V2, (N, T60)); s = r.integers(0, K, N); X[:, 0] = s
+    Y = np.zeros_like(X); Y[:, -1] = s                       # only the last position has a target...
+    mask = np.zeros((N, T60)); mask[:, -1] = 1               # ...and only it counts in the loss
+    return X, Y, mask
+
+pm = init(V2, T60, d=16, H=1, L=1, seed=0); t0 = time.time()
+lm = adam(pm, lambda: memory_batch(64), 200)
+X, Y, _ = memory_batch(2000, np.random.default_rng(99)); logits, caches = forward(pm, X)
+acc = (logits[:, -1, :K].argmax(-1) == Y[:, -1]).mean()
+w0 = caches[0][5][:, 0, -1, 0].mean()                       # attention from the last step to step 0
+print(f"one attention block, 200 updates, {time.time() - t0:.0f} s: test accuracy {acc:.1%}")
+print(f"the last position puts {w0:.1%} of its attention on step 0, 59 steps back")
+
+fig, ax = plt.subplots(1, 2, figsize=(8.4, 3.0))
+ax[0].plot(lm); ax[0].set_xlabel("update"); ax[0].set_ylabel("loss"); ax[0].set_title("memory task, delay 59")
+ax[1].bar(range(T60), caches[0][5][:, 0, -1].mean(0)); ax[1].set_xlabel("step attended to")
+ax[1].set_title("attention from the last step"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+This is the task from cell 6 of D10: the first symbol is one of four signals, 59 noise symbols follow, and only the prediction at the last position counts. There, a plain recurrent network stayed at chance (23.9%) while an LSTM learned it in 300 updates. A single attention block with one head and $d = 16$ gets 100% on 2,000 new sequences after 200 updates, and the bar chart shows why: the last position puts 99.9% of its attention on step 0. It does not need to carry the signal through 59 steps, because attention connects the last step to the first directly, and the gradient flows back along the same one-step path. With four other seeds it also reaches 100% every time. The price is that the last step compares itself with all 60 positions, and every position with every earlier one.
+## <span class="sec-tag">PyTorch</span>A GPT with nn.Module
+
+PyTorch is not available in the browser, so this is for your own computer (`pip install torch`). Save [the text of Opticks](../../data/opticks.txt) next to the script. It is the model of cell 3 at a larger size ($d = 128$, 4 heads, 4 blocks, a context of 128 characters, 817,952 parameters), with GELU as in GPT, AdamW with weight decay, a one-cycle learning-rate schedule and gradient clipping. `F.scaled_dot_product_attention` computes $\text{softmax}(QK^\top/\sqrt{d_h})V$ with the causal mask in one call, and uses a FlashAttention kernel where the hardware allows.
+
+```python
+import re, time, torch, torch.nn as nn, torch.nn.functional as F
+torch.manual_seed(0)
+text = open("opticks.txt", encoding="utf-8").read().lower().replace("æ", "ae").replace("œ", "oe")
+text = re.sub(r"\s+", " ", re.sub(r"[^a-z .,;:'\n]", "", text))
+chars = sorted(set(text)); stoi = {c: i for i, c in enumerate(chars)}
+data = torch.tensor([stoi[c] for c in text]); n = int(0.9 * len(data)); train, val = data[:n], data[n:]
+V, T, d, H, L = len(chars), 128, 128, 4, 4
+
+class Block(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
+        self.qkv, self.proj = nn.Linear(d, 3 * d), nn.Linear(d, d)
+        self.mlp = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))
+    def forward(self, x):
+        B, T_, _ = x.shape
+        q, k, v = self.qkv(self.ln1(x)).split(d, dim=-1)
+        q, k, v = [t.view(B, T_, H, d // H).transpose(1, 2) for t in (q, k, v)]          # (B, H, T, d/H)
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)                      # softmax(QKᵀ/√dh)V, masked
+        x = x + self.proj(y.transpose(1, 2).reshape(B, T_, d))
+        return x + self.mlp(self.ln2(x))
+
+class GPT(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.tok, self.pos = nn.Embedding(V, d), nn.Embedding(T, d)
+        self.blocks = nn.Sequential(*[Block() for _ in range(L)]); self.ln = nn.LayerNorm(d); self.head = nn.Linear(d, V)
+    def forward(self, idx):
+        x = self.tok(idx) + self.pos(torch.arange(idx.shape[1]))
+        return self.head(self.ln(self.blocks(x)))
+
+def batch(src, B=32):
+    ix = torch.randint(len(src) - T - 1, (B,))
+    return torch.stack([src[i:i + T] for i in ix]), torch.stack([src[i + 1:i + T + 1] for i in ix])
+
+model = GPT(); print(f"{sum(p.numel() for p in model.parameters()):,} parameters")
+steps = 2000
+opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=0.1)
+sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=1e-3, total_steps=steps, pct_start=0.05)
+t0 = time.time()
+for step in range(1, steps + 1):
+    x, y = batch(train)
+    loss = F.cross_entropy(model(x).reshape(-1, V), y.reshape(-1))
+    opt.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step(); sched.step()
+    if step % 500 == 0:
+        model.eval()
+        with torch.no_grad():
+            torch.manual_seed(1); vl = sum(F.cross_entropy(model(x).reshape(-1, V), y.reshape(-1)).item() for x, y in [batch(val, 64) for _ in range(10)]) / 10
+        model.train(); print(f"step {step}: validation loss {vl:.3f}  ({time.time() - t0:.0f} s)")
+
+@torch.no_grad()
+def generate(prompt, n, temperature=0.8):
+    model.eval(); idx = torch.tensor([[stoi[c] for c in prompt]])
+    for _ in range(n):
+        logits = model(idx[:, -T:])[:, -1] / temperature
+        idx = torch.cat([idx, torch.multinomial(F.softmax(logits, -1), 1)], 1)
+    return "".join(chars[i] for i in idx[0].tolist())
+torch.manual_seed(0); print(generate("the rays of light ", 300))
+```
+
+In our run on a laptop-class CPU this took about three minutes, and the validation loss fell to 1.84 after 500 steps, 1.57 after 1,000 and 1.47 after 2,000, against 1.96 for the NumPy model of cell 4. The sample is mostly real words in a recognisably Newtonian order (*the rays of light and be violet by the variewed rings were red same continue to the prism…*), still without sense. From here the recipe for a better model is the one D13 describes: more parameters, more text, a subword tokeniser, and more steps.
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="attn"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Take the positions away
+
+Retrain the text model of cell 4 and the memory model of cell 6 with their position tables fixed at zero. Which task needs positions, and why does the other one not? (About a minute in the browser.)
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+_backward = backward
+def backward(p, c):                     # the usual gradients; with freeze_pos set, the position table never moves
+    g = _backward(p, c)
+    if freeze_pos: g["pos"][:] = 0
+    return g
+
+for freeze_pos in [False, True]:
+    q = init(V, T, seed=0)
+    if freeze_pos: q["pos"][:] = 0
+    adam(q, text_batch, 600)
+    print(f"text, positions {'off' if freeze_pos else 'on '}: validation loss {val_loss(q):.3f}")
+for freeze_pos in [False, True]:
+    q = init(V2, T60, d=16, H=1, L=1, seed=0)
+    if freeze_pos: q["pos"][:] = 0
+    adam(q, lambda: memory_batch(64), 200)
+    lg, _ = forward(q, X)
+    print(f"memory task, positions {'off' if freeze_pos else 'on '}: accuracy {(lg[:, -1, :K].argmax(-1) == Y[:, -1]).mean():.1%}")
+backward = _backward
+```
+
+In our run the text model reached 1.95 with positions and 2.18 without (the first number differs a little from cell 4’s because the training batches differ), so losing positions costs most of what the model had gained over the bigram table’s 2.31. It is not completely blind to order: with the causal mask, position $t$ averages over exactly $t$ tokens, which leaks a little information about where it is, but it cannot tell *ab* from *ba* within its window. The memory task, by contrast, is solved perfectly without positions. The signal symbols 0 to 3 only ever appear at step 0, so the last position can find the signal by content alone: its query just has to match the keys of signal symbols. Whether a model needs positions depends on whether the answer depends on order.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>One head or several?
+
+Keep $d = 32$ and train the text model with 1, 2 and 4 heads (heads of 32, 16 and 8 dimensions). Does splitting the same width into more heads help? (About two minutes in the browser.)
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for H in [1, 2, 4]:
+    q = init(V, T, d=32, H=H, seed=0); t0 = time.time()
+    adam(q, text_batch, 600)
+    print(f"{H} head{'s' if H > 1 else ' '} of size {32 // H:2d}: validation loss {val_loss(q):.3f}, {time.time() - t0:.0f} s")
+```
+
+In our run the validation losses were 1.98, 1.97 and 1.94: four heads were slightly better, and the differences are about the size of the noise between runs. The parameter count is the same in all three, and so is most of the computation. At this scale, with characters and a context of 32, there is little for separate heads to specialise in. In large models more heads do help, up to a point, but ablation studies have found that many heads can be removed from a trained model with little loss (Michel and colleagues, 2019), and recent models often share keys and values between groups of query heads to save memory (grouped-query attention).
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>The quadratic cost
+
+Time one forward pass of an untrained model of the cell-3 size for contexts of 128, 256, 512 and 1,024 characters, and count the attention weights it stores. How does each grow when the context doubles?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for TT in [128, 256, 512, 1024]:
+    q = init(V, TT, d=32, H=2, L=2); xx = np.random.default_rng(0).integers(0, V, (2, TT))
+    t0 = time.time(); _, cc = forward(q, xx); dt = time.time() - t0
+    print(f"T = {TT:4d}: forward pass {dt * 1000:6.0f} ms, attention weights held {sum(c[5].size for c in cc):>10,} numbers")
+```
+
+The stored attention weights are $2 \text{ windows} \times 2 \text{ blocks} \times 2 \text{ heads} \times T^2$: 131,072 at $T = 128$ and 8,388,608 at $T = 1{,}024$, four times more for every doubling. The time grows about four times per doubling too once $T$ is a few hundred (in our run, about 3, 8, 31 and 140 milliseconds; the browser is several times slower), because the $T \times T$ score matrices and their softmax take over from the parts that grow only linearly, the projections and the MLP. A model with a context of 100,000 tokens would hold 10 billion scores per head per layer, which is why long-context models rely on FlashAttention, which never stores the matrix, and on cheaper approximations.
+
+</details>
+</div>
+
+## Summary
+
+- Attention is a soft, differentiable lookup: queries are scored against keys, a softmax turns the scores into weights, and the output is the weighted average of the values, $\text{softmax}(QK^\top/\sqrt{d_k})V$.
+- Dividing the scores by $\sqrt{d_k}$ keeps their variance at 1 whatever the width, so the softmax does not saturate and gradients keep flowing.
+- Self-attention takes queries, keys and values from the same sequence. It ignores order until positions are added, by fixed sinusoids, a learned table or rotations (RoPE).
+- Multi-head attention runs several smaller attentions in parallel and mixes them, for about the cost of one.
+- A causal mask stops each position from seeing the future, which lets a GPT train on every position of a window at once.
+- A transformer block adds causal multi-head attention and then an MLP to the residual stream, each after a layer norm, and has about $12d^2$ parameters.
+- Any two positions are one step apart, so attention solves long-range dependencies that defeat recurrent networks, but its cost grows with the square of the context length.
