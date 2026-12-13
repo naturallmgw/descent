@@ -1,0 +1,676 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Deep reinforcement learning
+module: d18
+meta: About 80 minutes · from Q-tables to Q-networks, the deep Q-network (DQN), experience replay, target networks, the Huber loss, overestimation and double DQN, the policy gradient theorem, REINFORCE, baselines and variance, actor-critic, advantage and GAE, PPO and its clipped objective, choosing a method, where deep RL is used · 5 runnable cells · PyTorch double DQN with Gymnasium · 5-question quiz · 3 exercises
+lede: 'In L22 an agent learned to cross a small grid by keeping a table with one number for every state and action. Most worlds are too big for a table: a robot''s joint angles, a game''s screen, a balancing pole''s exact tilt. Deep reinforcement learning replaces the table with a neural network. This lesson builds the classic balancing-pole task in NumPy, then solves it three ways from reward alone: a deep Q-network, the REINFORCE policy gradient, and PPO, the method behind much of today''s robotics and the fine-tuning of language models.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Learning to act from reward
+
+<Fig name="d18-rl" wide caption="<b>Left:</b> the cart-pole. A pole is hinged on a cart; the agent pushes the cart left or right 50 times a second and earns 1 point for every step before the pole tips past 12° or the cart leaves the track. <b>Middle:</b> value-based learning. A Q-network estimates how much reward each action will lead to; it learns from old experience kept in a replay buffer, against targets from a frozen copy of itself. <b>Right:</b> policy-based learning. A policy network outputs the probability of each action; actions that turned out better than a critic expected are made more likely." />
+
+Reinforcement learning (L22) has an agent, a world and a reward. At each step the agent sees the state, picks an action, and gets a reward and a new state. Nobody tells it the right action. It has to find out, by trying things, which actions lead to the most reward over time, including reward that arrives long after the action that earned it.
+
+L22 solved small problems with a table: one row per state, one entry per action. The cart-pole has four continuous numbers in its state, so no two visits are ever exactly alike, and a table would need infinitely many rows. A neural network fixes this by **generalising**: states that look alike get similar values, so experience in one state teaches the network about states it has never seen. That is the "deep" in deep reinforcement learning. It is also, as this lesson shows, the source of most of its difficulties.
+
+## <span class="sec-tag">The theory</span>Values, policies and their gradients
+
+### A quick reminder
+
+A **Markov decision process** has states $s$, actions $a$, rewards $r$ and transition probabilities. A **policy** $\pi(a \mid s)$ says what to do. The **return** from time $t$ is the discounted sum of the rewards that follow,
+
+$$G_t = r_{t+1} + \gamma r_{t+2} + \gamma^2 r_{t+3} + \dots,$$
+
+with a discount $\gamma$ between 0 and 1. The **action value** $Q^\pi(s, a)$ is the expected return after taking $a$ in $s$ and following $\pi$ afterwards, and the **state value** $V^\pi(s)$ is the expected return from $s$. The best action values obey the Bellman optimality equation,
+
+$$Q^*(s, a) = \mathbb{E}\big[\, r + \gamma \max_{a'} Q^*(s', a') \,\big],$$
+
+and **Q-learning** moves its estimate towards the right-hand side after every step: $Q(s,a) \leftarrow Q(s,a) + \alpha\,\big(r + \gamma \max_{a'} Q(s',a') - Q(s,a)\big)$. The bracket is the **temporal-difference (TD) error**. Q-learning is **off-policy**: it can learn the best policy's values from experience collected by any policy, such as one that explores at random part of the time (ε-greedy).
+
+On the cart-pole the reward is 1 per step, so with $\gamma = 0.99$ the most any start can be worth is $(1 - 0.99^{500}) / (1 - 0.99) \approx 99.3$, for a pole kept up for the full 500 steps.
+
+### From a table to a network
+
+Replace the table by a network $Q_\theta(s, a)$ with weights $\theta$. For the cart-pole it takes the 4 state numbers and outputs 2 numbers, one value per action. Q-learning's update becomes a regression: for a transition $(s, a, r, s')$, compute the **target**
+
+$$y = r + \gamma \max_{a'} Q_\theta(s', a') \qquad (y = r \text{ if } s' \text{ ended the episode}),$$
+
+and take a gradient step on the squared error $\big(Q_\theta(s, a) - y\big)^2$, treating $y$ as a constant. Three things make this much harder than ordinary regression:
+
+- **The target moves.** $y$ depends on $\theta$, so every step changes the thing you are fitting. Raising $Q(s, a)$ also raises $Q(s', \cdot)$, because $s'$ is a nearly identical state, which raises the next target. The estimate can chase itself upwards without limit.
+- **The data are correlated.** Consecutive transitions come from the same episode and look alike, unlike the independent samples that stochastic gradient descent expects.
+- **The data depend on the network.** The policy picks actions from the current $Q$, so a change to the network changes which states it sees next.
+
+Sutton and Barto call the combination of function approximation, bootstrapping (targets built from your own estimates) and off-policy learning the **deadly triad**: any two are safe, all three can diverge. Q-learning with a network has all three. Exercise 1 shows the divergence happening.
+
+### The deep Q-network
+
+In 2015 Mnih and colleagues at DeepMind trained one network architecture, with the same settings, to play 49 Atari games from the screen pixels, reaching human level on about half. Their **deep Q-network (DQN)** is Q-learning with a network plus two stabilisers:
+
+- **Experience replay.** Store every transition $(s, a, r, s', \text{done})$ in a large buffer, and train on random mini-batches drawn from it. Random sampling breaks the correlation between consecutive steps, and each transition is reused many times, which saves experience.
+- **A target network.** Compute targets with a frozen copy $Q_{\bar\theta}$ of the network, $y = r + \gamma \max_{a'} Q_{\bar\theta}(s', a')$, and copy $\theta$ into $\bar\theta$ only every few hundred or thousand steps. Between copies the regression has a fixed target, as in supervised learning. A common alternative is a soft update, $\bar\theta \leftarrow (1-\tau)\bar\theta + \tau\theta$ with a small $\tau$ such as 0.005, after every step.
+
+Two smaller details matter in practice. The **Huber loss** is the squared error for errors below 1 and grows only linearly beyond, so a single huge TD error produces a gradient of at most 1 and cannot wreck the network. And exploration is **ε-greedy** with ε decaying from 1, pure random play while the buffer fills, to a small value such as 0.01.
+
+<Callout kind="core">DQN is Q-learning with a neural network, made stable by two ideas: learn from random mini-batches of a large buffer of old experience instead of the latest steps, and compute the targets with a slowly updated copy of the network so that the regression is not chasing itself.</Callout>
+
+### Overestimation and double DQN
+
+Taking a maximum of noisy estimates is biased upwards. If every action is really worth 0 but each estimate has some noise, the largest estimate is almost always above 0, and more so the more actions there are. Q-learning puts this biased maximum into every target, and bootstrapping carries the error backwards from state to state. The agent becomes optimistic about whatever it has estimated noisily, which is often whatever it has tried least.
+
+**Double Q-learning** (van Hasselt, 2010) separates the two jobs of the max: choosing the best action and scoring it. One estimate picks the action and an independent one scores it, so the noise in the choice no longer inflates the score. **Double DQN** (van Hasselt, Guez and Silver, 2016) does this with the two networks it already has: the online network picks, the target network scores,
+
+$$y = r + \gamma\, Q_{\bar\theta}\big(s',\ \arg\max_{a'} Q_\theta(s', a')\big).$$
+
+It is a one-line change and is used almost everywhere. Other improvements followed: **dueling** networks that output $V(s)$ and the advantage of each action separately, **prioritised replay** that samples surprising transitions more often, multi-step targets, and distributional RL, which predicts the whole spread of returns. **Rainbow** (2017) combined six of them.
+
+### Policy gradients
+
+Value-based methods learn $Q$ and act greedily. **Policy-based** methods learn the policy itself: a network $\pi_\theta(a \mid s)$ that outputs a probability for each action (or, for continuous actions such as a motor torque, the mean and spread of a normal distribution). The goal is to maximise the expected return $J(\theta) = \mathbb{E}_{\tau \sim \pi_\theta}[R(\tau)]$, where $\tau$ is a whole episode. The difficulty is that $\theta$ affects $J$ only through which actions get sampled, and sampling has no gradient.
+
+The **log-derivative trick** gets round it. For any probability $p_\theta(x)$, $\nabla_\theta p_\theta(x) = p_\theta(x)\, \nabla_\theta \log p_\theta(x)$, so
+
+$$\nabla_\theta \mathbb{E}_{x \sim p_\theta}[f(x)] = \mathbb{E}_{x \sim p_\theta}\big[f(x)\, \nabla_\theta \log p_\theta(x)\big].$$
+
+An expectation can be estimated by sampling. The probability of an episode is a product of the policy's choices and the world's transitions, and the world's part does not depend on $\theta$, so only the policy's log-probabilities remain. This gives the **policy gradient theorem**:
+
+$$\nabla_\theta J(\theta) = \mathbb{E}\Big[\sum_t \nabla_\theta \log \pi_\theta(a_t \mid s_t)\; G_t\Big].$$
+
+Read it as weighted maximum likelihood: make each action that was taken more likely, in proportion to the return that followed it. Only the reward *after* an action can be credited to it, which is why $G_t$, the reward-to-go, appears rather than the whole episode's return. No model of the world is needed and no derivative of the reward.
+
+**REINFORCE** (Williams, 1992) estimates this from a batch of episodes and takes a gradient step. It is simple and unbiased but very noisy: one lucky episode pushes all its actions up, good and bad alike.
+
+### Baselines and variance
+
+Subtracting any **baseline** $b(s_t)$ that does not depend on the action leaves the gradient's expectation unchanged, because $\mathbb{E}_{a \sim \pi}[\nabla_\theta \log \pi_\theta(a \mid s)] = \nabla_\theta \sum_a \pi_\theta(a \mid s) = \nabla_\theta 1 = 0$. But it can shrink the noise a great deal. With $b(s) \approx V(s)$, the weight becomes the **advantage** $A_t = G_t - V(s_t)$: how much better this action turned out than the agent expected in that state. Actions are pushed up when they beat expectations and down when they fall short, instead of everything being pushed up by different amounts. Cell 4 measures the effect.
+
+### Actor-critic and the advantage
+
+An **actor-critic** method learns two networks: the actor, the policy, and the critic, a value function $V_\phi(s)$ trained by regression on observed returns. The critic gives the baseline, and it can do more: replacing the noisy $G_t$ by the one-step estimate $r_{t+1} + \gamma V_\phi(s_{t+1})$ gives the TD error $\delta_t = r_{t+1} + \gamma V_\phi(s_{t+1}) - V_\phi(s_t)$ as an estimate of the advantage, with far less variance but some bias from the critic's mistakes. **Generalised advantage estimation (GAE)** (Schulman and colleagues, 2016) blends the two with a parameter $\lambda$,
+
+$$\hat A_t = \delta_t + (\gamma\lambda)\,\delta_{t+1} + (\gamma\lambda)^2\,\delta_{t+2} + \dots,$$
+
+so $\lambda = 0$ is the one-step TD error and $\lambda = 1$ is the full return minus the baseline. Values around 0.95 work well in practice.
+
+### Proximal policy optimisation
+
+Policy gradients are **on-policy**: the formula is an expectation over the current policy's own episodes, so after one gradient step the batch is, strictly, out of date and must be thrown away. That wastes experience, and a step that is too large can wreck a good policy, after which the agent collects bad data and may never recover.
+
+**PPO** (Schulman and colleagues, 2017) reuses each batch for several passes while keeping the new policy close to the one that collected it. With the probability ratio $\rho_t(\theta) = \pi_\theta(a_t \mid s_t) / \pi_{\text{old}}(a_t \mid s_t)$ it maximises
+
+$$L^{\text{CLIP}}(\theta) = \mathbb{E}_t\Big[\min\big(\rho_t \hat A_t,\ \operatorname{clip}(\rho_t, 1-\epsilon, 1+\epsilon)\,\hat A_t\big)\Big], \qquad \epsilon \approx 0.2.$$
+
+When $\rho_t = 1$ its gradient is the ordinary policy gradient. Once an action with a positive advantage has become 20% more likely than before, or one with a negative advantage 20% less likely, the clipped term takes over and that sample stops pushing. The minimum makes the objective a pessimistic bound, so the policy can always move back. PPO usually runs many copies of the environment in parallel, estimates advantages with GAE, normalises them in each batch, and trains a critic alongside. It is reliable across a wide range of settings, which is why it became the default: it trains simulated robots, played Dota 2 at a professional level (OpenAI Five), and was the reinforcement learning step in RLHF, the fine-tuning of language models from human preferences (D13).
+
+<Callout kind="core">Policy gradients make actions that led to more reward than expected more likely. A baseline or critic reduces the noise without adding bias, and PPO clips the probability ratio so that each batch can be reused for several passes without the policy moving too far.</Callout>
+
+### Choosing a method
+
+| | value-based (DQN family) | policy-based (REINFORCE, PPO) |
+|---|---|---|
+| learns | $Q(s, a)$, acts greedily | $\pi(a \mid s)$ directly |
+| actions | a small, discrete set | discrete or continuous |
+| data | off-policy, reuses old experience | on-policy, fresh experience (PPO reuses a little) |
+| typical trouble | divergence, overestimation | high variance, steps that are too large |
+
+For continuous actions with off-policy data there are methods in between, such as **DDPG**, **TD3** and **soft actor-critic (SAC)**, which learn a Q-function and a policy that maximises it. **Model-based** methods learn how the world works and plan with it, as AlphaZero and MuZero do for games and Dreamer does from pixels.
+
+### In practice
+
+Deep RL is famous for being fragile. Results vary a lot between random seeds, so compare methods over several seeds, never one. Hyperparameters matter more than in supervised learning, and the training curve of a value-based method can collapse after looking solved; keeping the best network found by periodic tests is common. The reward deserves as much thought as the network, because agents exploit any shortcut it allows. And RL needs a lot of experience: millions of steps are normal, which is why it is mostly trained in simulators.
+
+Finally, check whether you need it. Cell 1 shows that a two-number rule balances the pole for good, and exercise 2 shows that random guessing finds such a rule quickly. Deep RL earns its cost when the state is rich (pixels, many joints), the good behaviour is hard to describe, and a simulator is cheap.
+
+## <span class="sec-tag">The code</span>Three agents for the cart-pole, in NumPy
+
+The first cell builds the world; the second trains a double DQN; the third shows the overestimation that double DQN removes; the fourth trains REINFORCE and measures what a baseline buys; the fifth trains PPO and compares all three.
+
+<Run title="1. The cart-pole, in NumPy">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+class CartPole:
+    """The cart-pole system of Barto, Sutton and Anderson (1983), many copies at once.
+    State: cart position x, cart velocity, pole angle theta (radians, 0 = upright),
+    pole angular velocity. Action 0 pushes left, 1 pushes right, with 10 newtons."""
+    g, m_cart, m_pole, half_len, force, dt = 9.8, 1.0, 0.1, 0.5, 10.0, 0.02
+    x_limit, theta_limit, max_steps = 2.4, 12 * np.pi / 180, 500
+
+    def __init__(self, n=1, seed=0):
+        self.n, self.rng = n, np.random.default_rng(seed)
+        self.s = np.zeros((n, 4)); self.t = np.zeros(n, dtype=int)
+
+    def reset(self, idx=None):
+        idx = np.arange(self.n) if idx is None else idx
+        self.s[idx] = self.rng.uniform(-0.05, 0.05, (len(idx), 4))
+        self.t[idx] = 0
+        return self.s.copy()
+
+    def step(self, a):
+        x, v, th, w = self.s.T
+        f = np.where(a == 1, self.force, -self.force)
+        total = self.m_cart + self.m_pole
+        cos, sin = np.cos(th), np.sin(th)
+        tmp = (f + self.m_pole * self.half_len * w**2 * sin) / total
+        w_acc = (self.g * sin - cos * tmp) / (
+            self.half_len * (4/3 - self.m_pole * cos**2 / total))
+        v_acc = tmp - self.m_pole * self.half_len * w_acc * cos / total
+        self.s = np.stack([x + self.dt * v, v + self.dt * v_acc,
+                           th + self.dt * w, w + self.dt * w_acc], axis=1)
+        self.t += 1
+        fell = (np.abs(self.s[:, 0]) > self.x_limit) | (np.abs(self.s[:, 2]) > self.theta_limit)
+        timeout = self.t >= self.max_steps
+        return self.s.copy(), np.ones(self.n), fell, timeout   # reward 1 per step survived
+
+def run_policy(policy, episodes=200, seed=0):
+    env = CartPole(episodes, seed)
+    s = env.reset(); alive = np.ones(episodes, bool); length = np.zeros(episodes, int)
+    while alive.any():
+        s, r, fell, timeout = env.step(policy(s))
+        length += alive
+        alive &= ~(fell | timeout)
+    return length
+
+rng = np.random.default_rng(1)
+random_pol = lambda s: rng.integers(0, 2, len(s))
+lean_pol = lambda s: (s[:, 2] > 0).astype(int)                 # push the way the pole leans
+lean_spin = lambda s: (s[:, 2] + 0.5 * s[:, 3] > 0).astype(int)  # ...and the way it is turning
+for name, pol in [('random', random_pol), ('push the way it leans', lean_pol),
+                  ('lean + turning', lean_spin)]:
+    L = run_policy(pol)
+    print(f'{name:22s} mean {L.mean():6.1f} steps, median {np.median(L):5.0f}, best {L.max()}')
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+for (name, pol), col in zip([('random', random_pol), ('push the way it leans', lean_pol),
+                             ('lean + turning', lean_spin)], ('tab:gray', 'tab:orange', 'tab:blue')):
+    env = CartPole(1, seed=5); s = env.reset(); xs, ths = [s[0, 0]], [s[0, 2]]
+    for t in range(300):
+        s, _, fell, timeout = env.step(pol(s)); xs.append(s[0, 0]); ths.append(s[0, 2])
+        if fell[0]: break
+    axes[0].plot(np.degrees(ths), color=col, label=name); axes[1].plot(xs, color=col)
+for a, lim, title in ((axes[0], 12, 'pole angle (degrees)'), (axes[1], 2.4, 'cart position (metres)')):
+    a.axhline(lim, ls=':', color='k', lw=0.8); a.axhline(-lim, ls=':', color='k', lw=0.8)
+    a.set_xlabel('time step (0.02 s each)'); a.set_title(title, fontsize=9)
+axes[0].legend(fontsize=8); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`CartPole` holds many copies of the system at once, one row of `s` each, so that whole batches of episodes run as array operations. `step` applies the equations of motion of Barto, Sutton and Anderson (1983) with a time step of 0.02 seconds: the same equations as the `CartPole-v1` environment of Gymnasium, the standard RL library, whose numbers ours match to 7 decimal places. An episode ends when the pole tips more than 12° from upright or the cart moves more than 2.4 metres from the centre, and is cut off after 500 steps. Every step earns a reward of 1, so an episode's length is its total reward.
+
+Pushing at random keeps the pole up for 22.2 steps on average, less than half a second. Pushing the cart the way the pole leans doubles that to 42.6, but no further: the left panel shows the pole swinging back and forth with growing amplitude, because the rule ignores how fast the pole is already turning and always overshoots. Adding half the turning speed to the angle before deciding fixes it completely: all 200 episodes last the full 500 steps. Keep that in mind. The agents below are never told any of this; they see four numbers and a reward of 1 per step, and must discover a rule like it.
+
+<Run title="2. A deep Q-network from scratch">
+
+```python
+import time
+
+def mlp_init(sizes, seed=0):
+    r = np.random.default_rng(seed)
+    return [(r.normal(0, np.sqrt(2 / a), (a, b)), np.zeros(b)) for a, b in zip(sizes[:-1], sizes[1:])]
+
+def mlp_forward(p, X):
+    acts = [X]
+    for i, (W, b) in enumerate(p):
+        Z = acts[-1] @ W + b
+        acts.append(np.maximum(Z, 0) if i < len(p) - 1 else Z)
+    return acts[-1], acts
+
+def mlp_backward(p, acts, G):          # G: gradient of the loss with respect to the output
+    grads = []
+    for i in range(len(p) - 1, -1, -1):
+        W, b = p[i]
+        grads.append((acts[i].T @ G, G.sum(0)))
+        if i: G = (G @ W.T) * (acts[i] > 0)
+    return grads[::-1]
+
+class Adam:
+    def __init__(self, p, lr=1e-3):
+        self.lr, self.t = lr, 0
+        self.m = [(0 * W, 0 * b) for W, b in p]; self.v = [(0 * W, 0 * b) for W, b in p]
+    def step(self, p, grads):
+        self.t += 1; c1, c2 = 1 - 0.9 ** self.t, 1 - 0.999 ** self.t
+        for i, ((W, b), (gW, gb)) in enumerate(zip(p, grads)):
+            for j, (w, g) in enumerate(((W, gW), (b, gb))):
+                m = self.m[i][j]; v = self.v[i][j]
+                m *= 0.9; m += 0.1 * g; v *= 0.999; v += 0.001 * g * g
+                w -= self.lr * (m / c1) / (np.sqrt(v / c2) + 1e-8)
+
+def scale(s):                          # bring the four state numbers to similar sizes
+    return s / np.array([2.4, 3.0, 0.21, 3.0])
+
+def dqn(steps=40000, n_envs=4, batch=64, gamma=0.99, lr=1e-3, target_every=500, eps_frac=0.1,
+        replay=True, target=True, double=True, eval_every=2000, seed=0, h=64):
+    rng = np.random.default_rng(seed)
+    q = mlp_init([4, h, h, 2], seed); q_targ = [(W.copy(), b.copy()) for W, b in q]; opt = Adam(q, lr)
+    cap = 50000; S = np.zeros((cap, 4)); A = np.zeros(cap, int); R = np.zeros(cap)      # the replay buffer
+    S2 = np.zeros((cap, 4)); Done = np.zeros(cap); size = ptr = 0
+    best, best_score, track = q, -1, []
+    env = CartPole(n_envs, seed); s = env.reset(); ep_len = np.zeros(n_envs, int); finished = []
+    for t in range(0, steps, n_envs):
+        eps = max(0.01, 1 - 0.99 * t / (eps_frac * steps))   # explore a lot at first, then hardly at all
+        greedy = mlp_forward(q, scale(s))[0].argmax(1)
+        a = np.where(rng.random(n_envs) < eps, rng.integers(0, 2, n_envs), greedy)
+        s2, r, fell, timeout = env.step(a)
+        idx = (ptr + np.arange(n_envs)) % cap                 # store the new transitions
+        S[idx], A[idx], R[idx], S2[idx], Done[idx] = s, a, r, s2, fell
+        ptr = (ptr + n_envs) % cap; size = min(size + n_envs, cap)
+        ep_len += 1; end = fell | timeout
+        finished += list(ep_len[end]); ep_len[end] = 0
+        s = env.reset(np.flatnonzero(end)) if end.any() else s2
+        if size >= 1000:                                      # one gradient step per 4 environment steps
+            if replay: j = rng.integers(0, size, batch)       # a random mini-batch of old experience...
+            else: j = (ptr - 1 - np.arange(batch)) % cap        # ...or only the most recent transitions
+            Qn = mlp_forward(q_targ if target else q, scale(S2[j]))[0]
+            if double: best_next = Qn[np.arange(batch), mlp_forward(q, scale(S2[j]))[0].argmax(1)]
+            else: best_next = Qn.max(1)
+            y = R[j] + gamma * (1 - Done[j]) * best_next          # the Bellman target; no future after a fall
+            out, acts = mlp_forward(q, scale(S[j]))
+            err = out[np.arange(batch), A[j]] - y
+            G = np.zeros_like(out); G[np.arange(batch), A[j]] = np.clip(err, -1, 1) / batch   # Huber loss
+            opt.step(q, mlp_backward(q, acts, G))
+        if target and (t + n_envs) % target_every == 0:       # refresh the frozen copy now and then
+            q_targ = [(W.copy(), b.copy()) for W, b in q]
+        if eval_every and (t + n_envs) % eval_every == 0:     # test the greedy policy, keep the best network
+            Lg = run_policy(greedy_policy(q), 10, 999)
+            track.append((t + n_envs, Lg.mean()))
+            if Lg.mean() >= best_score: best, best_score = [(W.copy(), b.copy()) for W, b in q], Lg.mean()
+    return best, np.array(finished), np.array(track)
+
+def greedy_policy(q):
+    return lambda s: mlp_forward(q, scale(s))[0].argmax(1)
+
+t0 = time.time()
+q, lengths, track = dqn()
+print(f"double DQN: 40000 steps, {len(lengths)} episodes, trained in {time.time() - t0:.1f} s")
+L = run_policy(greedy_policy(q), episodes=100, seed=123)
+print(f"best network, no exploration: mean {L.mean():.1f} steps over 100 new episodes, "
+      f"{(L == 500).mean():.0%} reach the 500-step limit")
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+axes[0].plot(np.cumsum(lengths), lengths, ".", ms=2, alpha=0.4, color="tab:gray")
+axes[0].plot(np.cumsum(lengths)[19:], np.convolve(lengths, np.ones(20) / 20, "valid"), color="tab:blue")
+axes[0].set_xlabel("environment steps"); axes[0].set_title("episode length while learning (with exploration)", fontsize=9)
+axes[1].plot(track[:, 0], track[:, 1], "o-")
+axes[1].set_xlabel("environment steps"); axes[1].set_title("greedy policy, 10 test episodes", fontsize=9)
+for a in axes: a.axhline(500, ls=":", color="k", lw=0.8)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The first part is a small toolkit reused by every agent: a multilayer perceptron with ReLU layers (D1), its backward pass (D2), and Adam (D4). `scale` divides each state number by a typical size so that the inputs are of similar magnitude.
+
+`dqn` is the algorithm of the theory. It runs 4 cart-poles side by side, picks actions ε-greedily with ε falling from 1 to 0.01 over the first 10% of the steps, and stores every transition in a replay buffer of up to 50,000. Once 1,000 transitions are stored, it takes one gradient step per round of 4 environment steps on a random mini-batch of 64, using the Huber loss and the double DQN target, and copies the network into the target network every 500 steps. Every 2,000 steps it tests the greedy policy (no exploration) on 10 episodes and keeps the best network so far.
+
+In 40,000 steps, 484 episodes, the agent goes from falling over at once to balancing the pole. The best network, tested on 100 fresh episodes, keeps the pole up for 458.1 steps on average, and 82% of those episodes reach the 500-step limit. The panels show why the best network is kept: the greedy policy's test score jumps around from one test to the next, reaching 500 at 38,000 steps and dropping to about 150 two thousand steps later. Such swings are typical of value-based deep RL, and so is variation between runs: with five other seeds the best networks averaged 500, 487, 488, 212 and 500 steps. Training takes about a minute in the browser.
+
+<Run title="3. Why the max overestimates, and the double estimator">
+
+```python
+# Why taking a max over noisy estimates overestimates, and how double Q-learning fixes it
+r = np.random.default_rng(0)
+trials, sigma = 20000, 1.0
+print(" actions   true best   max of one estimate   double estimate")
+rows = []
+for k in (2, 4, 8, 16, 32):
+    est_a = r.normal(0, sigma, (trials, k))          # every action is really worth 0; estimates are noisy
+    est_b = r.normal(0, sigma, (trials, k))          # a second, independent set of estimates
+    single = est_a.max(1).mean()                     # pick and score with the same numbers
+    double = est_b[np.arange(trials), est_a.argmax(1)].mean()   # pick with one set, score with the other
+    rows.append((k, single, double))
+    print(f"{k:6d}   {0:9.2f}   {single:18.2f}   {double:15.2f}")
+
+# The same bias inside learning: Sutton and Barto's example 6.7.
+# From A, "right" ends the episode with reward 0. "Left" goes to B (reward 0), where 10 actions
+# each end the episode with a reward drawn from a normal distribution with mean -0.1. Left is worse.
+def maximisation_bias(double, runs=2000, episodes=300, alpha=0.1, eps=0.1, seed=0):
+    r = np.random.default_rng(seed); n_b = 10
+    QA = np.zeros((2, runs, 2)); QB = np.zeros((2, runs, n_b))   # two tables (double uses both)
+    went_left = np.zeros(episodes); I = np.arange(runs)
+    for ep in range(episodes):
+        sumA = QA[0] + QA[1] if double else QA[0]
+        a = np.where(r.random(runs) < eps, r.integers(0, 2, runs), (sumA + 1e-9 * r.random(sumA.shape)).argmax(1))   # ties broken at random  # 0 = left, 1 = right
+        went_left[ep] = (a == 0).mean()
+        u = r.integers(0, 2, runs) if double else np.zeros(runs, int)              # which table to update
+        # right: reward 0, episode over
+        R_ = a == 1; QA[u[R_], I[R_], 1] += alpha * (0 - QA[u[R_], I[R_], 1])
+        L_ = I[a == 0]; uL = u[L_]
+        if double:                                     # pick B's best action with one table, score it with the other
+            pick = (QB[uL, L_] + 1e-9 * r.random((len(L_), n_b))).argmax(1); target = QB[1 - uL, L_, pick]
+        else:
+            target = QB[0, L_].max(1)                     # the max over noisy estimates
+        QA[uL, L_, 0] += alpha * (target - QA[uL, L_, 0])
+        sumB = QB[0, L_] + QB[1, L_] if double else QB[0, L_]
+        b = np.where(r.random(len(L_)) < eps, r.integers(0, n_b, len(L_)), (sumB + 1e-9 * r.random(sumB.shape)).argmax(1))
+        u2 = r.integers(0, 2, len(L_)) if double else np.zeros(len(L_), int)
+        QB[u2, L_, b] += alpha * (r.normal(-0.1, 1, len(L_)) - QB[u2, L_, b])
+    return went_left
+
+left_q, left_dq = maximisation_bias(False), maximisation_bias(True)
+for ep in (0, 5, 20, 50, 100, 299):
+    print(f"episode {ep + 1:3d}: Q-learning goes left {left_q[ep]:5.1%}, double Q-learning {left_dq[ep]:5.1%}")
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+ks = [k for k, _, _ in rows]
+axes[0].plot(ks, [s for _, s, _ in rows], "o-", label="max of one set of estimates")
+axes[0].plot(ks, [d for _, _, d in rows], "s-", label="double: pick with one set, score with the other")
+axes[0].axhline(0, color="k", lw=0.8, ls=":"); axes[0].set_xscale("log", base=2)
+axes[0].set_xlabel("number of actions, all really worth 0"); axes[0].set_title("estimated value of the best action", fontsize=9)
+axes[0].legend(fontsize=8)
+axes[1].plot(np.arange(1, 301), left_q, label="Q-learning"); axes[1].plot(np.arange(1, 301), left_dq, label="double Q-learning")
+axes[1].axhline(0.05, color="k", lw=0.8, ls=":"); axes[1].set_xlabel("episode")
+axes[1].set_title("how often the agent picks the worse action, left", fontsize=9); axes[1].legend(fontsize=8)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The first part is the problem in its purest form. Each of $k$ actions is really worth 0, and we have a noisy estimate of each, with standard deviation 1. The largest estimate averages 0.57 with 2 actions and 2.07 with 32, though the true best value is 0. The double estimator picks the action with one set of estimates and reads its value from an independent second set, and its average is 0.00 for every $k$: the noise that made an action look best says nothing about its value in the other set.
+
+The second part shows the bias steering an agent, in the example from Sutton and Barto's textbook. From state A, going right ends the episode with reward 0. Going left leads to state B, from which every one of 10 actions ends the episode with a random reward averaging −0.1, so left is the worse choice. 2,000 independent tabular agents run 300 episodes each, exploring with ε = 0.1, so the best possible behaviour picks left 5% of the time. Q-learning's target uses the max over B's 10 noisy estimates, which looks positive at first, so after 20 episodes its agents go left 94.8% of the time, and even after 100 episodes 46.1%. Double Q-learning keeps two tables, picks with one and scores with the other, and is down to 12.3% left after 50 episodes. Double DQN applies the same idea with the online and target networks.
+
+<Run title="4. REINFORCE, and what a baseline buys">
+
+```python
+def rollout(pi, n, seed, max_steps=500):
+    """Play n episodes at once with a stochastic policy; return states, actions, rewards, alive masks."""
+    env = CartPole(n, seed); s = env.reset(); r = np.random.default_rng(seed)
+    alive = np.ones(n, bool); Ss, As, Ms = [], [], []
+    while alive.any():
+        P = softmax(mlp_forward(pi, scale(s))[0])
+        a = (r.random(n) < P[:, 1]).astype(int)            # sample an action from the policy
+        Ss.append(s); As.append(a); Ms.append(alive.copy())
+        s, _, fell, timeout = env.step(a)
+        alive &= ~(fell | timeout)
+    return np.array(Ss), np.array(As), np.array(Ms, float)   # shapes (T, n, 4), (T, n), (T, n)
+
+def softmax(Z):
+    Z = Z - Z.max(-1, keepdims=True); E = np.exp(Z); return E / E.sum(-1, keepdims=True)
+
+def policy_gradient(pi, S_, A_, M, gamma=0.99, baseline=True):
+    """Gradient of the REINFORCE loss -sum(advantage * log pi(a|s)) for a batch of episodes."""
+    n = M.shape[1]; T = len(M); G = np.zeros_like(M); run = np.zeros(n)
+    for t in range(T - 1, -1, -1):                     # reward-to-go: what followed each action
+        run = M[t] * (1 + gamma * run); G[t] = run
+    adv = G - (G.sum(1, keepdims=True) / np.maximum(M.sum(1, keepdims=True), 1) if baseline else 0)
+    X = scale(S_.reshape(-1, 4)); a = A_.reshape(-1); w = (adv * M).reshape(-1)
+    out, acts = mlp_forward(pi, X); P = softmax(out)
+    Gout = P.copy(); Gout[np.arange(len(a)), a] -= 1  # gradient of -log pi(a|s) with respect to the logits
+    Gout *= w[:, None] / M.sum()                            # weighted by how good the action turned out
+    return mlp_backward(pi, acts, Gout)
+
+def reinforce(iters=60, n=16, lr=0.01, baseline=True, seed=0):
+    pi = mlp_init([4, 32, 2], seed); opt = Adam(pi, lr); history = []
+    for it in range(iters):
+        S_, A_, M = rollout(pi, n, seed * 1000 + it)
+        opt.step(pi, policy_gradient(pi, S_, A_, M, baseline=baseline))
+        history.append(M.sum(0).mean())
+    return pi, np.array(history)
+
+# How noisy is one gradient estimate? 200 batches of 16 episodes, all from the same starting policy
+pi0 = mlp_init([4, 32, 2], 0)
+for bl in (False, True):
+    grads = []
+    for k in range(200):
+        g = policy_gradient(pi0, *rollout(pi0, 16, 50000 + k), baseline=bl)
+        grads.append(np.concatenate([x.ravel() for pair in g for x in pair]))
+    grads = np.array(grads); mean = grads.mean(0)
+    print(f"baseline {str(bl):5s}: size of the average gradient {np.linalg.norm(mean):.3f}, "
+          f"typical error of one estimate {np.sqrt(((grads - mean) ** 2).sum(1).mean()):.3f}")
+
+t0 = time.time()
+runs = {bl: [reinforce(seed=sd, baseline=bl) for sd in range(2)] for bl in (False, True)}
+curves = {bl: [h for _, h in runs[bl]] for bl in runs}
+print(f"REINFORCE: 4 runs of 60 updates (16 episodes each) in {time.time() - t0:.1f} s")
+for bl in (False, True):
+    first = [int(np.argmax(c >= 400)) if (c >= 400).any() else None for c in curves[bl]]
+    print(f"baseline {str(bl):5s}: first update with average length 400 or more, per run: {first}")
+pi = runs[True][0][0]
+L = run_policy(lambda s: mlp_forward(pi, scale(s))[0].argmax(1), 100, 123)
+print(f"with baseline, seed 0, taking the most likely action: mean {L.mean():.1f} steps over 100 new episodes")
+
+fig, ax = plt.subplots(figsize=(6, 3.2))
+for bl, col in ((False, "tab:gray"), (True, "tab:blue")):
+    for i, c in enumerate(curves[bl]):
+        ax.plot(np.arange(1, 61), c, color=col, alpha=0.8, label=("with" if bl else "without") + " baseline" if i == 0 else None)
+ax.axhline(500, ls=":", color="k", lw=0.8); ax.set_xlabel("update (16 episodes each)"); ax.set_ylabel("average episode length")
+ax.legend(fontsize=8); ax.set_title("REINFORCE on the cart-pole, 2 runs each", fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`rollout` plays 16 episodes in parallel, sampling each action from the policy network's probabilities. `policy_gradient` computes the reward-to-go $G_t$ backwards through each episode, subtracts a baseline if asked, and backpropagates the loss $-\sum_t A_t \log \pi(a_t \mid s_t)$, averaged over all steps. The gradient of $-\log\pi(a \mid s)$ with respect to the logits is the softmax output minus a one-hot vector for the action taken, the same expression as for cross-entropy (L4), here weighted by how good the action turned out. The baseline is the average reward-to-go at the same time step across the batch, a simple stand-in for a learned $V(s)$.
+
+The first measurement isolates the variance. From one fixed starting policy, 200 independent batches each give a gradient estimate. Their average, the true gradient, has about the same size with and without the baseline (0.590 and 0.566), as the theory promises. But a single estimate's typical error falls from 0.761 to 0.481. Without the baseline the noise in one estimate is larger than the signal; with it, smaller.
+
+In training, every run solves the task. With the baseline the average episode first reaches 400 steps after 31 and 24 updates in the two runs, against 35 and 28 without. Its final policy, always taking the most likely action, balances the pole for the full 500 steps in all 100 test episodes. Training takes a minute or two in the browser.
+
+<Run title="5. PPO: actor, critic and a clipped objective">
+
+```python
+def ppo(iters=80, n=16, T=128, gamma=0.99, lam=0.95, clip=0.2, epochs=4, minibatch=256, lr=3e-3, seed=0):
+    """PPO with a separate value network (critic) and GAE, on n cart-poles that run side by side."""
+    r = np.random.default_rng(seed)
+    pi = mlp_init([4, 32, 2], seed); vf = mlp_init([4, 32, 1], seed + 1)
+    opt_pi, opt_v = Adam(pi, lr), Adam(vf, lr)
+    env = CartPole(n, seed); s = env.reset(); ep_len = np.zeros(n, int); done_lengths = []; curve = []
+    for it in range(iters):
+        S_, A_, R_, D_, Tr_, logp_, V_, S2_ = [], [], [], [], [], [], [], []
+        for t in range(T):                                     # collect T steps from every cart-pole
+            P = softmax(mlp_forward(pi, scale(s))[0]); a = (r.random(n) < P[:, 1]).astype(int)
+            s2, rew, fell, timeout = env.step(a)
+            S_.append(s); A_.append(a); R_.append(rew); D_.append(fell); Tr_.append(timeout & ~fell)
+            logp_.append(np.log(P[np.arange(n), a])); S2_.append(s2)
+            ep_len += 1; end = fell | timeout; done_lengths += list(ep_len[end]); ep_len[end] = 0
+            s = env.reset(np.flatnonzero(end)) if end.any() else s2
+        S_, A_, R_, D_, Tr_, logp_, S2_ = map(np.array, (S_, A_, R_, D_, Tr_, logp_, S2_))
+        V = mlp_forward(vf, scale(S_.reshape(-1, 4)))[0].reshape(T, n)
+        V2 = mlp_forward(vf, scale(S2_.reshape(-1, 4)))[0].reshape(T, n)    # value of the state that followed
+        delta = R_ + gamma * V2 * (1 - D_) - V                 # one-step TD errors (critic's surprise)
+        adv = np.zeros((T, n)); run = np.zeros(n)
+        for t in range(T - 1, -1, -1):                         # generalised advantage estimation
+            cut = D_[t] | Tr_[t]                                # an episode ended here: do not mix in the next one
+            run = delta[t] + gamma * lam * (1 - cut) * run; adv[t] = run
+        ret = adv + V                                          # targets for the critic
+        X = scale(S_.reshape(-1, 4)); a_all = A_.reshape(-1); old = logp_.reshape(-1)
+        adv_all = adv.reshape(-1); adv_all = (adv_all - adv_all.mean()) / (adv_all.std() + 1e-8); ret_all = ret.reshape(-1)
+        for _ in range(epochs):                                # several passes over the same batch...
+            for j in np.array_split(r.permutation(len(a_all)), len(a_all) // minibatch):
+                out, acts = mlp_forward(pi, X[j]); P = softmax(out)
+                ratio = np.exp(np.log(P[np.arange(len(j)), a_all[j]]) - old[j])
+                A = adv_all[j]
+                use = ~(((A > 0) & (ratio > 1 + clip)) | ((A < 0) & (ratio < 1 - clip)))   # ...but clipped
+                dratio = -A * use / len(j)                      # gradient of -min(ratio*A, clip(ratio)*A)
+                G = -P * (ratio * dratio)[:, None]; G[np.arange(len(j)), a_all[j]] += ratio * dratio
+                opt_pi.step(pi, mlp_backward(pi, acts, G))
+                vout, vacts = mlp_forward(vf, X[j])
+                opt_v.step(vf, mlp_backward(vf, vacts, (vout[:, 0] - ret_all[j])[:, None] / len(j)))
+        curve.append((len(done_lengths) and np.mean(done_lengths[-20:]), (it + 1) * T * n))
+    return pi, np.array(curve)
+
+t0 = time.time()
+pi_ppo, curve = ppo()
+print(f"PPO: 80 updates, each on 16 cart-poles x 128 steps, in {time.time() - t0:.1f} s")
+L = run_policy(lambda s: mlp_forward(pi_ppo, scale(s))[0].argmax(1), 100, 123)
+print(f"PPO, most likely action every step: mean {L.mean():.1f} steps over 100 new episodes")
+
+# Compare the three methods by the experience they needed (seed 0 of each)
+smooth = lambda x: np.convolve(x, np.ones(20) / 20, "valid")
+dqn_x, dqn_y = np.cumsum(lengths)[19:], smooth(lengths)
+rf_h = runs[True][0][1]; rf_x, rf_y = np.cumsum(rf_h * 16), rf_h
+for name, x, y in (("double DQN", dqn_x, dqn_y), ("REINFORCE", rf_x, rf_y), ("PPO", curve[:, 1], curve[:, 0])):
+    hit = np.flatnonzero(y >= 400)
+    print(f"{name:10s}: recent episodes average 400 steps after {x[hit[0]]:7,.0f} environment steps" if len(hit)
+          else f"{name:10s}: recent episodes never averaged 400 steps")
+fig, ax = plt.subplots(figsize=(6.5, 3.3))
+ax.plot(dqn_x, dqn_y, label="double DQN (with exploration)"); ax.plot(rf_x, rf_y, label="REINFORCE with baseline")
+ax.plot(curve[:, 1], curve[:, 0], label="PPO"); ax.axhline(500, ls=":", color="k", lw=0.8)
+ax.set_xscale("log"); ax.set_xlabel("environment steps (log scale)"); ax.set_ylabel("recent episode length")
+ax.legend(fontsize=8); ax.set_title("three ways to learn the same task", fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`ppo` follows the theory. It runs 16 cart-poles for 128 steps each, 2,048 transitions per update, recording the policy's log-probability of each action taken. The critic, a second small network, estimates each state's value; the TD errors and GAE with $\lambda = 0.95$ turn these into advantages, which are normalised in each batch. Where an episode ended inside the batch, the sum is cut, so that one episode's advantages do not leak into the next, and a cut-off at 500 steps still uses the critic's estimate of what would have followed. Then 4 passes over the batch, in mini-batches of 256, update the actor with the clipped objective and the critic by regression on the returns. The gradient line implements the theory directly: where a sample's term is clipped, `use` is false and the sample contributes nothing.
+
+After 80 updates, the policy balances the pole for 500 steps in every one of the 100 test episodes. The last part compares the three agents by the experience they consumed. REINFORCE with a baseline and PPO both reach an average of 400 steps after about 60,000 environment steps, 65,523 and 61,440 here. The DQN agent's training episodes never average 400, partly because it still explores 1% of the time and partly because of the swings seen in cell 2, though its best greedy network averaged 458 and it used only 40,000 steps. On this small task the methods are close; on harder ones PPO's reliability, and its insensitivity to hyperparameters, is why it is usually tried first.
+## <span class="sec-tag">PyTorch</span>Double DQN with Gymnasium
+
+PyTorch and Gymnasium do not run in the browser, so this is for your own computer (`pip install torch gymnasium`). Gymnasium's `CartPole-v1` is the same task as cell 1, and the agent is cell 2's double DQN with the same settings, written the way most PyTorch code is: `gather` picks out the value of the action taken, `smooth_l1_loss` is the Huber loss, and `copy.deepcopy` makes the target network. One difference: it runs a single cart-pole and takes a gradient step every 4 environment steps, where cell 2 ran 4 cart-poles and stepped once per round. Gymnasium separates `terminated` (the pole fell, so no future reward) from `truncated` (the 500-step limit, where the future would have continued); only `terminated` zeroes the target's future term, as in the NumPy version.
+
+```python
+import copy, random, numpy as np, torch, torch.nn as nn, torch.nn.functional as F
+import gymnasium as gym
+
+torch.manual_seed(0); random.seed(0); np.random.seed(0)
+env, test_env = gym.make("CartPole-v1"), gym.make("CartPole-v1")
+env.action_space.seed(0)
+q = nn.Sequential(nn.Linear(4, 64), nn.ReLU(), nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 2))
+q_target = copy.deepcopy(q)
+opt = torch.optim.Adam(q.parameters(), lr=1e-3)
+scale = torch.tensor([2.4, 3.0, 0.21, 3.0])
+Q = lambda net, s: net(torch.as_tensor(np.asarray(s), dtype=torch.float32) / scale)
+
+buffer, steps, batch, gamma = [], 40_000, 64, 0.99
+
+def evaluate(net, episodes=10, seed=999):
+    total = 0
+    for k in range(episodes):
+        s, _ = test_env.reset(seed=seed + k); done = False
+        while not done:
+            with torch.no_grad(): a = Q(net, s).argmax().item()
+            s, r, terminated, truncated, _ = test_env.step(a); total += r; done = terminated or truncated
+    return total / episodes
+
+s, _ = env.reset(seed=0); best, best_score = None, -1
+for t in range(1, steps + 1):
+    eps = max(0.01, 1 - 0.99 * t / (0.1 * steps))
+    with torch.no_grad():
+        a = env.action_space.sample() if random.random() < eps else Q(q, s).argmax().item()
+    s2, r, terminated, truncated, _ = env.step(a)
+    buffer.append((s, a, r, s2, terminated)); buffer = buffer[-50_000:]
+    s = env.reset()[0] if terminated or truncated else s2
+    if len(buffer) >= 1000 and t % 4 == 0:                  # one gradient step per 4 environment steps
+        S, A, R, S2, D = map(np.array, zip(*random.sample(buffer, batch)))
+        with torch.no_grad():                                # double DQN target
+            pick = Q(q, S2).argmax(1, keepdim=True)
+            y = torch.tensor(R, dtype=torch.float32) + gamma * (1 - torch.tensor(D, dtype=torch.float32)) \
+                * Q(q_target, S2).gather(1, pick).squeeze(1)
+        pred = Q(q, S).gather(1, torch.as_tensor(A)[:, None]).squeeze(1)
+        loss = F.smooth_l1_loss(pred, y)                     # the Huber loss
+        opt.zero_grad(); loss.backward(); opt.step()
+    if t % 500 == 0: q_target.load_state_dict(q.state_dict())
+    if t % 2000 == 0:                                        # test the greedy policy, keep the best network
+        score = evaluate(q)
+        if score >= best_score: best, best_score = copy.deepcopy(q), score
+        if t % 10_000 == 0: print(f"step {t:6d}: greedy policy lasts {score:5.1f} steps on average")
+
+print(f"best network on 100 new episodes: {evaluate(best, 100, seed=123):.1f} steps on average")
+```
+
+In our run training took about 25 seconds on a 4-core CPU, and the best network kept the pole up for 490.9 steps on average over 100 new episodes. The progress lines show the same swings as cell 2: the greedy policy's test score went 191.6, 98.3, 105.7 and 226.5 at each 10,000 steps, and the best network came from in between. Over four seeds, the best networks averaged 490.9, 500.0, 500.0 and 500.0 steps. For harder tasks, libraries such as Stable-Baselines3 and CleanRL provide tested implementations of DQN, PPO and SAC, which are a better starting point than writing your own.
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="drl"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Take away the two stabilisers
+
+Train the DQN of cell 2 three times each in three versions: as it is, with no replay buffer (train on the most recent transitions only), and with no target network (compute targets with the network being trained). Compare the best networks and the length of the last 50 training episodes. For the version without a target network, also print what the final network thinks a start state is worth.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex1: what the replay buffer and the target network are for
+starts = scale(CartPole(100, 7).reset())
+print("version                     best network: mean steps (3 seeds)   last 50 episodes while learning")
+for name, kw in (("double DQN, both tricks", {}), ("no replay buffer", dict(replay=False)),
+                 ("no target network", dict(target=False))):
+    res = [dqn(seed=sd, **kw) for sd in range(3)]
+    best = [run_policy(greedy_policy(q), 100, 123).mean() for q, _, _ in res]
+    late = [lengths[-50:].mean() for _, lengths, _ in res]
+    print(f"{name:26s}  {str(np.round(best).astype(int)):26s}   {np.round(late).astype(int)}")
+q_nt = dqn(target=False, eval_every=0)[0]
+print("without a target network, the final network values a start state at",
+      f"{mlp_forward(q_nt, starts)[0].max(1).mean():,.0f}, though no policy can earn more than 100")
+```
+
+In our run, the full double DQN's best networks averaged 458, 500 and 487 steps. Without a target network every run failed: the best networks lasted 9 steps, no better than doing nothing, and the final network valued a start state at about 8.4 million, though no policy can earn more than 100. That is the deadly triad in action: each update raised the values of nearby states, which raised the next targets, and the estimates ran away. Without the replay buffer, training on the 64 most recent transitions, the best networks still reached 500, 413 and 470, but the episodes late in training were shorter (100 to 121 steps against 139 to 176). The replay buffer matters less here than on Atari because 4 cart-poles running side by side already make each batch less correlated, and because keeping the best network hides a lot of instability.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Is deep RL needed here?
+
+Draw 200 random linear rules of the form "push right if $w \cdot s > 0$", with the 4 weights $w$ from a standard normal distribution, and test each on 10 episodes. How many balance the pole for the full 500 steps?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex2: is a deep network needed? Try random linear rules "push right if w . state > 0"
+r = np.random.default_rng(0)
+scores = []
+for k in range(200):
+    w = r.normal(size=4)
+    scores.append(run_policy(lambda s: (scale(s) @ w > 0).astype(int), 10, 999).mean())
+scores = np.array(scores)
+print(f"of 200 random linear rules, {(scores == 500).sum()} balance the pole for all 500 steps "
+      f"in 10 test episodes; {(scores < 50).sum()} fail within 50 steps")
+```
+
+In our run 18 of the 200 random rules balanced the pole for all 500 steps in every test episode, while 150 failed within 50 steps. So pure random search over four numbers finds a perfect policy after about a dozen tries on average, far less experience than any of the deep agents used. Mania, Guy and Recht made this point in 2018 about harder control tasks: simple random search over linear policies was competitive with deep RL on several standard benchmarks. The cart-pole is a good test for code because its answer is known, not because it needs a neural network. Deep RL pays off when the state is high-dimensional, such as pixels, and no small rule will do.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>How much does reusing a batch help?
+
+Run PPO with 1, 4 and 10 passes over each batch, three seeds each, and record how many environment steps it takes until the recent episodes average 400 steps.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex3: how much does reusing each batch help? (epochs = passes over the same experience)
+for ep in (1, 4, 10):
+    steps = []
+    for sd in range(3):
+        _, c = ppo(seed=sd, epochs=ep)
+        hit = np.flatnonzero(c[:, 0] >= 400)
+        steps.append(int(c[hit[0], 1]) if len(hit) else None)
+    print(f"{ep:2d} passes per batch: environment steps until recent episodes average 400: {steps}")
+```
+
+In our run, with a single pass PPO never reached an average of 400 within its 80 updates in any of the three runs. With 4 passes it took 61,440, 124,928 and 104,448 environment steps, and with 10 passes 51,200, 40,960 and 63,488. Each batch of experience is expensive to collect, and the clipped objective is what makes it safe to squeeze more out of it: without the clip, many passes over the same batch can push the policy far from the one that collected the data, and the advantages computed for the old policy no longer describe the new one. In practice 3 to 10 passes are common.
+
+</details>
+</div>
+
+## Summary
+
+- Deep RL replaces the table of values or the policy with a neural network, which generalises across states and so handles continuous or huge state spaces such as a pole's exact angle or a game screen.
+- DQN is Q-learning with a network, stabilised by a replay buffer of past transitions sampled at random and by a target network that is updated only now and then. Without these, the targets chase the network's own estimates and can diverge.
+- The max in Q-learning's target overestimates values, because the largest of several noisy estimates is biased upwards. Double DQN picks the next action with the online network and scores it with the target network, which removes the bias.
+- Policy gradient methods learn the policy directly. The policy gradient theorem says to make each action more likely in proportion to the reward that followed it. A baseline, ideally the state value, leaves this gradient unbiased but reduces its noise, turning the weight into an advantage.
+- Actor-critic methods learn a value function alongside the policy, and GAE blends TD errors to estimate advantages with a chosen trade-off between bias and variance. PPO clips the ratio between new and old action probabilities so that each batch can be used for several passes safely, and it is the usual first choice.
+- Deep RL is data-hungry and sensitive to seeds and settings. Compare over several seeds, keep the best checkpoints, and check first whether a simpler method, or a simple rule, already works.
