@@ -4,7 +4,7 @@ title: Autoencoders and VAEs
 module: d14
 meta: About 80 minutes · encoders, decoders and the bottleneck, autoencoders and PCA, denoising autoencoders, latent variable models, the ELBO, the KL term in closed form, the reparameterisation trick, sampling new data, importance-weighted bounds, beta-VAE and posterior collapse · 5 runnable cells · PyTorch version · 5-question quiz · 3 exercises
 lede: 'An autoencoder squeezes each input through a narrow code and rebuilds it, and in doing so learns what matters about the data. A variational autoencoder (VAE) adds one idea from probability, that each code is a small cloud rather than a point, and becomes a model that can generate new data. This lesson derives the VAE''s objective, the evidence lower bound, from first principles, writes its backward pass by hand in NumPy, and uses it to draw handwritten digits that were never in the dataset.'
-next: { href: '#map', label: 'Back to the course map' }
+next: { href: 'lessons/generative-adversarial-networks/', label: 'Next lesson: Generative adversarial networks' }
 ---
 import Run from '../../components/Run.astro';
 import Callout from '../../components/Callout.astro';

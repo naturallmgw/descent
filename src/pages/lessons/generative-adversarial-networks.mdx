@@ -1,0 +1,483 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Generative adversarial networks
+module: d15
+meta: About 75 minutes · implicit generative models, the minimax game, the optimal discriminator, the Jensen–Shannon divergence, the non-saturating loss, why training can cycle, mode collapse, Wasserstein GANs, DCGAN, training tricks, evaluating with FID · 5 runnable cells · PyTorch DCGAN · 5-question quiz · 3 exercises
+lede: 'A VAE learns to generate by bounding a likelihood. A generative adversarial network (GAN) never writes down a likelihood at all: it sets two networks against each other, one drawing fakes and one trying to tell them from real data, and lets the contest teach the first one what the data look like. This lesson works out what that game optimises, why it is hard to play, and trains GANs by hand in NumPy, first on points in the plane and then on handwritten digits.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A forger and a detective
+
+<Fig name="d15-gan" wide caption="<b>Left:</b> the generator G turns random noise z into a fake sample; the discriminator D sees real and fake samples and outputs the probability that its input is real. D is trained to tell them apart; G is trained to make D call its fakes real, using gradients that flow back through D. <b>Right:</b> the game in one dimension. Early on the generator's distribution p_g (orange) is far from the data's (blue), and the best discriminator (dashed) separates them easily. As G improves the two overlap; when they match, the best D can do is say ½ everywhere." />
+
+Think of a forger and a detective. The forger paints fakes; the detective looks at paintings, some real and some forged, and says which is which. Each time the detective catches a fake, the forger learns what gave it away and does better next time. If both keep improving, the forger's paintings end up indistinguishable from real ones.
+
+A **generative adversarial network** (Goodfellow and colleagues, 2014) is that story with two neural networks. The **generator** $G$ turns a random vector $\mathbf{z}$ into a sample $G(\mathbf{z})$. The **discriminator** $D$ is a classifier (L4) that outputs the probability that its input came from the data. The generator never sees a real example. Everything it learns about the data arrives as gradients through the discriminator.
+
+The result is a sampler with no density: you can draw from it, but you cannot ask how likely a given image is. In return, GANs were for several years the best way to produce sharp images. They do not have the VAE's blur, because nothing in the objective rewards averaging over possibilities.
+
+## <span class="sec-tag">The theory</span>What the game optimises
+
+### Implicit models
+
+The VAE of D14 defined a density, $p(\mathbf{x}) = \int p(\mathbf{x} \mid \mathbf{z}) \, p(\mathbf{z}) \, d\mathbf{z}$, and trained it by maximum likelihood through a bound. A GAN's generator is a deterministic network: draw $\mathbf{z} \sim p(\mathbf{z})$, usually a standard normal, and output $\mathbf{x} = G(\mathbf{z})$. This defines a distribution $p_g$ over outputs, but only implicitly, by how it is sampled. With a low-dimensional $\mathbf{z}$, $p_g$ lives on a thin surface inside the space of images and has no density there at all. We need a way to compare $p_g$ with $p_{\text{data}}$ that uses only samples from both. A classifier is exactly that.
+
+### The minimax game
+
+The discriminator outputs $D(\mathbf{x}) \in (0, 1)$. Train it as a logistic classifier with label 1 for real data and 0 for fakes. Its log-likelihood, which it maximises, is the value of the game:
+
+$$V(D, G) = \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}} \big[ \log D(\mathbf{x}) \big] + \mathbb{E}_{\mathbf{z} \sim p(\mathbf{z})} \big[ \log \big(1 - D(G(\mathbf{z}))\big) \big].$$
+
+The generator wants the opposite, so the GAN is the **minimax** problem
+
+$$\min_G \; \max_D \; V(D, G).$$
+
+### The best discriminator
+
+Fix $G$ and ask what $D$ maximises $V$. Write both expectations as integrals over $\mathbf{x}$, the second one using the distribution $p_g$ that $G$ induces:
+
+$$V(D, G) = \int \Big[ p_{\text{data}}(\mathbf{x}) \log D(\mathbf{x}) + p_g(\mathbf{x}) \log\big(1 - D(\mathbf{x})\big) \Big] \, d\mathbf{x}.$$
+
+$D$ can choose its value at each $\mathbf{x}$ separately, and for $a, b \gt 0$ the function $a \log y + b \log(1 - y)$ has its maximum at $y = a / (a + b)$ (set its derivative $a/y - b/(1 - y)$ to zero). So
+
+$$D^*(\mathbf{x}) = \frac{p_{\text{data}}(\mathbf{x})}{p_{\text{data}}(\mathbf{x}) + p_g(\mathbf{x})}.$$
+
+This is Bayes' rule for a classifier with equal numbers of real and fake examples. Cell 3 trains a discriminator on two Gaussians and checks it against this formula.
+
+### What the generator minimises
+
+Substitute $D^*$ into $V$. With $m = \frac{1}{2}(p_{\text{data}} + p_g)$, each fraction is a density divided by $2m$:
+
+$$V(D^*, G) = \mathbb{E}_{p_{\text{data}}}\Big[\log \frac{p_{\text{data}}}{2m}\Big] + \mathbb{E}_{p_g}\Big[\log \frac{p_g}{2m}\Big] = -\log 4 + \mathrm{KL}(p_{\text{data}} \,\|\, m) + \mathrm{KL}(p_g \,\|\, m).$$
+
+The two KL terms (M10) together are twice the **Jensen–Shannon divergence**, $\mathrm{JSD}(p, q) = \frac{1}{2}\mathrm{KL}(p \,\|\, m) + \frac{1}{2}\mathrm{KL}(q \,\|\, m)$, a symmetric measure of difference that lies between 0 and $\log 2$:
+
+$$\max_D V(D, G) = -\log 4 + 2 \, \mathrm{JSD}(p_{\text{data}} \,\|\, p_g).$$
+
+<Callout kind="core">
+With a perfect discriminator, the generator minimises the Jensen–Shannon divergence between its distribution and the data's. The minimum, $-\log 4$, is reached only when $p_g = p_{\text{data}}$, and there $D^* = \frac{1}{2}$ everywhere: the detective can only guess.
+</Callout>
+
+Exercise 1 checks the formula numerically. This is the theoretical case for GANs. In practice neither network is optimal, both are trained by a few gradient steps at a time, and the following problems appear.
+
+### Saturation and the non-saturating loss
+
+Write $D(\mathbf{x}) = \sigma(\ell(\mathbf{x}))$ with $\ell$ the discriminator's logit. The generator's term in $V$ is $\log(1 - \sigma(\ell))$, whose derivative with respect to $\ell$ is $-\sigma(\ell)$. Early in training the fakes are poor, $D$ rejects them confidently, $\sigma(\ell)$ is close to 0, and so is the gradient: the generator learns least exactly when it is worst. Goodfellow and colleagues therefore proposed having the generator maximise $\log D(G(\mathbf{z}))$ instead, that is, minimise
+
+$$L_G = -\mathbb{E}_{\mathbf{z}} \big[\log D(G(\mathbf{z}))\big],$$
+
+whose derivative $\sigma(\ell) - 1$ is close to $-1$ when $D$ is confident. Both losses push $D(G(\mathbf{z}))$ up and have the same fixed point, but the **non-saturating** one gives strong gradients when they are needed. It is the standard choice, and it is what `nn.BCEWithLogitsLoss` with target 1 computes for the fakes. Cell 3 measures the difference.
+
+### Why training can fail
+
+Training alternates: one gradient step for $D$ on a batch of real and fake examples, then one for $G$. This is not gradient descent on a single function, and it need not converge. The simplest example is $\min_x \max_y \, xy$: the solution is $x = y = 0$, but simultaneous gradient steps circle around it and spiral outwards. GAN training can oscillate in the same way.
+
+The most common failure is **mode collapse**. The generator is trained against the current discriminator, and the single best response to a fixed $D$ is to put every sample at the point $D$ likes most. Nothing in the loss of a single sample rewards variety. If the discriminator learns slowly, it never punishes the generator for covering only part of the data, and the generator produces a few kinds of output, hopping to others as $D$ catches up. Cell 4 shows this on 8 clusters of points.
+
+### Fixes: other distances and DCGAN
+
+When $p_g$ and $p_{\text{data}}$ do not overlap, as is typical early on for distributions on thin surfaces, the JSD is the constant $\log 2$ however far apart they are, and a perfect discriminator gives the generator no useful direction. The **Wasserstein GAN** (Arjovsky and colleagues, 2017) replaces it with the earth mover's distance, the least total distance that mass must be moved to turn one distribution into the other, which keeps shrinking as $p_g$ moves closer. Its critic outputs an unbounded score and must be kept 1-Lipschitz, by clipping weights, a **gradient penalty** (Gulrajani and colleagues, 2017) or **spectral normalisation** of each layer (Miyato and colleagues, 2018).
+
+For images, the **DCGAN** recipe (Radford and colleagues, 2015) made training reliable enough to be routine:
+
+- a generator of transposed convolutions that upsample from a small spatial map (D7), and a discriminator of strided convolutions, with no pooling;
+- batch normalisation (D5) in both, ReLU in the generator and leaky ReLU in the discriminator, and $\tanh$ on the generator's output with pixels scaled to $[-1, 1]$;
+- Adam with learning rate $2 \times 10^{-4}$ and $\beta_1 = 0.5$.
+
+Other common tricks are **one-sided label smoothing** (targets of 0.9 for real data), a larger learning rate for the discriminator than the generator (the **two time-scale** rule, Heusel and colleagues, 2017), which Exercise 3 tries, and penalising the discriminator's gradient on real data. Later models such as StyleGAN (Karras and colleagues, 2019) used these ideas to generate photographic faces at 1024 by 1024 pixels.
+
+### Judging a model with no likelihood
+
+Because a GAN has no density, it cannot be scored by test log-likelihood. The usual measure is the **Fréchet Inception distance** (FID, Heusel and colleagues, 2017): pass many real and generated images through a pretrained image classifier, fit a Gaussian to each set of feature vectors, and compute the distance between the two Gaussians, $\|\boldsymbol{\mu}_r - \boldsymbol{\mu}_g\|^2 + \operatorname{tr}\big(\Sigma_r + \Sigma_g - 2(\Sigma_r \Sigma_g)^{1/2}\big)$. Lower is better. It rewards both quality and variety, though it depends on the classifier's features. A simple check we will use is whether generated samples are merely copies of training images.
+
+For images, diffusion models (D16) have largely taken over from GANs because they train stably and cover every mode. GANs remain common where speed matters, since one pass of the generator makes a sample, and an adversarial loss is often added to other models to sharpen their output, for example in super-resolution and in speech vocoders such as HiFi-GAN.
+
+## <span class="sec-tag">The code</span>GANs in NumPy, by hand
+
+Both networks are small multilayer perceptrons with leaky ReLUs, and their backward passes are written by hand as in D2. The only new piece is how the generator's gradient is computed: run the fakes through the discriminator, backpropagate the generator's loss through the discriminator to the fakes themselves, and continue from there into the generator. The discriminator's weights are not changed by this step.
+
+<Run title="1. Two small networks, and a gradient that passes through both">
+
+```python
+import numpy as np, matplotlib.pyplot as plt, time
+
+def ring(n, rng, k=8, radius=2.0, sd=0.05):          # 8 small Gaussians on a circle
+    c = rng.integers(k, size=n); a = 2 * np.pi * c / k
+    return np.c_[radius * np.cos(a), radius * np.sin(a)] + sd * rng.normal(size=(n, 2))
+
+def mlp(sizes, rng):                                  # list of (W, b), He initialisation
+    return [[rng.normal(0, np.sqrt(2 / a), (a, b)), np.zeros(b)] for a, b in zip(sizes[:-1], sizes[1:])]
+
+def forward(P, x):                                    # leaky ReLU between layers; returns every layer's output
+    hs = [x]
+    for i, (W, b) in enumerate(P):
+        a = hs[-1] @ W + b
+        hs.append(np.where(a > 0, a, 0.2 * a) if i < len(P) - 1 else a)
+    return hs
+
+def backward(P, hs, g):                               # g = dLoss/d(output); returns parameter grads and dLoss/d(input)
+    grads = [None] * len(P)
+    for i in reversed(range(len(P))):
+        grads[i] = [hs[i].T @ g, g.sum(0)]
+        g = g @ P[i][0].T
+        if i > 0: g = g * np.where(hs[i] > 0, 1.0, 0.2)
+    return grads, g
+
+softplus = lambda t: np.logaddexp(0, t)
+sigmoid = lambda t: 0.5 * (1 + np.tanh(t / 2))
+
+def d_step_grads(D, real, fake):
+    """Discriminator loss -log D(real) - log(1 - D(fake)), with D = sigmoid(logit)."""
+    hr, hf = forward(D, real), forward(D, fake)
+    lr, lf = hr[-1], hf[-1]
+    loss = softplus(-lr).mean() + softplus(lf).mean()
+    gr, _ = backward(D, hr, (sigmoid(lr) - 1) / len(real))
+    gf, _ = backward(D, hf, sigmoid(lf) / len(fake))
+    return loss, [[a[0] + b[0], a[1] + b[1]] for a, b in zip(gr, gf)]
+
+def g_step_grads(G, D, z, saturating=False):
+    """Generator loss: non-saturating -log D(G(z)), or the original log(1 - D(G(z)))."""
+    hg = forward(G, z); hd = forward(D, hg[-1]); lf = hd[-1]
+    if saturating: loss, dl = -softplus(lf).mean(), -sigmoid(lf) / len(z)
+    else:          loss, dl = softplus(-lf).mean(), (sigmoid(lf) - 1) / len(z)
+    _, dx = backward(D, hd, dl)                       # through the discriminator to the fake samples...
+    gG, _ = backward(G, hg, dx)                       # ...and on into the generator
+    return loss, gG
+
+class Adam:
+    def __init__(self, P, lr, b1=0.5, b2=0.999):
+        self.P, self.lr, self.b1, self.b2, self.t = P, lr, b1, b2, 0
+        self.m = [[np.zeros_like(w) for w in l] for l in P]; self.v = [[np.zeros_like(w) for w in l] for l in P]
+    def step(self, grads):
+        self.t += 1
+        for l, gl, ml, vl in zip(self.P, grads, self.m, self.v):
+            for j in range(2):
+                ml[j] = self.b1 * ml[j] + (1 - self.b1) * gl[j]; vl[j] = self.b2 * vl[j] + (1 - self.b2) * gl[j] ** 2
+                mh = ml[j] / (1 - self.b1 ** self.t); vh = vl[j] / (1 - self.b2 ** self.t)
+                l[j] -= self.lr * mh / (np.sqrt(vh) + 1e-8)
+
+# gradient check of the generator's gradient, which goes through both networks
+rng = np.random.default_rng(0)
+G, D = mlp([2, 32, 32, 2], rng), mlp([2, 32, 32, 1], rng)
+z = rng.normal(size=(16, 2))
+_, gG = g_step_grads(G, D, z)
+worst = 0.0
+for li in range(len(G)):
+    for j in range(2):
+        w = G[li][j]; idx = tuple(rng.integers(s) for s in w.shape); old = w[idx]
+        w[idx] = old + 1e-5; lp, _ = g_step_grads(G, D, z)
+        w[idx] = old - 1e-5; lm, _ = g_step_grads(G, D, z); w[idx] = old
+        num = (lp - lm) / 2e-5; ana = gG[li][j][idx]
+        worst = max(worst, abs(num - ana) / max(1e-8, abs(num) + abs(ana)))
+print(f"generator gradient through the discriminator: largest relative difference {worst:.1e}")
+
+real = ring(2000, rng)
+fig, ax = plt.subplots(figsize=(4, 4)); ax.scatter(*real.T, s=3, alpha=0.4); ax.set_aspect("equal")
+ax.set_title("the data: 8 Gaussians on a ring"); plt.show()
+```
+
+</Run>
+
+The data for the first four cells are points in the plane from 8 small Gaussian clusters on a circle of radius 2, a standard test because it is easy to see which clusters a generator covers. `mlp`, `forward` and `backward` are a plain multilayer perceptron with leaky ReLUs (slope 0.2 below zero), so a dead unit can still pass gradient. Both networks end in a single linear layer: the generator's outputs are the coordinates of a point, and the discriminator's output is a logit $\ell$, with $D = \sigma(\ell)$.
+
+`d_step_grads` is the discriminator's logistic loss, written with `softplus(t) = log(1 + e^t)` so that it never overflows: $-\log \sigma(\ell) = \text{softplus}(-\ell)$ and $-\log(1 - \sigma(\ell)) = \text{softplus}(\ell)$. `g_step_grads` is the generator's loss, with the non-saturating version as the default. Its gradient takes the path described above: `backward` through `D` returns the gradient with respect to the fake points, and that becomes the starting gradient for `backward` through `G`. The gradient check confirms the whole chain to a relative difference of about $10^{-10}$. The `Adam` class (D4) uses $\beta_1 = 0.5$, the usual choice for GANs, because a long memory of past gradients is a poor guide when the other player keeps changing the problem.
+
+<Run title="2. Training: the generator finds the clusters">
+
+```python
+centres = 2.0 * np.c_[np.cos(2 * np.pi * np.arange(8) / 8), np.sin(2 * np.pi * np.arange(8) / 8)]
+def score(x):
+    """Modes covered (at least 2% of samples within 0.25 of a centre) and the share of good samples."""
+    d = np.linalg.norm(x[:, None] - centres[None], axis=2); near = d.min(1) < 0.25
+    counts = np.bincount(d.argmin(1)[near], minlength=8)
+    return int((counts >= 0.02 * len(x)).sum()), near.mean()
+
+def train_gan(steps=3000, B=128, lr=1e-3, lr_d=None, saturating=False, h=64, seed=0, snaps=()):
+    rng = np.random.default_rng(seed)
+    G, D = mlp([2, h, h, 2], rng), mlp([2, h, h, 1], rng)
+    oG, oD = Adam(G, lr), Adam(D, lr_d or lr)
+    zfix = rng.normal(size=(1000, 2)); out = {}; hist = []
+    for t in range(1, steps + 1):
+        fake = forward(G, rng.normal(size=(B, 2)))[-1]
+        ld, gD = d_step_grads(D, ring(B, rng), fake); oD.step(gD)
+        lg, gG = g_step_grads(G, D, rng.normal(size=(B, 2)), saturating); oG.step(gG)
+        if t in snaps: out[t] = forward(G, zfix)[-1]
+        if t % 100 == 0: hist.append((t, ld, lg))
+    return G, D, out, np.array(hist)
+
+t0 = time.time()
+G, D, snaps, hist = train_gan(snaps=(200, 600, 1500, 3000))
+print(f"trained in {time.time() - t0:.1f} s")
+for t, x in snaps.items():
+    m, q = score(x); print(f"step {t:4d}: {m} of 8 modes covered, {q:.0%} of samples within 0.25 of a centre")
+fig, axes = plt.subplots(1, 5, figsize=(13, 2.9))
+for a, (t, x) in zip(axes, snaps.items()):
+    a.scatter(*centres.T, s=120, facecolors="none", edgecolors="gray"); a.scatter(*x.T, s=2, alpha=0.4)
+    a.set_xlim(-3, 3); a.set_ylim(-3, 3); a.set_aspect("equal"); a.set_title(f"step {t}"); a.set_xticks([]); a.set_yticks([])
+g = np.linspace(-3, 3, 120); gx, gy = np.meshgrid(g, g)
+dval = sigmoid(forward(D, np.c_[gx.ravel(), gy.ravel()])[-1]).reshape(gx.shape)
+c = axes[4].contourf(gx, gy, dval, levels=np.linspace(0, 1, 11), cmap="RdBu_r"); axes[4].set_aspect("equal")
+axes[4].scatter(*snaps[3000].T, s=1, c="k", alpha=0.3); axes[4].set_title("D(x) at step 3000"); axes[4].set_xticks([]); axes[4].set_yticks([])
+plt.tight_layout(); plt.show()
+print(f"D(x) on the real data: {sigmoid(forward(D, ring(1000, np.random.default_rng(9)))[-1]).mean():.2f}, on the generator's samples: {sigmoid(forward(D, snaps[3000])[-1]).mean():.2f}")
+```
+
+</Run>
+
+Each step trains the discriminator once on 128 real and 128 fake points, then the generator once. The snapshots show the generator's 1,000 points for a fixed set of noise vectors. At step 200 its output is a smear through the middle, covering no cluster. By step 1,500 it has reached 4 of the 8 clusters, and by step 3,000 all 8, with 68% of its points within 0.25 of a cluster centre. (A cluster counts as covered when it receives at least 2% of the samples.)
+
+The rest of the points lie on thin trails between clusters. This is not a training failure that more steps would fix: the generator is a continuous function of a 2-dimensional normal $\mathbf{z}$, so its output is one connected sheet, and to reach 8 separate clusters it has to stretch that sheet between them. It can only make the trails thinner. The right panel shows the discriminator's output over the plane: red where it says real. It is highest on the clusters and low on the trails, which is where it still catches the generator. On average it gives real points 0.66 and the generator's points 0.44, not yet the ½ of the theory's equilibrium. Training takes about 40 seconds in the browser.
+
+<Run title="3. Two pieces of theory, checked">
+
+```python
+# (a) The optimal discriminator. Fix the "generator" to N(1, 1), take data from N(0, 1), and train only D.
+# Theory: D*(x) = p_data(x) / (p_data(x) + p_g(x)), which here is sigmoid(0.5 - x).
+rng = np.random.default_rng(1)
+D1 = mlp([1, 32, 32, 1], rng); o1 = Adam(D1, 3e-3, b1=0.9)
+for t in range(1500):
+    _, g = d_step_grads(D1, rng.normal(0, 1, (256, 1)), rng.normal(1, 1, (256, 1))); o1.step(g)
+xs = np.linspace(-2.5, 3.5, 121)[:, None]
+learned, ideal = sigmoid(forward(D1, xs)[-1][:, 0]), sigmoid(0.5 - xs[:, 0])
+inner = np.abs(xs[:, 0] - 0.5) <= 2
+print(f"trained D against the formula: largest gap {np.abs(learned - ideal)[inner].max():.3f} for x in [-1.5, 2.5]")
+
+# (b) Why the generator uses -log D(G(z)). Make D confident first: generator output far from the data, D trained 500 steps.
+def gnorm(g): return np.sqrt(sum((w ** 2).sum() for l in g for w in l))
+print("seed   median D(fake)   gradient size: -log D(G(z))   log(1 - D(G(z)))   ratio")
+for seed in range(3):
+    r = np.random.default_rng(seed)
+    G, D = mlp([2, 64, 64, 2], r), mlp([2, 64, 64, 1], r); G[-1][1] += 4.0; oD = Adam(D, 1e-3)
+    for t in range(500):
+        _, g = d_step_grads(D, ring(128, r), forward(G, r.normal(size=(128, 2)))[-1]); oD.step(g)
+    z = r.normal(size=(512, 2)); pf = np.median(sigmoid(forward(D, forward(G, z)[-1])[-1]))
+    _, gn = g_step_grads(G, D, z); _, gs = g_step_grads(G, D, z, saturating=True)
+    print(f"{seed:4d}   {pf:14.1e}   {gnorm(gn):27.2f}   {gnorm(gs):16.2f}   {gnorm(gn) / gnorm(gs):5.0f}")
+
+fig, axes = plt.subplots(1, 2, figsize=(9, 3.3))
+axes[0].plot(xs, ideal, "k--", lw=2, label="formula $p_{data}/(p_{data}+p_g)$")
+axes[0].plot(xs, learned, lw=1.5, label="trained discriminator")
+axes[0].set_xlabel("x"); axes[0].set_title("the optimal discriminator"); axes[0].legend(fontsize=8)
+d = np.linspace(0.001, 0.999, 300)
+axes[1].plot(d, np.log(1 - d), label="log(1 - D): original, minimised")
+axes[1].plot(d, -np.log(d), label="-log D: non-saturating, minimised")
+axes[1].set_xlabel("D(G(z)), the discriminator's verdict on a fake"); axes[1].set_ylim(-5, 5)
+axes[1].axvspan(0, 0.1, alpha=0.1); axes[1].set_title("generator losses"); axes[1].legend(fontsize=8)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The first part fixes the "generator" to the Gaussian $\mathcal{N}(1, 1)$, takes data from $\mathcal{N}(0, 1)$, and trains only the discriminator. For these two densities the formula $D^* = p_{\text{data}} / (p_{\text{data}} + p_g)$ simplifies to $\sigma(0.5 - x)$, since the ratio of the densities is $e^{0.5 - x}$. The trained discriminator matches it to within 0.018 for every $x$ between −1.5 and 2.5, where the data are: a classifier trained on samples does recover the ratio of the two densities.
+
+The second part sets up the situation that motivated the non-saturating loss. The generator starts with its outputs shifted 4 units away, and the discriminator is trained for 500 steps first, until it gives a typical fake a probability below 0.001 of being real. The generator's gradient under the non-saturating loss is 34 to 81 times larger than under the original loss across three seeds, as the derivatives in the theory predict: $|\sigma(\ell) - 1|$ is near 1 where $\sigma(\ell)$ is near 0. With plain gradient descent that is the difference between moving and staying put. Adam rescales each step by the recent size of the gradient, which hides part of the difference, but the direction of a tiny gradient is also noisier, so the non-saturating loss remains the safer default. The right panel shows the two losses as functions of $D(G(\mathbf{z}))$: the original one is flat on the left, the shaded region where a poor generator starts.
+
+<Run title="4. Mode collapse">
+
+```python
+# Mode collapse: the same GAN, but the discriminator learns 10 times more slowly than the generator.
+def occupancy(x):
+    d = np.linalg.norm(x[:, None] - centres[None], axis=2); near = d.min(1) < 0.25
+    return np.bincount(d.argmin(1)[near], minlength=8)
+t0 = time.time()
+steps = (500, 1000, 1500, 2000, 2500, 3000, 3500, 4000)
+_, _, weak, _ = train_gan(steps=4000, lr_d=1e-4, snaps=steps)
+print(f"trained in {time.time() - t0:.1f} s")
+print("samples (out of 1,000) near each of the 8 modes:")
+for t in steps: print(f"  step {t:4d}: {occupancy(weak[t])}")
+fig, axes = plt.subplots(1, 4, figsize=(11, 2.9))
+for a, t in zip(axes, (1000, 2000, 3000, 4000)):
+    a.scatter(*centres.T, s=120, facecolors="none", edgecolors="gray"); a.scatter(*weak[t].T, s=2, alpha=0.4)
+    a.set_xlim(-3, 3); a.set_ylim(-3, 3); a.set_aspect("equal"); a.set_title(f"step {t}"); a.set_xticks([]); a.set_yticks([])
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The only change from cell 2 is the discriminator's learning rate, 10 times lower than the generator's. The table counts how many of the generator's 1,000 points fall near each cluster at eight moments in training. The generator covers only 1 to 3 clusters at a time (counting a cluster when it gets at least 20 points), and which ones keeps changing: at step 500 most of its good points are at cluster 2, by step 2,500 at clusters 0, 4 and 6, and by step 4,000 at clusters 1, 4 and 7. Most of its points are on the trails between them.
+
+This is mode hopping, the dynamic form of mode collapse. The slow discriminator learns that the current clusters are being faked only after the generator has crowded into them. When it finally lowers its score there, the generator moves its points to clusters the discriminator still trusts, and the cycle repeats. A discriminator that keeps up, as in cell 2, makes covering every cluster the only stable answer. Exercise 3 compares learning rates directly.
+
+<Run title="5. New handwritten digits">
+
+```python
+from sklearn.datasets import load_digits
+digits = load_digits(); Xd = digits.data / 8.0 - 1.0                 # pixels in [-1, 1], to match a tanh output
+
+def gen(G, z):                                                     # generator with a tanh on top
+    hs = forward(G, z); return hs, np.tanh(hs[-1])
+
+def gan_digits(steps=4000, B=64, zd=16, h=128, lr=2e-4, seed=0):
+    rng = np.random.default_rng(seed)
+    G, D = mlp([zd, h, h, 64], rng), mlp([64, h, h, 1], rng); oG, oD = Adam(G, lr), Adam(D, lr)
+    for t in range(steps):
+        _, fake = gen(G, rng.normal(size=(B, zd)))
+        real = Xd[rng.integers(0, len(Xd), B)]
+        _, gD = d_step_grads(D, real, fake); oD.step(gD)
+        hg, x = gen(G, rng.normal(size=(B, zd))); hd = forward(D, x); lf = hd[-1]
+        _, dx = backward(D, hd, (sigmoid(lf) - 1) / B)              # non-saturating loss
+        gG, _ = backward(G, hg, dx * (1 - x ** 2)); oG.step(gG)     # through the tanh
+    return G, D
+
+t0 = time.time(); Gd, Dd = gan_digits(steps=2000, lr=4e-4); print(f"trained in {time.time() - t0:.1f} s")
+rng = np.random.default_rng(42); _, samples = gen(Gd, rng.normal(size=(40, 16)))
+# nearest training image for each sample: is it copying?
+d = ((samples[:, None] - Xd[None]) ** 2).mean(2); nn = d.argmin(1)
+from sklearn.neighbors import KNeighborsClassifier
+knn = KNeighborsClassifier(5).fit(Xd, digits.target); lab = knn.predict(samples)
+print("digits the samples look like (5-NN):", np.bincount(lab, minlength=10))
+dd = ((Xd[:200, None] - Xd[None]) ** 2).mean(2); np.fill_diagonal(dd[:, :200], np.inf)
+print(f"mean squared distance to the nearest training image: generated {d.min(1).mean():.3f}, real images (to another real one) {dd.min(1).mean():.3f}")
+fig, axes = plt.subplots(4, 10, figsize=(8, 3.6))
+for a, s in zip(axes.flat, samples): a.imshow(s.reshape(8, 8), cmap="gray_r", vmin=-1, vmax=1); a.axis("off")
+fig.suptitle("40 digits drawn by the generator from random noise"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The same machinery, scaled up: a generator from 16 random numbers through two hidden layers of 128 units to 64 pixels, with a $\tanh$ on the output, and a discriminator from 64 pixels to one logit. The pixels are scaled to $[-1, 1]$ to match the $\tanh$, and the only new line in the generator's backward pass is the derivative of $\tanh$, `1 - x ** 2`. Training takes about a minute in the browser.
+
+The 40 samples are sharp: strokes are dark and the background is clean, without the VAE's grey haze from D14. Most are clearly digits, some are malformed. To check variety, a 5-nearest-neighbour classifier (L8) trained on the real digits labels each sample. Every digit from 0 to 9 appears, but not equally: 12 of the 40 look like 3s and only one like a 7, a mild form of mode collapse. To check for copying, compare distances. A generated digit's mean squared distance to its nearest training image is 0.127, while a real digit's distance to its nearest other real digit is 0.073. The generator has never seen a training image directly, and its samples are new digits rather than copies.
+## <span class="sec-tag">PyTorch</span>A DCGAN
+
+PyTorch is not available in the browser, so this is for your own computer (`pip install torch scikit-learn`). It follows the DCGAN recipe from the theory on the same digits, enlarged to 16 by 16 pixels so that two stride-2 layers have room to work. The generator starts from a 128-channel 4 by 4 map and doubles its size twice with transposed convolutions; the discriminator halves it twice with strided convolutions. Note `fake.detach()` in the discriminator's step, so that its loss does not send gradients into the generator, and the same `fake` without `detach` in the generator's step, so that its loss does.
+
+```python
+import numpy as np, torch, torch.nn as nn
+from sklearn.datasets import load_digits
+torch.manual_seed(0)
+X = load_digits().data.reshape(-1, 1, 8, 8) / 8.0 - 1.0              # pixels in [-1, 1]
+X = torch.tensor(np.kron(X, np.ones((1, 1, 2, 2))), dtype=torch.float32)   # 16 by 16 images
+
+zd = 32
+G = nn.Sequential(                                                   # DCGAN generator: transposed convolutions upsample
+    nn.Linear(zd, 128 * 4 * 4), nn.Unflatten(1, (128, 4, 4)), nn.BatchNorm2d(128), nn.ReLU(),
+    nn.ConvTranspose2d(128, 64, 4, stride=2, padding=1), nn.BatchNorm2d(64), nn.ReLU(),   # 8 by 8
+    nn.ConvTranspose2d(64, 1, 4, stride=2, padding=1), nn.Tanh())                       # 16 by 16
+D = nn.Sequential(                                                   # DCGAN discriminator: strided convolutions, leaky ReLU
+    nn.Conv2d(1, 64, 4, stride=2, padding=1), nn.LeakyReLU(0.2),                         # 8 by 8
+    nn.Conv2d(64, 128, 4, stride=2, padding=1), nn.BatchNorm2d(128), nn.LeakyReLU(0.2),  # 4 by 4
+    nn.Flatten(), nn.Linear(128 * 4 * 4, 1))                         # one logit
+optG = torch.optim.Adam(G.parameters(), lr=2e-4, betas=(0.5, 0.999))  # the DCGAN paper's settings
+optD = torch.optim.Adam(D.parameters(), lr=2e-4, betas=(0.5, 0.999))
+bce = nn.BCEWithLogitsLoss()
+
+for step in range(1, 3001):
+    real = X[torch.randint(0, len(X), (64,))]
+    fake = G(torch.randn(64, zd))
+    lossD = bce(D(real), torch.ones(64, 1)) + bce(D(fake.detach()), torch.zeros(64, 1))
+    optD.zero_grad(); lossD.backward(); optD.step()
+    lossG = bce(D(fake), torch.ones(64, 1))                           # non-saturating: -log D(G(z))
+    optG.zero_grad(); lossG.backward(); optG.step()
+    if step % 1000 == 0:
+        with torch.no_grad(): p = torch.sigmoid(D(real)).mean(), torch.sigmoid(D(fake)).mean()
+        print(f"step {step}: D loss {lossD.item():.2f}, G loss {lossG.item():.2f}, D(real) {p[0]:.2f}, D(fake) {p[1]:.2f}")
+
+G.eval()                                                             # batch norm uses its running averages from now on
+with torch.no_grad(): samples = G(torch.randn(64, zd))              # 64 new 16 by 16 digits in [-1, 1]
+```
+
+It takes about a minute on a CPU. In our run the printed losses moved around rather than falling steadily, which is normal for a GAN: each network's loss depends on the other, so a GAN's loss curves say little about sample quality, and the samples themselves are the thing to look at. Ours were recognisable digits, with all ten classes represented and some malformed strokes. For 28 by 28 MNIST digits from `torchvision.datasets.MNIST`, start the generator from a 7 by 7 map instead of 4 by 4 and change the discriminator's last layer to match; for colour images, use 3 channels and one more layer in each network per doubling of size.
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="gan"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>The game value is a divergence
+
+For data $\mathcal{N}(0, 1)$ and a fixed generator $\mathcal{N}(\mu, 1)$, train a discriminator to convergence for $\mu = 0.5, 1, 2, 4$. Compare its final loss, $-V(D, G)$, with $\log 4 - 2\,\mathrm{JSD}$, computing the JSD by numerical integration.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from scipy.stats import norm
+xs = np.linspace(-12, 16, 20001); dx = xs[1] - xs[0]
+def jsd(mu):                                          # Jensen-Shannon divergence between N(0, 1) and N(mu, 1), in nats
+    p, q = norm.pdf(xs), norm.pdf(xs, mu); m = (p + q) / 2
+    kl = lambda a, b: np.sum(a * np.log(np.maximum(a, 1e-300) / np.maximum(b, 1e-300))) * dx
+    return 0.5 * kl(p, m) + 0.5 * kl(q, m)
+rng = np.random.default_rng(0)
+print("  mu   trained D's loss   2 log 2 - 2 JSD")
+for mu in (0.5, 1.0, 2.0, 4.0):
+    Dm = mlp([1, 32, 32, 1], rng); om = Adam(Dm, 3e-3, b1=0.9)
+    for t in range(1500):
+        _, g = d_step_grads(Dm, rng.normal(0, 1, (256, 1)), rng.normal(mu, 1, (256, 1))); om.step(g)
+    loss, _ = d_step_grads(Dm, rng.normal(0, 1, (20000, 1)), rng.normal(mu, 1, (20000, 1)))
+    print(f"{mu:4.1f}   {loss:16.3f}   {2 * np.log(2) - 2 * jsd(mu):15.3f}")
+```
+
+In our run the trained discriminator's loss and the formula agreed to within 0.01 at every distance: 1.329 against 1.326 at $\mu = 0.5$, 1.173 against 1.163 at $\mu = 1$, 0.718 against 0.713 at $\mu = 2$ and 0.118 against 0.121 at $\mu = 4$. (A loss slightly below the theoretical minimum comes from estimating it on a finite sample.) As the generator moves away from the data the JSD grows towards its maximum, $\log 2$, and the best discriminator's loss falls towards 0. At $\mu = 4$ the discriminator is nearly perfect, which is exactly the situation in which the original generator loss saturates.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Walk through the generator's input
+
+Using the digit generator from cell 5, find a noise vector whose sample looks like a 0 and one whose sample looks like a 7, and decode ten points on the straight line between them. Then show six generated digits next to their nearest training images.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+rng = np.random.default_rng(3); zs = rng.normal(size=(200, 16)); labs = knn.predict(gen(Gd, zs)[1])
+za, zb = zs[np.argmax(labs == 0)], zs[np.argmax(labs == 7)]     # a code that draws a 0, one that draws a 7
+walk = np.array([(1 - a) * za + a * zb for a in np.linspace(0, 1, 10)])
+_, imgs = gen(Gd, walk)
+_, some = gen(Gd, rng.normal(size=(6, 16)))
+near = Xd[((some[:, None] - Xd[None]) ** 2).mean(2).argmin(1)]
+fig, axes = plt.subplots(3, 10, figsize=(9, 3.4))
+for a, im in zip(axes[0], imgs): a.imshow(im.reshape(8, 8), cmap="gray_r", vmin=-1, vmax=1)
+for i in range(6):
+    axes[1 + i // 3, (i % 3) * 3].imshow(some[i].reshape(8, 8), cmap="gray_r", vmin=-1, vmax=1)
+    axes[1 + i // 3, (i % 3) * 3 + 1].imshow(near[i].reshape(8, 8), cmap="gray_r", vmin=-1, vmax=1)
+for a in axes.flat: a.axis("off")
+axes[0, 0].set_title("a straight walk from one code to another", fontsize=8, loc="left"); axes[1, 0].set_title("generated | nearest real", fontsize=8, loc="left")
+plt.tight_layout(); plt.show()
+print("labels along the walk (5-NN):", knn.predict(imgs))
+```
+
+The walk changes gradually: the 5-nearest-neighbour classifier labels the first four images 0, the fifth an 8, and the last five 7, so the middle of the line passes through shapes the classifier reads as an 8. Nothing in GAN training asks for this smoothness. It comes from the generator being a smooth function of its input. Each generated digit is close to its nearest training image but visibly different from it, in the slant or thickness of a stroke: the generator has learned the kinds of strokes digits have, not a list of examples.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Who should learn faster?
+
+Train the ring GAN for 2,000 steps with the discriminator's learning rate at $10^{-4}$ and at $4 \times 10^{-3}$, the generator's fixed at $10^{-3}$, for two seeds each. Count the clusters covered. (About two minutes in the browser.)
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+t0 = time.time()
+for lr_d in (1e-4, 4e-3):
+    res = [score(train_gan(steps=2000, lr_d=lr_d, seed=s, snaps=(2000,))[2][2000]) for s in (0, 1)]
+    print(f"discriminator learning rate {lr_d:.0e}: modes covered {[m for m, _ in res]}, samples near a mode {[f'{q:.0%}' for _, q in res]}")
+print(f"{time.time() - t0:.1f} s")
+```
+
+In our runs the slow discriminator left the generator covering only 2 and 1 clusters, with 10% and 3% of its points near any cluster. The fast one, 4 times the generator's learning rate, led to all 8 clusters for both seeds, with 66% and 69% of points near a centre, about what cell 2's equal rates reached only after 3,000 steps. This is the two time-scale rule: the generator can only learn what a discriminator that keeps up with it can tell it. Like every GAN setting it has limits, since a discriminator that wins too completely brings back the saturation problem, but leaning towards a stronger discriminator is the usual direction.
+
+</details>
+</div>
+
+## Summary
+
+- A GAN trains a generator $G(\mathbf{z})$ and a discriminator $D(\mathbf{x})$ on the minimax objective $\mathbb{E}[\log D(\mathbf{x})] + \mathbb{E}[\log(1 - D(G(\mathbf{z})))]$. The generator learns only through gradients passed back through $D$, and defines a distribution it can sample from but not evaluate.
+- For a fixed generator the best discriminator is $p_{\text{data}} / (p_{\text{data}} + p_g)$, and against it the generator minimises $2\,\mathrm{JSD}(p_{\text{data}} \,\|\, p_g) - \log 4$, which is smallest exactly when $p_g = p_{\text{data}}$.
+- In practice the generator uses the non-saturating loss $-\log D(G(\mathbf{z}))$, which keeps its gradient strong when the discriminator is confident.
+- Alternating gradient steps need not converge. Mode collapse, where the generator covers only part of the data and hops between parts, is the typical failure, and a discriminator that learns too slowly invites it.
+- DCGAN's architecture and settings, Wasserstein losses with Lipschitz critics, spectral normalisation and two time-scale learning rates make training more reliable. GANs are scored by sample-based measures such as FID because they have no likelihood.

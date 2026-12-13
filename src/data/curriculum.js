@@ -95,7 +95,7 @@ export const T = [
 ['d12','Attention and transformers','a','Attention as a soft lookup; queries, keys and values; self-attention; multi-head attention; positional encoding; the transformer block','A tiny GPT, written line by line, that writes in the style of a book','attention-and-transformers','d10'],
 ['d13','Large language models','a','Pretraining and next-token prediction; GPT and BERT; fine-tuning; LoRA; prompting and evaluation','Fine-tune a small language model with LoRA','large-language-models'],
 ['d14','Autoencoders and VAEs','a','Encoders, decoders and latent space; denoising autoencoders; the VAE, the ELBO and the reparameterisation trick','A VAE that generates new handwritten digits','autoencoders-and-vaes'],
-['d15','Generative adversarial networks','a','Generator versus discriminator; the minimax game; mode collapse; DCGAN; training tricks','A DCGAN that draws faces from noise'],
+['d15','Generative adversarial networks','a','Generator versus discriminator; the minimax game; mode collapse; DCGAN; training tricks','A GAN that draws handwritten digits from noise, and a DCGAN in PyTorch','generative-adversarial-networks'],
 ['d16','Diffusion models','x','Adding noise step by step; learning to denoise; the DDPM objective; sampling; guidance','A small diffusion model on 2D points, then on images'],
 ['d17','Graph neural networks','a','Graphs as data; message passing; graph convolutional networks; node and graph classification','Classify papers in a citation network'],
 ['d18','Deep reinforcement learning','x','Deep Q-networks; replay buffers and target networks; policy gradients; actor-critic and PPO','A DQN that balances a pole','','l22'],
