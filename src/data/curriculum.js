@@ -17,10 +17,10 @@ export const PARTS = [
 
 export const T = [
 {id:'p',code:'P',depth:'0 m',name:'Python, the language',short:'Python',blurb:'Start here if you have never written code. Each module explains how Python actually behaves, not only what to type, so the later machine learning code reads like plain English.',mods:[
-['p1','Setting up Python','b','What Python is and where it runs; the interpreter, the REPL and scripts; editors; Jupyter notebooks; virtual environments and why every project gets one','Install Python, VS Code and Jupyter; run hello.py and a first notebook'],
-['p2','Values, types and operators','b','Integers, floats, strings, booleans and None; arithmetic, integer division and remainders; why 0.1 + 0.2 is not 0.3; converting between types','A unit converter that reads input and prints results'],
+['p1','Setting up Python','b','What Python is and where it runs; the interpreter, the REPL and scripts; editors; Jupyter notebooks; virtual environments and why every project gets one','Install Python, VS Code and Jupyter; run hello.py and a first notebook','setting-up-python'],
+['p2','Values, types and operators','b','Integers, floats, strings, booleans and None; arithmetic, integer division and remainders; why 0.1 + 0.2 is not 0.3; converting between types','A unit converter that reads input and prints results','values-types-and-operators'],
 ['p3','Names, objects and lists','b','Variables are names bound to objects; identity, type and value; mutable versus immutable; aliasing; list methods; shallow and deep copies','A to-do list, and finding the aliasing bug in a grade book','names'],
-['p4','Strings and text','b','Indexing and slicing; string methods; f-strings and format specs; Unicode and bytes; splitting and joining','A text cleaner that normalises messy names and dates'],
+['p4','Strings and text','b','Indexing and slicing; string methods; f-strings and format specs; Unicode and bytes; splitting and joining','A text cleaner that normalises messy names and dates','strings-and-text'],
 ['p5','Making decisions and loops','b','if, elif and else; truthiness; while and for; range; break and continue; the match statement','FizzBuzz, a number-guessing game and a times-table printer'],
 ['p6','Dictionaries, sets and tuples','b','Hashing and why dict lookups are fast; dict methods; set algebra; tuples and unpacking; choosing the right structure','A word-frequency counter for any text file'],
 ['p7','Functions','b','Parameters, defaults, keyword arguments, *args and **kwargs; return values; scope and the LEGB rule; docstrings and type hints','A small statistics library: mean, median, mode, standard deviation'],

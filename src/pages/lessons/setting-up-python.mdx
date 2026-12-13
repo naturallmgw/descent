@@ -1,0 +1,431 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Setting up Python
+module: p1
+meta: About 40 minutes · Set up your own computer · 7 runnable cells · 5-question quiz · 3 exercises
+lede: 'Python is a program that reads text you write and carries it out. Every cell on this site runs in a copy of that program inside your browser, so you can start right now. This lesson explains what the interpreter does with your code, the three ways to hand it code, and how to set up your own computer properly, with one virtual environment per project.'
+next: { href: 'lessons/values-types-and-operators/', label: 'Next lesson: values, types and operators' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Your code, the interpreter and the environment
+
+<Fig name="p1-setup" wide caption="<b>Left:</b> whether you type at the REPL, run a script or work in a notebook, the same interpreter turns your text into a syntax tree, then into bytecode, and runs that bytecode in its evaluation loop. <b>Right:</b> Python is installed once, but every project gets its own virtual environment with its own packages, so two projects can need different versions of NumPy without getting in each other’s way." />
+
+Two ideas carry this lesson:
+
+1. **Python is a program.** When people say "run it in Python", they mean: hand the text to the Python interpreter, a program that reads it and carries it out. The language is the set of rules for that text; the interpreter is what makes it do something.
+2. **Packages live in an environment.** NumPy, pandas and PyTorch are not part of Python. You install them into a folder that Python searches. Giving every project its own folder, a virtual environment, is the habit that saves you from a whole class of problems.
+
+## <span class="sec-tag">The theory</span>What Python is and where it runs
+
+### The language and its implementations
+
+Python the **language** is a specification: what `x = 2 + 3` means, how `for` loops behave, what a `list` can do. An **implementation** is a program that runs code written in that language.
+
+| Implementation | What it is | Where you meet it |
+| --- | --- | --- |
+| CPython | The reference interpreter, written in C | What you download from python.org; what almost everyone uses |
+| Pyodide | CPython compiled to WebAssembly | This website: every cell here runs in it, inside your browser |
+| PyPy | An interpreter with a just-in-time compiler | Long-running pure-Python programs that need speed |
+
+When this course says "Python" it means CPython, and Pyodide behaves the same way because it is CPython. The only differences you will notice here are that the browser cannot start other programs or reach your files.
+
+### Compiled or interpreted? Both
+
+People call Python an interpreted language, but CPython does compile. When you run a program it:
+
+1. **Reads** the source text and splits it into tokens: names, numbers, operators, brackets.
+2. **Parses** the tokens into an abstract syntax tree (AST), a tree that records the structure: "assign to `total` the product of `price` and `1.15`".
+3. **Compiles** the tree into **bytecode**, a list of simple instructions for a virtual machine: load this name, load this constant, multiply, store.
+4. **Runs** the bytecode in the **evaluation loop**, a big C loop that takes one instruction at a time and carries it out.
+
+Steps 1 to 3 happen once per file, so they are fast. Step 4 is where your program's time goes. Cell 7 shows each stage for a three-line program.
+
+<Callout kind="core">
+
+When you `import` a module, CPython saves its bytecode in a `__pycache__` folder as a `.pyc` file, so the next import can skip reading, parsing and compiling. That is why those folders appear next to your code. They are safe to delete, and they should not go into version control. The script you run directly is compiled fresh each time. Module P16 opens the evaluation loop and shows why a Python loop is slower than the same loop in NumPy.
+
+</Callout>
+
+### Three ways to give Python your code
+
+**The REPL** (read, evaluate, print, loop) is what you get when you type `python` with nothing after it. It shows a `>>>` prompt, runs each line as you press Enter, and **prints the value of any expression** you type. It is the quickest way to try one thing.
+
+**A script** is a file, such as `hello.py`, that you run with `python hello.py`. Python runs it top to bottom and then stops. A script prints only what you ask it to print: the line `2 + 3` on its own computes 5 and throws it away. Real programs are scripts and the modules they import.
+
+**A notebook** (Jupyter) is a document of cells. Each cell runs in a **kernel**, a Python process that stays alive between cells, so a variable made in one cell is there in the next. Like the REPL, a notebook shows the value of the last expression in a cell. Notebooks are the standard tool for exploring data, and this site's cells work the same way.
+
+<Callout kind="warn">
+
+A notebook remembers everything you have run, in the order you ran it, not the order on the page. If you run cell 5, then edit and rerun cell 2, the kernel's state matches neither the page nor any fresh run. Before you trust a result, use **Restart and run all**. If that fails, your notebook was only working by accident.
+
+</Callout>
+
+### `__name__` and `if __name__ == "__main__"`
+
+Every module has a variable `__name__`. When you run a file as a script, Python sets it to `"__main__"`. When another file imports it, `__name__` is the module's own name, such as `"hello"`. So this block runs only when the file is run directly:
+
+```python
+if __name__ == "__main__":
+    main()
+```
+
+That lets one file be both a tool you run and a library you import, without the import printing things or starting work. Cell 4 shows both cases.
+
+### How Python finds packages
+
+`import numpy` makes Python look through a list of folders, `sys.path`, in order, and use the first `numpy` it finds. The list starts with the folder of the script you ran, then the standard library, then **site-packages**, the folder where `pip install` puts packages. Module P9 covers the details; for now the point is that "is NumPy installed?" really means "is NumPy in a folder on this interpreter's `sys.path`?"
+
+### Virtual environments
+
+If every project installs packages into the same site-packages, sooner or later two projects need different versions of the same package, and upgrading for one breaks the other. On Linux and macOS, the operating system's own tools may rely on the system Python's packages, so installing there can break the system itself.
+
+A **virtual environment** is a folder with its own site-packages, plus a small file, `pyvenv.cfg`, that points back to the Python it was made from. It does not copy Python; it borrows it. When you run the environment's `python`, Python reads `pyvenv.cfg` and puts the environment's site-packages on `sys.path` instead of the global one. **Activating** an environment only puts its `bin` (or `Scripts` on Windows) folder first on your shell's `PATH`, so that `python` and `pip` mean the environment's copies.
+
+| Command | What it does |
+| --- | --- |
+| `python -m venv .venv` | Create an environment in the folder `.venv` |
+| `source .venv/bin/activate` (macOS, Linux) or `.venv\Scripts\activate` (Windows) | Make `python` and `pip` mean this environment's |
+| `python -m pip install numpy` | Install into whichever Python `python` is |
+| `python -m pip freeze > requirements.txt` | Record exact versions of everything installed |
+| `python -m pip install -r requirements.txt` | Rebuild the same environment elsewhere |
+| `deactivate` | Go back to the normal `PATH` |
+
+Inside an environment, `sys.prefix` (where the running Python's packages come from) differs from `sys.base_prefix` (where Python itself is installed). That is how cell 1 can tell whether it is inside one.
+
+<Callout kind="tip">
+
+Use `python -m pip` rather than bare `pip`. On a computer with several Pythons, `pip` may belong to a different Python from the one `python` starts, so you install a package and then get `ModuleNotFoundError`. `python -m pip` always installs into the Python you just named. The tool **uv** does the same jobs as venv and pip, much faster; module P15 uses it.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Look inside the interpreter
+
+These cells run in the browser's copy of Python. The first run takes a few seconds while Python downloads. Their output differs from what your own computer shows, which is part of the point: cell 1 reports where the code is really running.
+
+<Run title="1. Which Python is this?">
+
+```python
+import sys, platform
+
+print("Python version:", sys.version.split()[0])
+print("Implementation:", sys.implementation.name)
+print("Platform:      ", platform.system(), platform.machine())
+print("Interpreter:   ", sys.executable)
+print("Prefix:        ", sys.prefix)
+print("In a virtual environment:", sys.prefix != sys.base_prefix)
+```
+
+</Run>
+
+In the browser the implementation is `cpython` but the platform is Emscripten on WebAssembly, the system Pyodide uses to run CPython in a web page. Paste the same lines into Python on your own computer and you will see your operating system, the path of your interpreter, and `True` on the last line if you are inside a virtual environment.
+
+<Run title="2. The REPL prints values">
+
+```python
+import code
+
+repl = code.InteractiveConsole()
+for line in ["x = 2 + 3", "x", "x * 10", "print('hello')", "None", "[x, x ** 2]"]:
+    print(">>>", line)
+    repl.push(line)
+```
+
+</Run>
+
+`code.InteractiveConsole` is the standard library's own REPL, the same machinery the `>>>` prompt uses. An assignment such as `x = 2 + 3` shows nothing. An expression shows its value, except `None`, which the REPL skips. `print('hello')` shows `hello` because `print` writes it; the call's own value is `None`, so nothing more appears.
+
+<Run title="3. The same lines as a script">
+
+```python
+script = "x = 2 + 3\nx\nx * 10\nprint('hello')\n[x, x ** 2]\n"
+print("--- the same lines run as a script ---")
+exec(script, {})
+print("--- end of script ---")
+```
+
+</Run>
+
+Run as a script, the same five lines print only `hello`. The values 5, 50 and `[5, 25]` are computed and discarded. If a script seems to do nothing, this is usually why: you wrote an expression where you meant `print(...)`.
+
+<Run title="4. One file: a script and a module">
+
+```python
+from pathlib import Path
+import runpy
+
+Path("hello.py").write_text('''\
+def greet(name):
+    return f"Hello, {name}!"
+
+print("hello.py is running, and __name__ is", repr(__name__))
+
+if __name__ == "__main__":
+    print(greet("world"))
+''')
+
+print("1. Run it as a script:")
+runpy.run_path("hello.py", run_name="__main__")
+
+print("\n2. Import it as a module:")
+import importlib
+sys.path.insert(0, str(Path.cwd()))
+importlib.invalidate_caches()
+import hello
+print(hello.greet("Mahin"))
+```
+
+</Run>
+
+The cell writes a real file, `hello.py`, then runs it twice. `runpy.run_path` does what `python hello.py` does, so `__name__` is `'__main__'` and the greeting prints. The `import` runs the same file, but `__name__` is `'hello'`, so the block at the bottom is skipped, and the importer calls `greet` itself. The top-level `print` ran both times: everything outside a function or an `if` runs on import, which is why module files should keep their top level to definitions.
+
+<Run title="5. Where import looks">
+
+```python
+import importlib.metadata as md
+
+print("Python looks for modules in these folders, in this order:")
+for i, folder in enumerate(sys.path[:6]):
+    print(f"  {i}. {folder or '(the current folder)'}")
+
+import numpy
+print("\nnumpy", md.version("numpy"), "was found at", numpy.__file__)
+names = sorted({d.metadata["Name"].lower() for d in md.distributions()})
+print(len(names), "packages are installed here, for example:", names[:8])
+```
+
+</Run>
+
+The first folder is the one cell 4 added. After it come the standard library and then site-packages, where NumPy was found. `importlib.metadata` reads the small records that `pip` leaves next to every package it installs; it is how tools know what is installed and at what version.
+
+<Run title="6. What a virtual environment really does">
+
+```python
+import shutil
+
+# Two fake "environments", each with its own version of the same package
+for env, version in [("env_a", "1.0"), ("env_b", "2.0")]:
+    pkg = Path(env) / "site-packages" / "toylib"
+    pkg.mkdir(parents=True, exist_ok=True)
+    (pkg / "__init__.py").write_text(f'__version__ = "{version}"\n')
+
+def import_toylib_from(env):
+    sys.modules.pop("toylib", None)                    # forget any earlier import
+    folder = str(Path(env, "site-packages").resolve())
+    sys.path.insert(0, folder)                         # what an environment's Python does at start-up
+    try:
+        importlib.invalidate_caches()
+        import toylib
+        return toylib.__version__, toylib.__file__
+    finally:
+        sys.path.remove(folder)
+
+for env in ["env_a", "env_b"]:
+    version, where = import_toylib_from(env)
+    print(f"{env}: toylib {version}, loaded from {Path(where).parents[2].name}/site-packages")
+
+for env in ["env_a", "env_b"]: shutil.rmtree(env)
+```
+
+</Run>
+
+Both folders contain a package called `toylib`, at different versions. Which one `import toylib` loads depends only on which site-packages folder is on `sys.path`. That is all a virtual environment is: a separate site-packages that its Python puts on the path. The browser cannot create a real environment, because that needs a new Python process, but the mechanism is exactly this.
+
+<Run title="7. Source, syntax tree, bytecode">
+
+```python
+import ast, dis
+
+source = "price = 120\ntotal = price * 1.15\nprint(round(total, 2))"
+
+tree = ast.parse(source)
+print(ast.dump(tree.body[1], indent=2))
+
+bytecode = compile(source, "shop.py", "exec")
+print("\nConstants stored in the code object:", bytecode.co_consts)
+print("Names it uses:", bytecode.co_names)
+print()
+dis.dis(bytecode)
+
+print("\nRunning it:")
+exec(bytecode, {})
+```
+
+</Run>
+
+This is the pipeline from the figure. `ast.dump` shows the tree for the second line: an assignment whose target is the name `total` and whose value is a multiplication of the name `price` by the constant `1.15`. `compile` turns the whole program into a code object, and `dis.dis` lists its bytecode: `LOAD_NAME price`, `LOAD_CONST 1.15`, `BINARY_OP *`, `STORE_NAME total`. The evaluation loop runs those instructions one by one. Bytecode differs between Python versions, so on your computer a few instruction names may differ.
+
+## <span class="sec-tag">On your computer</span>Set up Python, VS Code and Jupyter
+
+The cells on this site are enough for the Python and machine learning lessons. For the PyTorch parts of the deep learning lessons, and for your own projects, set up your computer once.
+
+**1. Install Python.** Install a recent Python 3, version 3.12 or newer.
+
+- **Windows:** download the installer from python.org. On the first screen, tick **Add python.exe to PATH**. Windows also gets the `py` launcher, so `py` works as well as `python`.
+- **macOS:** download the installer from python.org, or with Homebrew run `brew install python`. Use `python3`, not `python`.
+- **Linux:** Python 3 is usually there already. Add the venv module with your package manager, for example `sudo apt install python3-venv` on Ubuntu or Debian.
+
+**2. Check it.** Open a terminal (PowerShell on Windows, Terminal on macOS) and run:
+
+```bash
+python3 --version        # Windows: python --version, or py --version
+python3 -c "import sys; print(sys.executable)"
+```
+
+The second line shows which Python ran. If you have more than one, this is how you tell them apart.
+
+**3. Make a project with its own environment.**
+
+```bash
+mkdir descent-work
+cd descent-work
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+python -m pip install --upgrade pip
+python -m pip install numpy pandas matplotlib scikit-learn jupyterlab ipykernel
+python -m pip freeze > requirements.txt
+```
+
+Your prompt now starts with `(.venv)`. Inside the environment, `python` means the environment's Python on every system.
+
+**4. Run a script.** Make a file `hello.py` containing `print("Hello, world!")`, then run `python hello.py`.
+
+**5. Install VS Code.** Install VS Code from code.visualstudio.com, then the **Python** and **Jupyter** extensions from Microsoft. Open the `descent-work` folder, press Ctrl+Shift+P (Cmd+Shift+P on a Mac), run **Python: Select Interpreter** and pick the one inside `.venv`.
+
+**6. Open a notebook.** Either make a file `first.ipynb` in VS Code and choose the `.venv` kernel, or run `jupyter lab` in the terminal, which opens JupyterLab in your browser. Type `2 + 3` in a cell and press Shift+Enter.
+
+<Callout kind="note">
+
+For the deep learning lessons, install PyTorch into the same environment with the command that pytorch.org gives you for your system. The site picks the right version for your operating system and for whether you have an NVIDIA GPU.
+
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="setup"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Predict the REPL
+
+Write down what the REPL shows after each line. Then check by running the solution.
+
+```python
+y = 7
+y
+y == 7
+print(y)
+y = y + 1
+y
+```
+
+<details>
+<summary>Show the answer</summary>
+
+```python
+import code
+repl = code.InteractiveConsole()
+for line in ["y = 7", "y", "y == 7", "print(y)", "y = y + 1", "y"]:
+    print(">>>", line)
+    repl.push(line)
+```
+
+The assignments show nothing. `y` shows `7`, `y == 7` shows `True`, `print(y)` shows `7` because `print` writes it, and the last `y` shows `8`. Run as a script, the same lines would show only the `7` from `print`.
+
+In our run: `7`, `True`, `7`, `8`.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>A module with a self-test
+
+Write a file `stats_tools.py` with a function `mean(numbers)` and a block that checks it, but only when the file is run as a script. Show that importing it prints nothing, and running it prints the check.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from pathlib import Path
+import runpy, sys, importlib
+
+Path("stats_tools.py").write_text('''\
+def mean(numbers):
+    return sum(numbers) / len(numbers)
+
+if __name__ == "__main__":
+    assert mean([2, 4, 6]) == 4
+    print("self-test passed")
+''')
+
+sys.path.insert(0, str(Path.cwd()))
+importlib.invalidate_caches()
+import stats_tools                       # prints nothing
+print("imported, mean([1, 2]) =", stats_tools.mean([1, 2]))
+runpy.run_path("stats_tools.py", run_name="__main__")
+```
+
+In our run: the import printed nothing, then `imported, mean([1, 2]) = 1.5`, then `self-test passed`. On your own computer, `python stats_tools.py` prints the same last line.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Check a requirements list
+
+Given the text of a `requirements.txt` with lines such as `numpy>=2.0`, report for each package whether it is installed, its version, and whether that version is at least the minimum. Use `importlib.metadata`. Compare versions as tuples of numbers, not as strings.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import importlib.metadata as md
+
+requirements = """numpy>=2.0
+matplotlib>=3.5
+scikit-learn>=1.0
+notarealpackage>=1.0"""
+
+def as_tuple(version):
+    parts = []
+    for piece in version.split("."):
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        if not digits: break
+        parts.append(int(digits))
+    return tuple(parts)
+
+for line in requirements.splitlines():
+    name, minimum = line.split(">=")
+    try:
+        have = md.version(name)
+    except md.PackageNotFoundError:
+        print(f"{name:16} missing")
+        continue
+    ok = as_tuple(have) >= as_tuple(minimum)
+    print(f"{name:16} {have:8} {'ok' if ok else 'too old, need ' + minimum}")
+
+print("\nWhy not compare strings?", "'10.0' >= '9.0' is", "10.0" >= "9.0")
+```
+
+Strings compare character by character, so `"10.0" < "9.0"`, because `"1"` comes before `"9"`. Tuples of numbers compare `(10, 0) > (9, 0)` correctly. Real tools use the `packaging` library, which also understands versions such as `2.0rc1`.
+
+In our run, numpy, matplotlib and scikit-learn were all ok and the fake package was missing.
+
+</details>
+</div>
+
+## Summary
+
+- Python the language is a set of rules; **CPython** is the program that runs it. This site runs CPython in your browser through **Pyodide**.
+- CPython turns source into a **syntax tree**, then **bytecode**, and runs the bytecode in its **evaluation loop**.
+- The **REPL** and **notebooks** show the value of an expression; a **script** shows only what you print. In a notebook, use Restart and run all before trusting a result.
+- `if __name__ == "__main__":` lets a file be both a script and an importable module.
+- `import` searches the folders in `sys.path`; installed packages live in **site-packages**.
+- A **virtual environment** is its own site-packages. Make one per project with `python -m venv .venv`, and install with `python -m pip`.

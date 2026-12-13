@@ -1,0 +1,403 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Values, types and operators
+module: p2
+meta: About 45 minutes · How numbers are stored · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Every value in Python has a type, and the type decides what the operators do with it. Most of this is what you expect from a calculator. The surprises, such as 0.1 + 0.2 printing 0.30000000000000004 or -7 // 2 being -4, all come from two facts about how numbers are stored, and this lesson shows both.'
+next: { href: 'lessons/names/', label: 'Next lesson: names, objects and lists' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>How numbers are stored
+
+<Fig name="p2-numbers" wide caption="<b>Top left:</b> a float stores a fixed number of significant binary digits, so the numbers it can hold are spaced evenly between two powers of two and the gaps double at each power. A toy format with 8 steps shows the shape; a real double has 2⁵² steps. <b>Bottom left:</b> 0.1 has no exact binary form, so Python stores the nearest double, which is a tiny bit more than 0.1. <b>Right:</b> <code>//</code> always rounds down, so for −17 it steps down to −20 and the remainder is 3." />
+
+Two facts explain the surprises:
+
+1. **Ints are exact; floats are approximate.** An int can be as large as memory allows and is always exact. A float is stored in 64 bits, about 16 significant decimal digits, and most decimal fractions, including 0.1, are rounded to the nearest number it can hold.
+2. **Integer division rounds down.** `//` gives the floor of the true quotient, towards minus infinity, not towards zero. The remainder `%` is defined to match, so `(a // b) * b + a % b == a` always holds.
+
+## <span class="sec-tag">The theory</span>Types and what operators do
+
+### The built-in types
+
+| Type | Example | What it holds |
+| --- | --- | --- |
+| `int` | `42`, `-7`, `10**100`, `0xff` | Whole numbers of any size, exact |
+| `float` | `3.14`, `1e-3`, `float("inf")` | Real numbers as 64-bit binary floating point, approximate |
+| `complex` | `2 + 3j` | A pair of floats, the real and imaginary parts |
+| `str` | `"hello"`, `'café'` | Text, a sequence of Unicode characters (module P4) |
+| `bool` | `True`, `False` | Truth values; a special kind of int |
+| `NoneType` | `None` | "No value": what a function returns when it returns nothing |
+
+A **literal** is how you write a value in code. `1_000_000` is the int one million (underscores are ignored), `1e6` is the float one million, and `0b101`, `0o17` and `0xff` are ints written in binary, octal and hexadecimal.
+
+### Operators
+
+| Operator | Meaning | `17 ? 5` | `-17 ? 5` |
+| --- | --- | --- | --- |
+| `+ - *` | Add, subtract, multiply | 22, 12, 85 | −12, −22, −85 |
+| `/` | True division; **always** gives a float | 3.4 | −3.4 |
+| `//` | Floor division: round the quotient down | 3 | −4 |
+| `%` | Remainder, matching `//` | 2 | 3 |
+| `**` | Power | 1,419,857 | −1,419,857 |
+
+When an int meets a float, the int is converted first and the result is a float: `2 * 1.5` is `3.0`. `/` gives a float even when the division is exact, so `6 / 3` is `2.0`; use `//` when you need an int.
+
+**Precedence**, from tightest to loosest: `**`, then unary minus, then `* / // %`, then `+ -`, then comparisons, then `not`, `and`, `or`. Two rules surprise people. `**` groups from the right, so `2 ** 3 ** 2` is `2 ** 9`. And `**` binds tighter than a minus sign on its left, so `-3 ** 2` is −9. When in doubt, add brackets; they cost nothing and help the next reader.
+
+**Comparisons** (`== != < <= > >=`) give a bool, and they chain: `0 <= x < 10` means `0 <= x and x < 10`.
+
+### Integers
+
+CPython stores an int as a sign and a list of 30-bit chunks, so there is no overflow: `2 ** 1000` is computed exactly. The cost is speed and memory. Arithmetic on small ints is quick, and each extra chunk adds a little time. NumPy arrays are different: they use fixed-size ints, usually 64 bits, which can overflow and wrap around silently. Module T2 shows that.
+
+### Floating point
+
+A float is an IEEE 754 double: 1 sign bit, 11 exponent bits and 52 fraction bits. The value is
+
+$$
+(-1)^{\text{sign}} \times 1.f_1 f_2 \ldots f_{52} \;(\text{binary}) \times 2^{\,\text{exponent} - 1023}
+$$
+
+The 52 fraction bits plus the leading 1 give 53 significant binary digits, which is about 15 to 17 significant decimal digits. Between two powers of two there are exactly 2⁵² floats, evenly spaced, so the gap between neighbours is proportional to their size: about $x \times 2^{-52}$, or $x \times 2.2 \times 10^{-16}$. That number, $2^{-52}$, is called **machine epsilon**.
+
+A fraction has an exact binary form only if its denominator is a power of two. 0.5, 0.25 and 0.375 are exact. 1/10 is not: in binary it is 0.000110011001100… repeating forever, like 1/3 in decimal. So `0.1` is stored as the nearest double, which is off by about $5.6 \times 10^{-18}$. Every arithmetic step then rounds its result to the nearest double again. That is why:
+
+- `0.1 + 0.2 == 0.3` is False. Compare floats with `math.isclose(a, b)`, which allows a small relative difference.
+- The order of additions changes the result in the last digits.
+- Above $2^{53}$, about $9 \times 10^{15}$, the gap is bigger than 1, so not every integer can be stored.
+
+Three special values exist: `inf`, `-inf` and `nan` ("not a number", from operations such as `inf - inf`). `nan` is the only value not equal to itself, so `x != x` is a test for it, and `math.isnan(x)` is the clear way.
+
+<Callout kind="core">
+
+Floats are not wrong; they are a different number system with the same rules everywhere. Every language that uses IEEE 754 doubles, including C, Java and JavaScript, prints `0.30000000000000004` for `0.1 + 0.2`. When you need exact decimal arithmetic, for money for example, use `decimal.Decimal("0.1")` from text, or count in whole cents with ints. `fractions.Fraction(1, 3)` gives exact fractions. In machine learning, approximate is fine: a model's weights do not need 16 digits, and many models train in 32-bit or even 16-bit floats.
+
+</Callout>
+
+### Booleans and truthiness
+
+`True` and `False` are the two bools. `bool` is a subclass of `int`, so `True == 1`, and `sum(flags)` counts the Trues in a list. Any value can be tested for truth: `0`, `0.0`, `""`, `[]`, `{}`, `set()` and `None` are false, and almost everything else is true.
+
+`and`, `or` and `not` work on truth. `not` always gives a bool. `and` and `or` return one of their operands, not necessarily a bool, and they **short-circuit**: the right side is evaluated only if it is needed. So `x and x[0]` is safe even when `x` is an empty list, and `name or "anonymous"` gives a default.
+
+### None
+
+`None` is the single object of type `NoneType`. It means "nothing here": a function with no `return` gives `None`, and it is the usual default for "not given yet". Because there is only one, test for it with `x is None`, never `x == None`.
+
+### Converting between types
+
+`int(x)`, `float(x)`, `str(x)` and `bool(x)` build a value of that type. Converting text is how a program reads numbers from input or a file. `int()` accepts an optional base and surrounding spaces, but not a decimal point. Converting a float to an int with `int()` **truncates** towards zero, which is different from rounding.
+
+<Callout kind="warn">
+
+`input()` and files always give you text. `"3" + "4"` is `"34"`, and `"3" * 4` is `"3333"`. If a sum comes out as a long string of digits, you forgot to convert.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Numbers in practice
+
+Run the cells in order; later cells use names from earlier ones.
+
+<Run title="1. Every value has a type">
+
+```python
+import sys
+
+values = [42, 3.14, "hello", True, None, 2 + 3j]
+for v in values:
+    print(f"{v!r:10} is a {type(v).__name__}")
+
+big = 2 ** 200
+print("\n2 ** 200 =", big)
+print("digits in 2 ** 10_000:", len(str(2 ** 10_000)))
+for n in [1, 2 ** 30, 2 ** 60, 2 ** 200, 2 ** 10_000]:
+    print(f"an int with {n.bit_length():6} bits uses {sys.getsizeof(n):5} bytes")
+```
+
+</Run>
+
+Every value carries its type, and `type(v).__name__` gives its name. Ints have no size limit: `2 ** 10_000` has 3,011 digits and is exact. The last lines show the price. An int's memory grows with the number of bits it needs, because CPython stores a big int as a list of chunks. The exact byte counts depend on the platform, so the browser's numbers can differ from your computer's.
+
+<Run title="2. The arithmetic operators">
+
+```python
+a, b = 17, 5
+print(a + b, a - b, a * b, a / b, a // b, a % b, a ** b)
+print(divmod(a, b))
+
+for a, b in [(17, 5), (-17, 5), (17, -5), (7.5, 2)]:
+    q, r = a // b, a % b
+    print(f"{a:>5} // {b:>2} = {q:>4}   {a:>5} % {b:>2} = {r:>4}   check: {q * b + r}")
+
+print(2 ** 3 ** 2, (2 ** 3) ** 2, -3 ** 2, (-3) ** 2)
+print(1 < 2 < 3, 1 < 3 < 2, 10 / 4 * 2, 10 / (4 * 2))
+```
+
+</Run>
+
+For 17 and 5: `/` gives 3.4, `//` gives 3, `%` gives 2 and `**` gives 1,419,857. With negative numbers `//` rounds down, so `-17 // 5` is −4, not −3, and the remainder is 3. The check column confirms `q * b + r` always gives back `a`. The last lines show three precedence rules: `**` groups from the right, so `2 ** 3 ** 2` is `2 ** 9` = 512; the minus in `-3 ** 2` applies after the power, giving −9; and `1 < 3 < 2` is a chain meaning `1 < 3 and 3 < 2`, which is False.
+
+<Run title="3. Why 0.1 + 0.2 is not 0.3">
+
+```python
+from decimal import Decimal
+import math
+
+print(0.1 + 0.2, 0.1 + 0.2 == 0.3)
+print("0.1 is stored as", Decimal(0.1))
+print("0.3 is stored as", Decimal(0.3))
+print("0.1 + 0.2 gives ", Decimal(0.1 + 0.2))
+print("0.1 in hex:", (0.1).hex())
+
+total = 0.0
+for _ in range(10):
+    total += 0.1
+print("\nadding 0.1 ten times in a loop:", total, "  with sum():", sum([0.1] * 10))
+print("math.isclose(0.1 + 0.2, 0.3):", math.isclose(0.1 + 0.2, 0.3))
+
+print("\nthe gap to the next float above x:")
+for x in [1.0, 1000.0, 1e6, 1e15, 2.0 ** 53]:
+    print(f"  x = {x:<22g} gap = {math.ulp(x):.3g}")
+print("2 ** 53 + 1 as an int:  ", 2 ** 53 + 1)
+print("2 ** 53 + 1 as a float: ", float(2 ** 53 + 1))
+print("largest float:", sys.float_info.max, "  1e308 * 10 =", 1e308 * 10)
+```
+
+</Run>
+
+`Decimal(0.1)` shows the exact value of the float that `0.1` becomes: slightly more than 0.1. The float for 0.3 is slightly less than 0.3. Their errors do not cancel, so `0.1 + 0.2` lands on a different float, the one just above, and `==` says False. `math.isclose` compares with a tolerance and says True.
+
+Adding 0.1 ten times in a loop gives 0.9999999999999999. `sum()` gives exactly 1.0, because since Python 3.12 it uses compensated summation, which tracks the rounding error as it goes and adds it back. `math.fsum` goes further and returns the correctly rounded sum.
+
+The table shows the gap to the next float. Near 1 it is about 2.2 × 10⁻¹⁶; near 10¹⁵ it is 0.125; at 2⁵³ it is 2. From there on, odd integers cannot be stored, so `float(2 ** 53 + 1)` comes back as 2⁵³. The int stays exact. Past the largest float, about 1.8 × 10³⁰⁸, the result is `inf`.
+
+<Run title="4. Seeing the gaps">
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+xs = np.logspace(-6, 18, 200)
+gaps = np.array([math.ulp(x) for x in xs])
+fig, ax = plt.subplots(1, 2, figsize=(10, 3.6))
+ax[0].loglog(xs, gaps, label="gap between neighbouring floats")
+ax[0].loglog(xs, xs * 2.0 ** -52, "--", label="x × 2⁻⁵²")
+ax[0].axvline(2.0 ** 53, color="grey", lw=0.8)
+ax[0].text(2.0 ** 53 / 3, 1e-14, "2⁵³: gap = 2,\nodd ints vanish", ha="right", fontsize=8)
+ax[0].set_xlabel("x"); ax[0].set_ylabel("gap"); ax[0].legend(fontsize=8)
+ax[0].set_title("floats get sparser as they grow")
+
+steps = np.arange(1, 10_001)
+running = np.cumsum(np.full(10_000, 0.1))       # 0.1 + 0.1 + ... one addition at a time
+error = running - steps / 10
+ax[1].plot(steps, error)
+ax[1].set_xlabel("number of 0.1s added"); ax[1].set_ylabel("float total − n/10")
+ax[1].set_title("rounding errors pile up")
+plt.tight_layout(); plt.show()
+for n in [10, 100, 1000, 10_000]:
+    print(f"after {n:>6,} additions the total is off by {error[n - 1]:.2e}")
+```
+
+</Run>
+
+The left plot is the table from cell 3 for every size: on a log scale the gap is a straight line, about x × 2⁻⁵², so the **relative** precision is the same, about 16 significant digits, at every size. The right plot adds 0.1 ten thousand times. The error does not wander randomly; it drifts in straight stretches, because each addition at the same size rounds the same way. After 10,000 additions the total is off by about 1.6 × 10⁻¹⁰. That is tiny for one sum, but training a model adds up millions of numbers. That is why numerical libraries add numbers in a careful order, and why training in 16-bit floats, which keep only about 3 significant digits, needs special tricks.
+
+<Run title="5. Rounding, truncating and formatting">
+
+```python
+for x in [2.5, 3.5, -2.5, 2.675]:
+    print(f"round({x}) = {round(x)}   round({x}, 2) = {round(x, 2)}")
+print()
+for x in [3.7, -3.7]:
+    print(f"x = {x}:  int(x) = {int(x)}   math.floor(x) = {math.floor(x)}   math.ceil(x) = {math.ceil(x)}")
+print("\n2.675 is really", Decimal(2.675))
+print(f"formatted: {2 / 3:.3f}  {1234567.891:,.2f}  {0.0712:.1%}  {6.02e23:.3e}")
+```
+
+</Run>
+
+`round()` rounds a tie to the **even** neighbour, so `round(2.5)` is 2 and `round(3.5)` is 4. This is called banker's rounding; it avoids the upward bias of always rounding .5 up. `round(2.675, 2)` gives 2.67, not 2.68, but that is not a tie at all: 2.675 is stored as 2.67499999…, slightly below the midpoint. `int()` cuts towards zero, while `math.floor` always goes down, so they differ for negative numbers. For showing numbers, format them rather than rounding them: `:.3f` gives three decimals, `:,.2f` adds thousands separators, `:.1%` shows a percentage and `:.3e` uses scientific notation.
+
+<Run title="6. Booleans, truthiness and None">
+
+```python
+print(True + True, True * 10, isinstance(True, int))
+for v in [0, 1, -2, 0.0, "", "0", [], [0], None]:
+    print(f"bool({v!r:5}) = {bool(v)}")
+
+print("\n'and' and 'or' return one of their operands:")
+print(0 or "default", "  ", "name" or "default", "  ", 3 and 5, "  ", 0 and 5)
+
+def loud(x):
+    print("  evaluated", x); return x
+print("short-circuit:", loud(False) and loud(True))
+
+result = None
+print("result is None:", result is None)
+```
+
+</Run>
+
+`bool` is a subclass of `int`: `True` behaves as 1 and `False` as 0, so `True + True` is 2 and summing a list of booleans counts the Trues. Zero, empty strings, empty containers and `None` are false; everything else is true, including the string `"0"` and the list `[0]`, which are not empty.
+
+`or` returns the first true operand, or the last one if none is true, so `0 or "default"` is `"default"`. `and` returns the first false operand, or the last one. Both stop as soon as the answer is known: `loud(False) and loud(True)` never calls `loud(True)`. Test for `None` with `is`, because there is only one `None` object.
+
+<Run title="7. Converting between types">
+
+```python
+print(int("42") + 1, float("3.5") * 2, str(7) + "7", int("ff", 16), int("101", 2))
+print(int(3.99), int(-3.99), float(7), bool("False"))
+for text in ["12", " 12 ", "12.0", "twelve", "1e3"]:
+    try:
+        print(f"int({text!r}) = {int(text)}")
+    except ValueError as err:
+        print(f"int({text!r}) fails: {err}")
+```
+
+</Run>
+
+`int()` and `float()` read text. `int()` accepts surrounding spaces and a base, so `int("ff", 16)` is 255 and `int("101", 2)` is 5, but it refuses `"12.0"` and `"1e3"`: those are float syntax, so use `int(float(text))` if you mean to accept them. `int()` on a float truncates towards zero. `bool("False")` is True, because the string is not empty: converting text to a boolean needs a comparison such as `text == "True"`. A failed conversion raises `ValueError`, which `try` and `except` catch; module P9 covers exceptions.
+
+<Run title="8. A unit converter">
+
+```python
+FACTORS = {                     # how many metres, kilograms or seconds in one unit
+    "km": ("length", 1000), "m": ("length", 1), "mi": ("length", 1609.344), "ft": ("length", 0.3048),
+    "kg": ("mass", 1), "lb": ("mass", 0.45359237), "g": ("mass", 0.001),
+    "h": ("time", 3600), "min": ("time", 60), "s": ("time", 1),
+}
+
+def convert(request):
+    """Turn text like '12 km to mi' into an answer."""
+    parts = request.split()
+    if len(parts) != 4 or parts[2] != "to":
+        return f"{request!r}: write it as  <number> <unit> to <unit>"
+    amount, unit_from, _, unit_to = parts
+    try:
+        amount = float(amount)
+    except ValueError:
+        return f"{request!r}: {amount!r} is not a number"
+    if unit_from not in FACTORS or unit_to not in FACTORS:
+        return f"{request!r}: unknown unit"
+    kind_from, f_from = FACTORS[unit_from]
+    kind_to, f_to = FACTORS[unit_to]
+    if kind_from != kind_to:
+        return f"{request!r}: cannot turn {kind_from} into {kind_to}"
+    result = amount * f_from / f_to
+    return f"{amount:g} {unit_from} = {result:,.4g} {unit_to}"
+
+for request in ["12 km to mi", "5280 ft to mi", "70 kg to lb", "90 min to h",
+                "3 kg to km", "ten km to mi", "12 km in mi"]:
+    print(convert(request))
+```
+
+</Run>
+
+This is the module's project. Every unit is stored as a factor that converts it to a base unit: metres, kilograms or seconds. Converting is then two steps, into the base unit and out again: `amount * f_from / f_to`. Each unit also records its kind, so the converter can refuse to turn kilograms into kilometres. Bad input gets a message instead of a crash: wrong shape, not a number, unknown unit. The result is formatted to four significant figures with `:,.4g`.
+
+On your computer, wrap it in a loop that reads a line with `input()` until the user types `quit`.
+## Check yourself
+
+<div class="quiz" data-q="values"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Predict, then run
+
+Write down the value and type of each expression before running it.
+
+```python
+-7 // 2,  -7 % 2,  7 / 7,  2 ** -1,  3 * "ab",  True + 2,  0.1 * 3 == 0.3,  10 // 0.3
+```
+
+<details>
+<summary>Show the answer</summary>
+
+```python
+exprs = ["-7 // 2", "-7 % 2", "7 / 7", "2 ** -1", "3 * 'ab'", "True + 2", "0.1 * 3 == 0.3", "10 // 0.3"]
+for e in exprs:
+    v = eval(e)
+    print(f"{e:16} -> {v!r:10} {type(v).__name__}")
+```
+
+−4 and 1 (floor division rounds down, and the remainder matches); `1.0`, a float, because `/` always gives one; `0.5`, because a negative power gives a float; `'ababab'`, because `*` repeats a string; `3`, because `True` is 1; `False`, because `0.1 * 3` is 0.30000000000000004; and `33.0`. The last one is a float because one operand is a float. 10 / 0.3 is 33.33…, so the floor is 33, but if the true quotient had been a whole number, the rounding of 0.3 could have pushed it one below.
+
+In our run every line matched these values.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Money in floats, Decimals and cents
+
+A bank account starts at 0 and receives 0.10 a thousand times. Add it up with floats, with `Decimal("0.10")` and with integer cents. Which totals are exactly 100.00?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from decimal import Decimal
+
+total_float = 0.0
+total_decimal = Decimal("0")
+total_cents = 0
+for _ in range(1000):
+    total_float += 0.10
+    total_decimal += Decimal("0.10")
+    total_cents += 10
+
+print("float:  ", total_float, total_float == 100)
+print("Decimal:", total_decimal, total_decimal == 100)
+print("cents:  ", total_cents, f"= {total_cents // 100}.{total_cents % 100:02d}")
+print("but Decimal(0.10) from a float is", Decimal(0.10))
+```
+
+In our run the float total was 99.9999999999986, not 100. The Decimal total was exactly `100.00` and the cents total was exactly 10,000 cents. Build a Decimal from a string: `Decimal(0.10)` copies the float's rounding error, as the last line shows.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Write your own isclose
+
+Write `close(a, b, rel=1e-9, abs_tol=0.0)` that returns True when `a` and `b` differ by at most `rel` times the larger of their sizes, or by at most `abs_tol`. Test it against `math.isclose` on the pairs below. Why does comparing with 0 need `abs_tol`?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import math
+
+def close(a, b, rel=1e-9, abs_tol=0.0):
+    return abs(a - b) <= max(rel * max(abs(a), abs(b)), abs_tol)
+
+pairs = [(0.1 + 0.2, 0.3), (1e20, 1e20 + 1e5), (1.0, 1.001), (1e-20, 0.0), (sum([0.1] * 3) - 0.3, 0.0)]
+for a, b in pairs:
+    print(f"{a!r:24} {b!r:10} mine: {close(a, b)!s:5} math: {math.isclose(a, b)!s:5}"
+          f"  with abs_tol=1e-12: {close(a, b, abs_tol=1e-12)}")
+```
+
+A relative test scales with the numbers, so 10²⁰ and 10²⁰ + 10⁵ count as close: they differ in the 15th digit. But when one number is 0, "the larger size" is just the other number, so a relative tolerance can never accept anything except an exact 0. Near zero you need an absolute tolerance chosen for your problem, which is why `math.isclose` has one and why its default is 0.
+
+In our run both functions agreed on every pair: True, True, False, False and False, and with `abs_tol=1e-12` the last two became True.
+
+</details>
+</div>
+
+## Summary
+
+- Every value has a **type**: `int`, `float`, `complex`, `str`, `bool` or `NoneType` among the built-ins. Operators do what the type says.
+- **Ints are exact** and unlimited in size. **Floats are 64-bit binary approximations** with about 16 significant digits, and the gaps between them grow with their size.
+- `0.1 + 0.2 != 0.3` because neither 0.1 nor 0.2 is stored exactly. Compare floats with `math.isclose`; use `Decimal` or integer cents for money.
+- `/` always gives a float; `//` rounds **down**; `%` matches it so that `(a // b) * b + a % b == a`.
+- `round()` sends ties to the even neighbour; `int()` truncates towards zero.
+- Empty and zero values are false. `and` and `or` short-circuit and return an operand. Test for `None` with `is`.
+- Text from input or files must be converted with `int()` or `float()`.
