@@ -126,7 +126,7 @@ The best-known failure of LLMs is **hallucination**: fluent, confident statement
 
 ## <span class="sec-tag">The code</span>A small pretrained model, decoded and fine-tuned
 
-All five cells use one pretrained model. It is the GPT of D12 at a larger size ($d = 64$, 4 heads, 3 blocks, a context of 64 characters), and it was trained beforehand, for 8,000 steps of Adam, on Books I to III of *Opticks*; the cells download its weights (about 400 KB) and its code. Cells 4 and 5 fine-tune it; each takes under a minute in the browser.
+All five cells use one pretrained model. It is the GPT of D12 at a larger size ($d = 64$, 4 heads, 3 blocks, a context of 64 characters), and it was trained beforehand, for 8,000 steps of Adam, on Books I to III of *Opticks*; the cells download its weights (about 400 KB) and its code. Cells 4 and 5 fine-tune it; each takes about a minute in the browser.
 
 <Run title="1. The pretrained model, and its perplexity">
 
@@ -266,7 +266,7 @@ print(f"time: {t1 - t0:.2f} s without, {t2 - t1:.2f} s with")
 
 `generate_cached` keeps, for each of the 3 layers, a growing list of keys and values, one per position. Each step pushes a single position through the model: its query is compared with every cached key, and its own key and value are added to the cache. `generate_plain` is `sample` from cell 2, which runs the whole context through the model again for every new character.
 
-With the same random numbers they produce exactly the same text, which is the test that matters: the cache is an optimisation, not an approximation. (The text is also the first 64 characters of cell 2's temperature-1 sample, which used the same seed.) The work is very different: filling the 64-character context from a 24-character prompt pushes 1,780 positions through the model without the cache and 64 with it. In this tiny model each forward pass is so cheap that Python's own overhead dominates and the clock shows only a small gain; for a model with billions of parameters and thousands of tokens of context, the cache is the difference between practical and impossible. Our model has a fixed context of 64 positions, so the cell stops there; real models have much longer contexts, and when one fills up, the oldest entries have to be dropped or the cache rebuilt.
+With the same random numbers they produce exactly the same text, which is the test that matters: the cache is an optimisation, not an approximation. (The text is also the first 64 characters of cell 2's temperature-1 sample, which used the same seed.) The work is very different: filling the 64-character context from a 24-character prompt pushes 1,780 positions through the model without the cache and 64 with it. On the clock the gain is smaller than that 28-fold drop in work (in the browser the cached version is a few times faster), because in a model this small Python's own overhead takes much of the time; for a model with billions of parameters and thousands of tokens of context, the cache is the difference between practical and impossible. Our model has a fixed context of 64 positions, so the cell stops there; real models have much longer contexts, and when one fills up, the oldest entries have to be dropped or the cache rebuilt.
 
 <Run title="4. Full fine-tuning on Newton's Queries">
 
@@ -317,7 +317,7 @@ print(f"150 steps of full fine-tuning in {time.time() - t0:.1f} s"); report("ful
 
 The Queries are split at each *qu. . * marker. Seven short ones are kept aside for testing, and the model is fine-tuned on the other 20 of the first 27 (30,397 characters). The model is measured three ways: its loss on held-out Books text (has it forgotten?), its loss on the held-out Queries (has it learned the new text?), and two tests of style that score continuations by their log-probability, as benchmarks do with multiple-choice answers. The first compares three phrases in question order (*do not the rays of light*) with the same words in statement order (*the rays of light do not*) after the marker *qu. . *. The second adds up the probability of starting a query with one of six openers Newton uses, such as *do not*, *is not* and *are not*.
 
-The base model strongly prefers statements, by 5 to 7 nats (a factor of over 100), and gives the openers a total probability of 5 in a million: the marker *qu. . * never appears in Books I to III at all. After 150 steps of full fine-tuning on eight 64-character windows each, the loss on the held-out Queries falls from 1.301 to 1.117, the openers' probability rises to about 1% (some 1,800 times higher), and question order now wins in two of the three pairs. The loss on the Books rises only from 1.137 to 1.161: the model learned the new style while keeping most of what it knew. In the browser the cell takes about 45 seconds.
+The base model strongly prefers statements, by 5 to 7 nats (a factor of over 100), and gives the openers a total probability of 5 in a million: the marker *qu. . * never appears in Books I to III at all. After 150 steps of full fine-tuning on eight 64-character windows each, the loss on the held-out Queries falls from 1.301 to 1.117, the openers' probability rises to about 1% (some 1,800 times higher), and question order now wins in two of the three pairs. The loss on the Books rises only from 1.137 to 1.161: the model learned the new style while keeping most of what it knew. In the browser the cell takes a little over a minute.
 
 <Run title="5. LoRA, from scratch">
 
@@ -374,7 +374,7 @@ LoRA is applied to the four weight matrices of each of the three blocks: the att
 
 The gradient for $A$ and $B$ reuses the ordinary backward pass: it computes the gradient for the merged weight, and two matrix products turn it into the gradients for $A$ and $B$. After 150 steps the held-out Queries loss is 1.156 and the openers' probability has risen about 2,000 times, as with full fine-tuning; the first letter after *qu. . * shifts from *a* and *t* towards *i* (*is not*) and *d* (*do not*). Here LoRA learns the new text a little less well than full fine-tuning (1.156 against 1.117) and forgets a little more of the old (1.201 against 1.161) with this learning rate; with half the learning rate it forgets less (1.165) but also learns less (1.172). On a model this small, 15% of the parameters is not much of a saving and full fine-tuning is easy. LoRA pays off on big models, where rank 8 on a 4,096-wide matrix is 0.4% of it, and the frozen weights can be shared between many adapters.
 
-The last check confirms the merge: multiplying by the merged weight $W + sAB$ gives the same output as running the base layer and the adapter side by side, so a merged LoRA model costs nothing extra to run. The cell takes about 35 seconds in the browser.
+The last check confirms the merge: multiplying by the merged weight $W + sAB$ gives the same output as running the base layer and the adapter side by side, so a merged LoRA model costs nothing extra to run. The cell takes about a minute in the browser.
 ## <span class="sec-tag">PyTorch</span>LoRA as an nn.Module
 
 PyTorch is not available in the browser, so this is for your own computer (`pip install torch numpy`). Save [the text of Opticks](../../data/opticks.txt) and [the base model's weights](../../data/opticks-gpt.b64) next to the script. It rebuilds the lesson's base model as an `nn.Module`, loads the same weights, wraps the four linear layers of each block in a `LoRALinear`, fine-tunes the adapters on the Queries, saves them on their own and finally merges them. It runs in a few seconds on a CPU.
@@ -497,7 +497,7 @@ model.print_trainable_parameters()     # about 1% of GPT-2's 124 million
 
 #### <span>Ex 1</span>How much rank does it need?
 
-Train LoRA adapters of rank 1, 4 and 16 on the Queries (the scale $\alpha / r$ kept at 1) and compare the number of trainable parameters, the held-out Queries loss and the Books loss. What does more rank buy, and what does it cost? (About two minutes in the browser.)
+Train LoRA adapters of rank 1 and 16 on the Queries (the scale $\alpha / r$ kept at 1) and compare the number of trainable parameters, the held-out Queries loss and the Books loss. What does more rank buy, and what does it cost? (About two and a half minutes in the browser.)
 
 <details>
 <summary>Show a solution</summary>
@@ -517,12 +517,12 @@ def train_lora(rank, targets, steps=150, lr=1e-2, seed=1):
         p = mrg(); _, c = forward(p, *windows(qtrain, 8, rb)); g = backward(p, c)
         return {**{k + "_A": g[k] @ ad[k + "_B"].T for k in targets}, **{k + "_B": ad[k + "_A"].T @ g[k] for k in targets}}
     adam(ad, gr, steps, lr); return mrg(), sum(v.size for v in ad.values())
-for rk in (1, 4, 16):
+for rk in (1, 16):
     m, n = train_lora(rk, targets)
     print(f"rank {rk:2d}: {n:6,} trainable numbers   held-out Queries {loss_on(m, qval):.3f}   Books {loss_on(m, bval):.3f}")
 ```
 
-In our run rank 1 (3,072 numbers) brought the Queries loss to 1.233 and left the Books almost untouched at 1.143; rank 4 reached 1.177 and 1.177; rank 16 (49,152 numbers) reached 1.144 and 1.219. Cell 5's rank 8 sits in between, at 1.156 and 1.201. More rank lets the adapter fit the new text better, and it also lets it move further from the base model, so more of the old text is forgotten. Even rank 1, a change of the form $\mathbf{a}\mathbf{b}^\top$ in each matrix, captures a good part of the shift in style. In large models the returns from rank flatten out quickly, which is why ranks of 8 to 64 are usual even for models with billions of parameters.
+In our run rank 1 (3,072 numbers) brought the Queries loss to 1.233 and left the Books almost untouched at 1.143, while rank 16 (49,152 numbers) reached 1.144 and 1.219. Cell 5's rank 8 sits in between, at 1.156 and 1.201, and rank 4 (not shown) at 1.177 and 1.177. More rank lets the adapter fit the new text better, and it also lets it move further from the base model, so more of the old text is forgotten. Even rank 1, a change of the form $\mathbf{a}\mathbf{b}^\top$ in each matrix, captures a good part of the shift in style. In large models the returns from rank flatten out quickly, which is why ranks of 8 to 64 are usual even for models with billions of parameters.
 
 </details>
 </div>
@@ -552,7 +552,7 @@ It does not. With no context the base model gives the openers $5.3 \times 10^{-6
 
 #### <span>Ex 3</span>Turn up the learning rate
 
-Repeat the full fine-tuning of cell 4 with a learning rate of $3 \times 10^{-3}$ instead of $10^{-3}$. What happens to the new style, and to the old text? (About 45 seconds in the browser.)
+Repeat the full fine-tuning of cell 4 with a learning rate of $3 \times 10^{-3}$ instead of $10^{-3}$. What happens to the new style, and to the old text? (About a minute in the browser.)
 
 <details>
 <summary>Show a solution</summary>
