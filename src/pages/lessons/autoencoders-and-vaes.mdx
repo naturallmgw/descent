@@ -1,0 +1,431 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Autoencoders and VAEs
+module: d14
+meta: About 80 minutes · encoders, decoders and the bottleneck, autoencoders and PCA, denoising autoencoders, latent variable models, the ELBO, the KL term in closed form, the reparameterisation trick, sampling new data, importance-weighted bounds, beta-VAE and posterior collapse · 5 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'An autoencoder squeezes each input through a narrow code and rebuilds it, and in doing so learns what matters about the data. A variational autoencoder (VAE) adds one idea from probability, that each code is a small cloud rather than a point, and becomes a model that can generate new data. This lesson derives the VAE''s objective, the evidence lower bound, from first principles, writes its backward pass by hand in NumPy, and uses it to draw handwritten digits that were never in the dataset.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>From compressing to generating
+
+<Fig name="d14-vae" wide caption="<b>Left:</b> a VAE. The encoder maps an input x to the mean μ and standard deviation σ of a Gaussian over codes; a code z is drawn from it by adding σ times outside noise ε to μ; the decoder turns z back into an image. Training balances two terms: rebuild x well, and keep each code's Gaussian close to a standard normal. A plain autoencoder is the same network with σ = 0 and no second term. <b>Right:</b> what the codes look like. A plain autoencoder puts each digit's codes wherever it likes, so a random point is likely to land in a gap. A VAE packs fuzzy codes into the region a standard normal covers, so a random draw from N(0, I) decodes to something sensible." />
+
+Everything in the earlier deep learning lessons learned a mapping from an input to a label. An **autoencoder** has no labels. It learns to copy its input through a **bottleneck**: an **encoder** turns a 64-pixel image into a few numbers, the **code**, and a **decoder** turns the code back into 64 pixels. Because the code is too small to hold everything, the network has to find what the images have in common, such as strokes, slants and loops, and store only how each image differs. The codes are useful by themselves: for plotting, compressing, searching and denoising.
+
+But an autoencoder cannot make new images. Its decoder only knows how to decode the codes it was trained on, and they sit in scattered clusters of no particular shape. Pick a random code and you may land between them.
+
+The **variational autoencoder** (Kingma and Welling, 2013) fixes this by asking a probabilistic question: what model of the data, with a simple distribution over codes, would make the training images likely? Its answer looks almost the same as an autoencoder, with noise in the code and one extra term in the loss, and it can generate.
+
+## <span class="sec-tag">The theory</span>From a bottleneck to the evidence lower bound
+
+### Autoencoders
+
+An autoencoder is two networks, an encoder $f$ and a decoder $g$, trained together to make $g(f(\mathbf{x}))$ close to $\mathbf{x}$:
+
+$$\min_{f, g} \; \frac{1}{N} \sum_{n=1}^{N} \ell\big(\mathbf{x}_n, \, g(f(\mathbf{x}_n))\big),$$
+
+where $\ell$ is the squared error, or the binary cross-entropy for pixels between 0 and 1. If the code had as many numbers as the input, the network could learn the identity and learn nothing; the bottleneck forces it to compress.
+
+With linear $f$ and $g$ and the squared error, the best autoencoder with a $k$-number code spans exactly the same subspace as the first $k$ principal components (Baldi and Hornik, 1989): a linear autoencoder is PCA (L15). With non-linear layers it can follow curved structure in the data, and with the same 2-number code it rebuilds the digits a third better than PCA does in cell 2.
+
+A **denoising autoencoder** (Vincent and colleagues, 2008) is trained to rebuild the clean $\mathbf{x}$ from a corrupted copy $\tilde{\mathbf{x}}$: some pixels replaced by noise, or noise added to all of them. It cannot just copy, so it must learn which images are plausible and pull a corrupted input back towards them. Cell 3 shows the difference this makes. The same idea, scaled up and repeated at many noise levels, is the heart of the diffusion models of D16.
+
+### Generating: a model with hidden causes
+
+To generate new data we need a model of the probability $p(\mathbf{x})$ that we can sample from. A **latent variable model** says each image comes from a hidden code $\mathbf{z}$: first draw $\mathbf{z}$ from a simple **prior** $p(\mathbf{z}) = \mathcal{N}(\mathbf{0}, I)$, then draw the image from $p_\theta(\mathbf{x} \mid \mathbf{z})$, whose parameters come from a decoder network. For our digits, each pixel is a Bernoulli variable with probability $\hat{x}_i = \sigma(\text{decoder}(\mathbf{z}))_i$:
+
+$$\log p_\theta(\mathbf{x} \mid \mathbf{z}) = \sum_{i=1}^{64} \big[ x_i \log \hat{x}_i + (1 - x_i) \log (1 - \hat{x}_i) \big],$$
+
+which is minus the binary cross-entropy. (A Gaussian decoder gives the squared error instead.) Sampling is easy: draw $\mathbf{z}$, run the decoder. Training is the problem. Maximum likelihood (D4) needs
+
+$$p_\theta(\mathbf{x}) = \int p_\theta(\mathbf{x} \mid \mathbf{z}) \, p(\mathbf{z}) \, d\mathbf{z},$$
+
+an integral over every possible code, with a neural network inside it. It has no closed form, and estimating it by drawing random $\mathbf{z}$ from the prior is hopeless, because almost every random code explains a given image badly. The Gaussian mixtures of L14 had the same structure with a discrete latent variable, the cluster, and expectation–maximisation needed the posterior $p(\mathbf{z} \mid \mathbf{x})$; here the posterior is just as intractable as $p(\mathbf{x})$.
+
+### The evidence lower bound
+
+The VAE's way out is to bring in a second network, the encoder, which outputs a simple distribution $q_\phi(\mathbf{z} \mid \mathbf{x})$ meant to approximate the posterior: a Gaussian with mean $\boldsymbol{\mu}_\phi(\mathbf{x})$ and diagonal covariance $\operatorname{diag}(\boldsymbol{\sigma}^2_\phi(\mathbf{x}))$. For any such $q$, write $\log p(\mathbf{x})$ as an expectation over $q$ and use Bayes' rule, $p(\mathbf{x}) = p(\mathbf{x}, \mathbf{z}) / p(\mathbf{z} \mid \mathbf{x})$:
+
+$$\log p_\theta(\mathbf{x}) = \mathbb{E}_{q}\!\left[ \log \frac{p_\theta(\mathbf{x}, \mathbf{z})}{q_\phi(\mathbf{z} \mid \mathbf{x})} \right] + \mathbb{E}_{q}\!\left[ \log \frac{q_\phi(\mathbf{z} \mid \mathbf{x})}{p_\theta(\mathbf{z} \mid \mathbf{x})} \right].$$
+
+The second term is $\mathrm{KL}(q_\phi(\mathbf{z} \mid \mathbf{x}) \,\|\, p_\theta(\mathbf{z} \mid \mathbf{x}))$, which is never negative (M10). So the first term is a lower bound on the log-likelihood, the **evidence lower bound** or **ELBO**, and it is short of $\log p(\mathbf{x})$ by exactly how far $q$ is from the true posterior. Splitting $p(\mathbf{x}, \mathbf{z}) = p(\mathbf{x} \mid \mathbf{z}) \, p(\mathbf{z})$ gives its usual form:
+
+$$\text{ELBO}(\mathbf{x}) = \underbrace{\mathbb{E}_{q_\phi(\mathbf{z} \mid \mathbf{x})}\big[ \log p_\theta(\mathbf{x} \mid \mathbf{z}) \big]}_{\text{rebuild } \mathbf{x} \text{ from its code}} \;-\; \underbrace{\mathrm{KL}\big( q_\phi(\mathbf{z} \mid \mathbf{x}) \,\|\, p(\mathbf{z}) \big)}_{\text{keep codes close to the prior}}.$$
+
+Maximising it over both networks does two things at once: it pushes up $\log p(\mathbf{x})$, and it pulls $q$ towards the true posterior. The first term is an autoencoder's reconstruction loss, averaged over codes drawn from $q$. The second is a regulariser that stops the encoder from putting codes anywhere it likes or making them infinitely precise. Training the VAE means minimising the **negative ELBO** averaged over the data.
+
+### The KL term in closed form
+
+For a Gaussian $q = \mathcal{N}(\boldsymbol{\mu}, \operatorname{diag}(\boldsymbol{\sigma}^2))$ and the prior $\mathcal{N}(\mathbf{0}, I)$, the KL divergence splits over dimensions. In one dimension, $\log q(z) - \log p(z) = -\log \sigma - \frac{(z - \mu)^2}{2\sigma^2} + \frac{z^2}{2}$, and taking the expectation under $q$, where $\mathbb{E}[(z - \mu)^2] = \sigma^2$ and $\mathbb{E}[z^2] = \mu^2 + \sigma^2$, gives
+
+$$\mathrm{KL}(q \,\|\, p) = \frac{1}{2} \sum_{j} \big( \mu_j^2 + \sigma_j^2 - 1 - \log \sigma_j^2 \big).$$
+
+It is zero only when $\mu_j = 0$ and $\sigma_j = 1$, the prior itself. The $\mu^2$ part pulls codes towards the origin; the $\sigma^2 - 1 - \log \sigma^2$ part punishes both very precise codes ($\sigma \to 0$, where $-\log \sigma^2$ blows up) and very vague ones. The encoder outputs $\log \sigma^2$ rather than $\sigma$, so that any real number is a valid output.
+
+### The reparameterisation trick
+
+The reconstruction term is an expectation over $\mathbf{z} \sim q_\phi$, estimated by drawing one $\mathbf{z}$ per image. But how do gradients reach $\phi$ through a random draw? The trick (Kingma and Welling, 2013) is to move the randomness outside the network:
+
+$$\mathbf{z} = \boldsymbol{\mu}_\phi(\mathbf{x}) + \boldsymbol{\sigma}_\phi(\mathbf{x}) \odot \boldsymbol{\epsilon}, \qquad \boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, I).$$
+
+This $\mathbf{z}$ has exactly the distribution $q_\phi(\mathbf{z} \mid \mathbf{x})$, but now it is an ordinary differentiable function of $\boldsymbol{\mu}$ and $\boldsymbol{\sigma}$, with $\boldsymbol{\epsilon}$ an input like any other. Backpropagation (D2) goes straight through: $\partial z_j / \partial \mu_j = 1$ and $\partial z_j / \partial \sigma_j = \epsilon_j$. In the code, with $\sigma = e^{\frac{1}{2} \log \sigma^2}$, the gradient for the log-variance is $\frac{\partial L}{\partial z} \cdot \epsilon \cdot \frac{\sigma}{2}$ from the reconstruction plus $\frac{1}{2}(\sigma^2 - 1)$ from the KL term. Without the trick, the gradient of an expectation has to be estimated with the **score-function** (REINFORCE) estimator of reinforcement learning (D18), which works for any distribution but is far noisier; Exercise 3 measures how much.
+
+<Callout kind="core">
+A VAE is an autoencoder whose encoder outputs a Gaussian instead of a point. It is trained to maximise the ELBO: reconstruction quality minus the KL divergence from each code's Gaussian to a standard normal. The reparameterisation trick, z = μ + σε, lets ordinary backpropagation train it, and afterwards decoding z drawn from N(0, I) generates new data.
+</Callout>
+
+### What the ELBO costs, and how to read it
+
+Each image's negative ELBO is measured in nats, like the language model losses of D13. It is an upper bound on $-\log p(\mathbf{x})$; a tighter estimate comes from **importance sampling** with $K$ codes drawn from $q$ (Burda and colleagues, 2015):
+
+$$\log p(\mathbf{x}) \approx \log \frac{1}{K} \sum_{k=1}^{K} \frac{p_\theta(\mathbf{x} \mid \mathbf{z}_k) \, p(\mathbf{z}_k)}{q_\phi(\mathbf{z}_k \mid \mathbf{x})}, \qquad \mathbf{z}_k \sim q_\phi(\mathbf{z} \mid \mathbf{x}).$$
+
+With $K = 1$ its expectation is the ELBO, and as $K$ grows it rises towards $\log p(\mathbf{x})$. Cell 5 uses it to measure how much the bound loses.
+
+Three behaviours of VAEs are worth knowing.
+
+- **Blurry samples.** The decoder predicts a probability for each pixel independently given $\mathbf{z}$, and a code is a little uncertain, so the decoder learns to hedge, producing the average of the images a code could mean. This is why VAE samples are softer than those of GANs (D15) or diffusion models (D16).
+- **The β trade-off.** Weighting the KL term by $\beta$ (Higgins and colleagues, 2017) moves the balance: $\beta \lt 1$ gives sharper reconstructions and a less regular code space; $\beta \gt 1$ gives smoother, sometimes more interpretable codes, at the cost of reconstruction. Exercise 1 tries three values.
+- **Posterior collapse.** If the KL price is too high, or the decoder is powerful enough to model the data without help, the encoder can give up: $q(\mathbf{z} \mid \mathbf{x})$ equals the prior for every input, the KL term is zero, and the code carries no information. It can also happen dimension by dimension, which Exercise 2 shows.
+
+VAEs live on inside larger systems. The **latent diffusion** models behind Stable Diffusion first compress each image with a VAE-style autoencoder, about 8 times smaller along each side, and run the expensive diffusion process on the codes. **VQ-VAEs** use a discrete codebook of codes instead of Gaussians, and their tokens are what some image and audio generators model with transformers.
+
+## <span class="sec-tag">The code</span>An autoencoder, a denoiser and a VAE in NumPy
+
+The data are scikit-learn's 1,797 handwritten digits, 8 by 8 pixels, scaled to between 0 and 1 (the same set as L15). One function does everything: `vae_loss` computes the negative ELBO and its gradients by hand. With `eps = 0` and `beta = 0` it is a plain autoencoder, and given a corrupted input it is a denoising one.
+
+<Run title="1. The digits, the model and a gradient check">
+
+```python
+import numpy as np, matplotlib.pyplot as plt, time
+from sklearn.datasets import load_digits
+digits = load_digits(); X = digits.data / 16.0; y = digits.target          # 1,797 images of 8x8 pixels, values 0 to 1
+perm = np.random.default_rng(0).permutation(len(X)); tr, te = perm[:1500], perm[1500:]
+Xtr, Xte, ytr, yte = X[tr], X[te], y[tr], y[te]
+print(f"{len(Xtr)} training and {len(Xte)} test images of {X.shape[1]} pixels")
+
+def init(z_dim=2, h=128, seed=0):
+    r = np.random.default_rng(seed); he = lambda a, b: r.normal(0, np.sqrt(2 / a), (a, b))
+    return {"W1": he(64, h), "b1": np.zeros(h), "Wm": he(h, z_dim) * 0.1, "bm": np.zeros(z_dim),
+            "Wv": he(h, z_dim) * 0.1, "bv": np.zeros(z_dim), "W3": he(z_dim, h), "b3": np.zeros(h),
+            "W4": he(h, 64), "b4": np.zeros(64)}
+
+def sigmoid(a): return 1 / (1 + np.exp(-a))
+
+def vae_loss(p, x, eps, beta=1.0, x_in=None):
+    """Negative ELBO per image (reconstruction + beta * KL) and its gradients.
+    With eps = 0 and beta = 0 this is a plain autoencoder; x_in, if given, is a corrupted input (denoising)."""
+    xi = x if x_in is None else x_in; N = len(x)
+    h1 = np.maximum(xi @ p["W1"] + p["b1"], 0)                               # encoder
+    mu, lv = h1 @ p["Wm"] + p["bm"], h1 @ p["Wv"] + p["bv"]                  # mean and log-variance of q(z|x)
+    sd = np.exp(0.5 * lv); z = mu + sd * eps                                 # the reparameterisation trick
+    h2 = np.maximum(z @ p["W3"] + p["b3"], 0); a = h2 @ p["W4"] + p["b4"]   # decoder, logits for 64 pixels
+    xh = sigmoid(a)
+    rec = -(x * np.log(xh + 1e-9) + (1 - x) * np.log(1 - xh + 1e-9)).sum(1)  # Bernoulli log-likelihood, summed over pixels
+    kl = 0.5 * (mu ** 2 + np.exp(lv) - 1 - lv).sum(1)                       # KL(q(z|x) || N(0, I)), in closed form
+    loss = (rec + beta * kl).mean()
+    g = {}; da = (xh - x) / N                                                # gradient of the mean loss, backwards
+    g["W4"], g["b4"] = h2.T @ da, da.sum(0); dh2 = da @ p["W4"].T * (h2 > 0)
+    g["W3"], g["b3"] = z.T @ dh2, dh2.sum(0); dz = dh2 @ p["W3"].T
+    dmu = dz + beta * mu / N
+    dlv = dz * eps * 0.5 * sd + beta * 0.5 * (np.exp(lv) - 1) / N
+    g["Wm"], g["bm"], g["Wv"], g["bv"] = h1.T @ dmu, dmu.sum(0), h1.T @ dlv, dlv.sum(0)
+    dh1 = (dmu @ p["Wm"].T + dlv @ p["Wv"].T) * (h1 > 0)
+    g["W1"], g["b1"] = xi.T @ dh1, dh1.sum(0)
+    return loss, rec.mean(), kl.mean(), g, (mu, lv, xh)
+
+# Gradient check (D2) on a few weights of every tensor
+p = init(seed=1); xb = Xtr[:16]; eps = np.random.default_rng(2).normal(size=(16, 2))
+_, _, _, g, _ = vae_loss(p, xb, eps); worst = 0
+rc = np.random.default_rng(3)
+for k in p:
+    for idx in [tuple(rc.integers(0, s) for s in p[k].shape) for _ in range(3)]:
+        old = p[k][idx]; p[k][idx] = old + 1e-5; lp = vae_loss(p, xb, eps)[0]
+        p[k][idx] = old - 1e-5; lm = vae_loss(p, xb, eps)[0]; p[k][idx] = old
+        num = (lp - lm) / 2e-5; worst = max(worst, abs(num - g[k][idx]) / max(1e-8, abs(num) + abs(g[k][idx])))
+print(f"gradient check over {len(p)} tensors: largest relative difference {worst:.1e}")
+
+def adam(p, grad_fn, steps, lr=1e-3):
+    m = {k: np.zeros_like(v) for k, v in p.items()}; s = {k: np.zeros_like(v) for k, v in p.items()}
+    for t in range(1, steps + 1):
+        g = grad_fn()
+        for k in p:
+            m[k] = 0.9 * m[k] + 0.1 * g[k]; s[k] = 0.999 * s[k] + 0.001 * g[k] ** 2
+            p[k] -= lr * (m[k] / (1 - 0.9 ** t)) / (np.sqrt(s[k] / (1 - 0.999 ** t)) + 1e-8)
+
+def show(imgs, rows, cols, title=None, ax=None, size=1.3):
+    grid = np.zeros((rows * 9 - 1, cols * 9 - 1))
+    for i, im in enumerate(imgs[:rows * cols]):
+        r, c = divmod(i, cols); grid[r * 9:r * 9 + 8, c * 9:c * 9 + 8] = im.reshape(8, 8)
+    if ax is None: plt.figure(figsize=(cols * 0.45 * size, rows * 0.45 * size)); ax = plt.gca()
+    ax.imshow(grid, cmap="gray_r", vmin=0, vmax=1); ax.axis("off")
+    if title: ax.set_title(title, fontsize=10)
+show(Xtr[:30], 3, 10, "Training images"); plt.show()
+```
+
+</Run>
+
+The encoder has one hidden layer of 128 ReLU units and two outputs, the mean `mu` and the log-variance `lv` of a 2-number code; the decoder mirrors it, ending in 64 logits whose sigmoids are the pixel probabilities. `vae_loss` follows the theory line by line: the encoder, the reparameterisation `z = mu + sd * eps`, the decoder, the Bernoulli reconstruction term and the closed-form KL term, then the chain rule backwards through the same steps. The two lines for `dmu` and `dlv` are where the KL term and the reparameterisation enter the gradient.
+
+The gradient check (D2) nudges three weights in each of the 10 tensors and compares the change in the loss with the backward pass. The largest relative difference is about $10^{-7}$, so the hand-written gradients are right. Training uses Adam (D4) on random batches of 128 images. The training images are drawn with dark ink on a light background, as all the images in this lesson are.
+
+<Run title="2. A plain autoencoder with a 2-number code">
+
+```python
+# A plain autoencoder: no noise in the code (eps = 0) and no KL term (beta = 0). 64 pixels -> 2 numbers -> 64 pixels.
+def train(z_dim=2, beta=1.0, steps=3000, B=128, noise=0.0, seed=0, lr=2e-3):
+    p = init(z_dim, seed=seed); r = np.random.default_rng(seed)
+    def grads():
+        xb = Xtr[r.integers(0, len(Xtr), B)]
+        eps = r.normal(size=(B, z_dim)) if beta > 0 else np.zeros((B, z_dim))
+        x_in = None if noise == 0 else np.where(r.random(xb.shape) < noise, r.random(xb.shape), xb)  # corrupt some pixels
+        return vae_loss(p, xb, eps, beta, x_in)[3]
+    adam(p, grads, steps, lr); return p
+
+t0 = time.time(); ae = train(beta=0.0); print(f"trained in {time.time() - t0:.1f} s")
+_, rec, _, _, (z_te, _, xh) = vae_loss(ae, Xte, np.zeros((len(Xte), 2)), beta=0)
+from sklearn.decomposition import PCA
+pca = PCA(2).fit(Xtr); x_pca = pca.inverse_transform(pca.transform(Xte))
+print(f"test reconstruction error per pixel (mean squared): autoencoder {((xh - Xte) ** 2).mean():.4f}, "
+      f"PCA with 2 components {((x_pca - Xte) ** 2).mean():.4f}, predicting the mean image {((Xtr.mean(0) - Xte) ** 2).mean():.4f}")
+
+fig, ax = plt.subplots(1, 3, figsize=(12, 3.6), gridspec_kw=dict(width_ratios=[1, 1, 1.15]))
+show(Xte[:20], 4, 5, "Test images", ax[0]); show(xh[:20], 4, 5, "From their 2-number codes", ax[1])
+sc = ax[2].scatter(z_te[:, 0], z_te[:, 1], c=yte, cmap="tab10", s=10); plt.colorbar(sc, ax=ax[2], ticks=range(10))
+ax[2].set_title("The test images' codes"); plt.tight_layout(); plt.show()
+
+```
+
+</Run>
+
+With `eps` fixed at zero and `beta = 0`, the model is a deterministic autoencoder: 64 pixels in, 2 numbers in the middle, 64 out. After 3,000 steps its test reconstructions are recognisable but simplified, which is all two numbers can hold. Its mean squared error per pixel is 0.036, against 0.054 for PCA with two components and 0.074 for always predicting the average image: the non-linear encoder and decoder get a third more out of the same two numbers than the best linear projection.
+
+The scatter plot shows the codes of the 297 test images, coloured by their true digit, which the autoencoder never saw. Digits that look alike end up next to each other: the nearest cluster to the 1s is the 7s, and 3 and 9, 5 and 8, and 0 and 6 are neighbours too. The codes are informative: a 5-nearest-neighbour classifier (L8) on these two numbers alone labels 82% of the test digits correctly, though the autoencoder was never told which digit was which. But the clusters have no particular shape, their spread runs from about −8 to 7, and there are empty patches between them. Nothing tells us which codes would decode to a digit, so this model cannot be used to generate.
+
+<Run title="3. Denoising">
+
+```python
+# Denoising: corrupt 30% of the pixels of each training image with random values, ask for the clean image back.
+rn = np.random.default_rng(7); noisy = np.where(rn.random(Xte.shape) < 0.3, rn.random(Xte.shape), Xte)
+t0 = time.time()
+plain16 = train(z_dim=16, beta=0.0)                    # 16-number code, trained on clean images
+dae16 = train(z_dim=16, beta=0.0, noise=0.3)           # same model, trained on corrupted inputs
+print(f"two models trained in {time.time() - t0:.1f} s")
+def recon(m, x_in): return vae_loss(m, Xte, np.zeros((len(Xte), 16)), beta=0, x_in=x_in)[4][2]
+err = lambda a: ((a - Xte) ** 2).mean()
+print(f"mean squared error against the clean test images:\n  the corrupted images themselves {err(noisy):.4f}\n"
+      f"  plain autoencoder, given the corrupted images {err(recon(plain16, noisy)):.4f}   (given clean ones: {err(recon(plain16, None)):.4f})\n"
+      f"  denoising autoencoder, given the corrupted images {err(recon(dae16, noisy)):.4f}   (given clean ones: {err(recon(dae16, None)):.4f})")
+fig, ax = plt.subplots(1, 4, figsize=(12, 2.6))
+for a, im, t in zip(ax, [Xte, noisy, recon(plain16, noisy), recon(dae16, noisy)],
+                    ["clean", "corrupted (input)", "plain autoencoder", "denoising autoencoder"]):
+    show(im[:12], 3, 4, t, a)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Two autoencoders with 16-number codes are trained, one on clean images and one on images with 30% of their pixels replaced by random values, always with the clean image as the target. On clean test images the plain one is better (0.0061 against 0.0116), since that is the job it was trained for. On corrupted images it is useless: its output is further from the clean image than its corrupted input was (0.0866 against 0.0786). With 16 numbers it has room to encode the noise along with the digit, and it does. The denoising autoencoder cuts the error to 0.0210, almost four times lower than the input's, and the pictures show the stray pixels gone and broken strokes filled in. It has learned what a digit looks like, which is exactly what a generative model needs to know. Training the two models takes about a minute in the browser.
+
+<Run title="4. The VAE: codes as clouds, and new digits">
+
+```python
+# The VAE: the same network, now with sampled codes (eps ~ N(0, I)) and the KL term (beta = 1).
+t0 = time.time(); vae = train(z_dim=2, beta=1.0, steps=6000)
+print(f"trained in {time.time() - t0:.1f} s")
+rz = np.random.default_rng(11)
+loss, rec, kl, _, (mu_te, lv_te, _) = vae_loss(vae, Xte, rz.normal(size=(len(Xte), 2)))
+print(f"test: negative ELBO {loss:.1f} nats per image = reconstruction {rec:.1f} + KL {kl:.1f}")
+print(f"average posterior standard deviation: {np.exp(0.5 * lv_te).mean(0).round(2)}; spread of the means: {mu_te.std(0).round(2)}")
+
+def decode(p, z): return sigmoid(np.maximum(z @ p["W3"] + p["b3"], 0) @ p["W4"] + p["b4"])
+from scipy.stats import norm
+g = norm.ppf(np.linspace(0.04, 0.96, 12))                            # a grid of codes spaced by the prior's quantiles
+grid = np.array([[a, b] for b in g[::-1] for a in g])
+fig, ax = plt.subplots(1, 3, figsize=(13, 4.2), gridspec_kw=dict(width_ratios=[1.15, 1, 1]))
+sc = ax[0].scatter(mu_te[:, 0], mu_te[:, 1], c=yte, cmap="tab10", s=10); plt.colorbar(sc, ax=ax[0], ticks=range(10))
+ax[0].set_title("Test images' codes (means)")
+show(decode(vae, grid), 12, 12, "Decoding a grid of codes", ax[1])
+show(decode(vae, rz.normal(size=(36, 2))), 6, 6, "New digits: z drawn from N(0, I)", ax[2])
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Now `eps` is drawn from a standard normal for every image and `beta = 1`, so the loss is the true negative ELBO. On the test images it is 24.5 nats per image: 21.6 for reconstruction and 2.9 for the KL term, the price of the information the codes carry. The encoder's standard deviations average about 0.25, so each image's code is a small cloud, while the means spread over about one unit in each direction: the codes fill the region of the standard normal, as the KL term asks.
+
+The scatter plot is the same kind as in cell 2, but now the codes are packed around the origin with no wide gaps. The middle panel decodes a 12 by 12 grid of codes spaced by the prior's quantiles, so that each cell of the grid holds the same probability under $\mathcal{N}(\mathbf{0}, I)$: every point decodes to something digit-like, and each digit fades smoothly into its neighbours. The right panel is the point of the whole lesson: 36 codes drawn at random from $\mathcal{N}(\mathbf{0}, I)$, decoded into new digits that are not in the dataset. They are blurry, for the reason the theory gave, but they are recognisable. The cell takes about a minute in the browser.
+
+<Run title="5. How tight is the bound? And a walk through code space">
+
+```python
+# How good is the ELBO as an estimate of log p(x)? Importance sampling with K codes from q(z|x) gives a tighter one:
+# log p(x) ~ log (1/K) sum_k p(x|z_k) p(z_k) / q(z_k|x)   (Burda and colleagues, 2015)
+def log_px(p, x, K, seed=0):
+    r = np.random.default_rng(seed); h1 = np.maximum(x @ p["W1"] + p["b1"], 0)
+    mu, lv = h1 @ p["Wm"] + p["bm"], h1 @ p["Wv"] + p["bv"]; sd = np.exp(0.5 * lv)
+    eps = r.normal(size=(K,) + mu.shape); z = mu + sd * eps                     # (K, N, 2)
+    xh = np.clip(decode(p, z), 1e-9, 1 - 1e-9)
+    log_px_z = (x * np.log(xh) + (1 - x) * np.log(1 - xh)).sum(-1)
+    log_pz = -0.5 * (z ** 2).sum(-1) - np.log(2 * np.pi)
+    log_qz = -0.5 * (eps ** 2).sum(-1) - np.log(sd).sum(-1) - np.log(2 * np.pi)
+    w = log_px_z + log_pz - log_qz                                              # log importance weights
+    return (np.logaddexp.reduce(w, axis=0) - np.log(K)).mean()
+for K in [1, 10, 100, 1000]:
+    print(f"K = {K:4d}: estimate of log p(x) = {log_px(vae, Xte, K):.2f} nats per image")
+floor = -(Xte * np.log(Xte + 1e-9) + (1 - Xte) * np.log(1 - Xte + 1e-9)).sum(1).mean()
+print(f"(no Bernoulli model can do better than -{floor:.1f} on these grey-level images: their own entropy)")
+
+# Walking through the latent space between two test images
+i, j = np.where(yte == 0)[0][0], np.where(yte == 7)[0][0]
+zs = mu_te[i] + np.linspace(0, 1, 10)[:, None] * (mu_te[j] - mu_te[i])
+fig, ax = plt.subplots(2, 1, figsize=(7, 2.0))
+show(decode(vae, zs), 1, 10, "VAE: from a 0 to a 7 along a straight line in z", ax[0])
+z_ae = vae_loss(ae, Xte[[i, j]], np.zeros((2, 2)), beta=0)[4][0]
+zs_ae = z_ae[0] + np.linspace(0, 1, 10)[:, None] * (z_ae[1] - z_ae[0])
+show(decode(ae, zs_ae), 1, 10, "Plain autoencoder: the same walk", ax[1]); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+With one sample the importance-sampling estimate is just a noisy ELBO, −24.6 nats per image. With 10, 100 and 1,000 samples it rises to −24.2, −24.0 and −23.9, approaching $\log p(\mathbf{x})$ from below. The ELBO is short of the true log-likelihood by only about 0.7 nats, which means the encoder's Gaussians are close to the true posteriors: in two dimensions, with digits this simple, the Gaussian assumption costs little. (For comparison, no model that treats each pixel as a Bernoulli variable can score better than −13.5 here: the grey-level pixels have that much entropy of their own, so the floor is not zero.)
+
+The second part walks in a straight line from the code of a 0 to the code of a 7 and decodes ten points along the way. The VAE's images change gradually, through shapes that look like digits in between. The plain autoencoder's walk looks reasonable too in this case. The difference is in the guarantee: every point on the VAE's walk is a likely code under the prior, which the KL term trained it to decode well, while the autoencoder makes no promise about the codes between its clusters, and with more dimensions and longer walks those gaps grow.
+## <span class="sec-tag">PyTorch</span>A VAE as an nn.Module
+
+PyTorch is not available in the browser, so this is for your own computer (`pip install torch scikit-learn`). It is the VAE of cell 4 with two hidden layers of 256 units in each network. Autograd handles the backward pass, and the reparameterisation is one line: `torch.randn_like` supplies $\boldsymbol{\epsilon}$, and gradients flow through `mu` and `logvar`.
+
+```python
+import torch, torch.nn as nn, torch.nn.functional as F
+from sklearn.datasets import load_digits
+torch.manual_seed(0)
+X = torch.tensor(load_digits().data / 16.0, dtype=torch.float32)
+perm = torch.randperm(len(X)); Xtr, Xte = X[perm[:1500]], X[perm[1500:]]
+
+class VAE(nn.Module):
+    def __init__(self, z_dim=2, h=256):
+        super().__init__()
+        self.enc = nn.Sequential(nn.Linear(64, h), nn.ReLU(), nn.Linear(h, h), nn.ReLU())
+        self.mu, self.logvar = nn.Linear(h, z_dim), nn.Linear(h, z_dim)
+        self.dec = nn.Sequential(nn.Linear(z_dim, h), nn.ReLU(), nn.Linear(h, h), nn.ReLU(), nn.Linear(h, 64))
+    def forward(self, x):
+        e = self.enc(x); mu, logvar = self.mu(e), self.logvar(e)
+        z = mu + torch.exp(0.5 * logvar) * torch.randn_like(mu)          # reparameterisation: randomness from outside
+        return self.dec(z), mu, logvar
+
+def neg_elbo(logits, x, mu, logvar, beta=1.0):
+    rec = F.binary_cross_entropy_with_logits(logits, x, reduction="none").sum(1)
+    kl = 0.5 * (mu.pow(2) + logvar.exp() - 1 - logvar).sum(1)
+    return (rec + beta * kl).mean(), rec.mean(), kl.mean()
+
+model = VAE(); opt = torch.optim.Adam(model.parameters(), lr=1e-3)
+for step in range(1, 4001):
+    x = Xtr[torch.randint(0, len(Xtr), (128,))]
+    logits, mu, logvar = model(x)
+    loss, rec, kl = neg_elbo(logits, x, mu, logvar)
+    opt.zero_grad(); loss.backward(); opt.step()
+    if step % 1000 == 0:
+        with torch.no_grad():
+            logits, mu, logvar = model(Xte); l, r, k = neg_elbo(logits, Xte, mu, logvar)
+        print(f"step {step}: test negative ELBO {l:.1f} = reconstruction {r:.1f} + KL {k:.1f}")
+
+with torch.no_grad():                                                     # new digits from the prior
+    new = torch.sigmoid(model.dec(torch.randn(16, 2))).reshape(16, 8, 8)   # 16 images of 8 x 8 pixels
+    codes = model.mu(model.enc(Xte))                                      # the test images' codes, for a scatter plot
+```
+
+In our run the test negative ELBO was 24.8 nats per image after 1,000 steps and 24.2 after 4,000 (21.1 for reconstruction and 3.1 for the KL term), slightly better than the smaller NumPy model's 24.5; it takes about 15 seconds on a CPU. For larger images, such as the 28 by 28 MNIST digits from `torchvision.datasets.MNIST`, the usual change is to make the encoder a small CNN (D7) that ends in the two linear layers for `mu` and `logvar`, and the decoder its mirror image built from `nn.ConvTranspose2d` layers, with a code of 16 to 32 numbers.
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="vae"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Turn the KL dial
+
+Train VAEs with $\beta = 0.1$, $1$ and $4$ (3,000 steps each) and compare the reconstruction term, the KL term and samples from the prior. What happens at $\beta = 4$, and why? (About a minute and a half in the browser.)
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+fig, ax = plt.subplots(3, 1, figsize=(7, 2.9))
+for a, b in zip(ax, [0.1, 1.0, 4.0]):
+    m = train(z_dim=2, beta=b, steps=3000)
+    _, rec, kl, _, _ = vae_loss(m, Xte, np.random.default_rng(1).normal(size=(len(Xte), 2)))
+    samples = decode(m, np.random.default_rng(2).normal(size=(500, 2)))
+    print(f"beta {b}: reconstruction {rec:.1f} + KL {kl:.2f} nats; how much 500 prior samples differ "
+          f"(pixel standard deviation): {samples.std(0).mean():.3f}")
+    show(samples, 1, 10, f"beta = {b}", a)
+plt.tight_layout(); plt.show()
+```
+
+In our run $\beta = 0.1$ gave a reconstruction term of 20.7 nats and a KL term of 6.36: the codes carry more information, the reconstructions are better, and the samples spread a little more (a pixel standard deviation of 0.157 across samples, against 0.146). $\beta = 1$ gave 21.9 and 2.72. At $\beta = 4$ the KL term fell to 0.00 and the reconstruction term rose to 27.1: **posterior collapse**. Every image's code distribution became the prior itself, so the code says nothing about the image and the decoder learned to output the same average digit whatever $\mathbf{z}$ is, which the near-zero spread of the samples (0.011) and the identical pictures show. For these simple digits, the information in a code was not worth four times its KL cost, so the optimiser gave it up.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Give it more room
+
+Train a VAE with a 16-number code. For each of the 16 dimensions, measure how much the encoder's mean varies across the test images, and the average KL in that dimension. How many dimensions does the model use? (About 35 seconds in the browser.)
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+v16 = train(z_dim=16, beta=1.0, steps=3000)
+h1 = np.maximum(Xte @ v16["W1"] + v16["b1"], 0); mu16 = h1 @ v16["Wm"] + v16["bm"]; lv16 = h1 @ v16["Wv"] + v16["bv"]
+var_mu = mu16.var(0); kl_dim = (0.5 * (mu16 ** 2 + np.exp(lv16) - 1 - lv16)).mean(0)
+print("variance of the mean code, per dimension:", np.round(np.sort(var_mu)[::-1], 2))
+print("KL per dimension (nats):              ", np.round(kl_dim[np.argsort(var_mu)[::-1]], 2))
+print(f"active dimensions (variance above 0.01): {(var_mu > 0.01).sum()} of 16")
+_, rec, kl, _, _ = vae_loss(v16, Xte, np.random.default_rng(1).normal(size=(len(Xte), 16)))
+print(f"test: reconstruction {rec:.1f} + KL {kl:.1f} = {rec + kl:.1f} nats (2-D VAE: {loss:.1f})")
+```
+
+In our run only 5 of the 16 dimensions were **active**: their means varied with the input (variances 0.33 to 0.92) and they cost 0.23 to 0.89 nats of KL each. The other 11 had a variance of zero and a KL of zero: in those dimensions the encoder outputs the prior for every image, and the decoder ignores them. This is posterior collapse dimension by dimension, and it is the KL term doing its job: a dimension is used only if what it stores improves the reconstruction by more than it costs. The 16-dimensional model is a little better overall (24.2 nats against 24.5), mostly because three extra active dimensions let it rebuild more detail.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Why reparameterise?
+
+Estimate $\frac{d}{d\mu} \mathbb{E}_{z \sim \mathcal{N}(\mu, 1)}[(z - 3)^2]$ at $\mu = 0$, whose true value is $-6$, in two ways, each from 10 samples, and repeat 2,000 times: with the reparameterisation $z = \mu + \epsilon$, and with the score-function estimator $f(z) \, \frac{\partial}{\partial \mu} \log q(z) = (z - 3)^2 (z - \mu)$. Compare their spread.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# d/dmu of E[(z - 3)^2] with z ~ N(mu, sigma^2), at mu = 0, sigma = 1. The true value is 2 (mu - 3) = -6.
+r = np.random.default_rng(0); mu_, sig = 0.0, 1.0; S = 10
+reparam, score = [], []
+for _ in range(2000):
+    eps = r.normal(size=S); z = mu_ + sig * eps
+    reparam.append(np.mean(2 * (z - 3)))                       # differentiate through z = mu + sigma * eps
+    score.append(np.mean((z - 3) ** 2 * (z - mu_) / sig ** 2))   # f(z) times the gradient of log q(z)
+for name, est in [("reparameterisation", reparam), ("score function", score)]:
+    print(f"{name:19s}: mean {np.mean(est):+.2f}, standard deviation {np.std(est):.2f} (estimates from {S} samples)")
+```
+
+Both estimators are unbiased: their averages over 2,000 repeats are −5.99 and −5.92, both close to −6. But the reparameterised estimates have a standard deviation of 0.63, and the score-function estimates 4.76, about 7.5 times larger. To get the same precision the score-function estimator would need about 57 times as many samples ($7.5^2$). The reparameterisation uses the derivative of $f$ itself, which says which way to move; the score-function estimator only weighs whole outcomes by how good they were, so it must average a lot of noise away. That is why the VAE uses the trick, and why reinforcement learning (D18), where the reward cannot be differentiated, works so hard to reduce the variance of the score-function estimator.
+
+</details>
+</div>
+
+## Summary
+
+- An autoencoder learns a compact code by rebuilding its input through a bottleneck. A linear one is PCA; a non-linear one does better with the same number of dimensions. A denoising autoencoder, trained to rebuild clean inputs from corrupted ones, learns what the data look like.
+- A VAE is a latent variable model, $p(\mathbf{x}) = \int p(\mathbf{x} \mid \mathbf{z}) p(\mathbf{z}) \, d\mathbf{z}$, trained with an encoder $q(\mathbf{z} \mid \mathbf{x})$ that approximates the posterior. Because $\log p(\mathbf{x}) = \text{ELBO} + \mathrm{KL}(q \,\|\, \text{posterior})$, the ELBO is a lower bound, and maximising it fits the model and the encoder together.
+- The ELBO is a reconstruction term minus $\mathrm{KL}(q(\mathbf{z} \mid \mathbf{x}) \,\|\, \mathcal{N}(\mathbf{0}, I))$, which for Gaussians is $\frac{1}{2} \sum (\mu^2 + \sigma^2 - 1 - \log \sigma^2)$. The reparameterisation $\mathbf{z} = \boldsymbol{\mu} + \boldsymbol{\sigma} \odot \boldsymbol{\epsilon}$ makes it trainable by backpropagation, with far less variance than the score-function estimator.
+- New data come from decoding $\mathbf{z} \sim \mathcal{N}(\mathbf{0}, I)$. Samples are blurry because each pixel is predicted independently; $\beta$ trades reconstruction against a regular code space, and too strong a KL term causes posterior collapse.
