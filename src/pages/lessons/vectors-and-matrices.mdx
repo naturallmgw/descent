@@ -79,7 +79,7 @@ where $\theta$ is the angle between the arrows. So the dot product is large and 
 
 <Fig name="m1-dot" caption="<b>The dot product as a shadow.</b> For a = (3, 4) and b = (4, 1), a·b = 3·4 + 4·1 = 16. Divide by the length of b, about 4.12, and you get 3.88: the length of a's shadow along b, in green." />
 
-Dividing by $\lVert\mathbf b\rVert$ gives the length of $\mathbf a$'s shadow on $\mathbf b$, its **scalar projection**. A linear model's prediction $\mathbf w^\top \mathbf x$ is exactly this: how far the data point reaches in the direction the weights point.
+Dividing by $\lVert\mathbf b\rVert$ gives the length of $\mathbf a$’s shadow on $\mathbf b$, its **scalar projection**. A linear model's prediction $\mathbf w^\top \mathbf x$ is exactly this: how far the data point reaches in the direction the weights point.
 
 ### 4. Matrices: columns are where the axes land
 
@@ -94,7 +94,7 @@ $$
 
 **Row view:** each output is the dot product of one row with $\mathbf x$. This is how a linear model scores every example: one row of data, one dot product with the weights.
 
-**Column view:** the output is a mix of $A$'s columns, using $\mathbf x$'s entries as the amounts. Put $\mathbf x = (1, 0)$ and you get the first column; that is why the columns are where the axes land, as in the pictures.
+**Column view:** the output is a mix of $A$’s columns, using $\mathbf x$’s entries as the amounts. Put $\mathbf x = (1, 0)$ and you get the first column; that is why the columns are where the axes land, as in the pictures.
 
 Because $A(\mathbf u + \mathbf v) = A\mathbf u + A\mathbf v$ and $A(c\mathbf u) = cA\mathbf u$, a matrix keeps lines straight and the origin fixed. Any map with those two properties is a matrix, and every matrix is such a map.
 

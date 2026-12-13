@@ -448,7 +448,7 @@ for name, opt in [("with correction", Adam(0.3)), ("without", AdamNoCorrection(0
 
 </details>
 
-Without correction, $m$ starts at $0.1\,g$ and $v$ at $0.001\,g^2$, so the first step is $0.1/\sqrt{0.001} = 3.16$ times the intended size. Because $v$'s average forgets more slowly than $m$'s, the ratio keeps growing to 6.5 around step 10 and only comes back near 1 after thousands of steps. That is the opposite of warm-up: the largest steps come exactly when the gradient estimates are worst. On this smooth ravine the bigger steps happen to help (0.033 against 0.17 at step 50), which is why the bug can go unnoticed; on a real network at a learning rate near the edge, the same oversized early steps are what make training diverge.
+Without correction, $m$ starts at $0.1\,g$ and $v$ at $0.001\,g^2$, so the first step is $0.1/\sqrt{0.001} = 3.16$ times the intended size. Because $v$’s average forgets more slowly than $m$’s, the ratio keeps growing to 6.5 around step 10 and only comes back near 1 after thousands of steps. That is the opposite of warm-up: the largest steps come exactly when the gradient estimates are worst. On this smooth ravine the bigger steps happen to help (0.033 against 0.17 at step 50), which is why the bug can go unnoticed; on a real network at a learning rate near the edge, the same oversized early steps are what make training diverge.
 
 </div>
 

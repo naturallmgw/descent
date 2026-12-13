@@ -4,7 +4,7 @@ title: Modern CNNs and transfer learning
 module: d8
 meta: About 75 minutes · VGG, residual connections and ResNet, bottlenecks, depthwise separable convolutions, EfficientNet, pretrained models, feature extraction and fine-tuning · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
 lede: 'Stacking more layers should make a network more powerful, yet past a certain depth plain networks get worse, even on their own training data. One small change, adding each block''s input back to its output, fixed that and made networks of a hundred layers routine. This lesson shows the failure and the fix, works out what the building blocks of modern CNNs cost, and then reuses a trained network for a new task with only a handful of labelled examples, which is how most image models are built in practice.'
-next: { href: '#map', label: 'Back to the course map' }
+next: { href: 'lessons/detection-and-segmentation/', label: 'Next lesson: Detection and segmentation' }
 ---
 import Run from '../../components/Run.astro';
 import Callout from '../../components/Callout.astro';
@@ -32,7 +32,7 @@ A residual block computes
 
 $$y = x + F(x),$$
 
-where $F$ is a small network, typically two convolutions with batch normalisation and ReLU. The input is carried round the block by a **shortcut** (or skip connection) and added back. Now "change nothing" is easy: $F = 0$. If $F$'s last layer starts at zero, as in cell 2, a deep residual network begins as the shallow network plus blocks that do nothing, and each block learns a correction only where one helps.
+where $F$ is a small network, typically two convolutions with batch normalisation and ReLU. The input is carried round the block by a **shortcut** (or skip connection) and added back. Now "change nothing" is easy: $F = 0$. If $F$’s last layer starts at zero, as in cell 2, a deep residual network begins as the shallow network plus blocks that do nothing, and each block learns a correction only where one helps.
 
 The backward pass shows why gradients survive:
 
@@ -181,7 +181,7 @@ print(f"residual block, gradient for one input: backprop {analytic:.8f}, finite 
 
 </Run>
 
-`Residual` wraps any small network $F$. Its forward pass adds the input to $F$'s output, and its backward pass returns the gradient along both paths, `g + dx`. The finite-difference check confirms it. Because every layer only needs `forward`, `backward`, `params` and `grads`, a residual block can be dropped into a `Net` like any other layer.
+`Residual` wraps any small network $F$. Its forward pass adds the input to $F$’s output, and its backward pass returns the gradient along both paths, `g + dx`. The finite-difference check confirms it. Because every layer only needs `forward`, `backward`, `params` and `grads`, a residual block can be dropped into a `Net` like any other layer.
 
 <Run title="2. Deeper is worse, until you add shortcuts">
 

@@ -50,7 +50,7 @@ An **ICE** curve (individual conditional expectation) is the same thing for one 
 
 ### 4. Shapley values
 
-**Shapley values** come from cooperative game theory: how to share a payout fairly among players who worked together. Here the players are the features and the payout is the prediction for one example $x$, compared with the average. Define $v(S)$ as the model's expected output when only the features in the set $S$ are known (set to $x$'s values) and the rest are filled in from a background sample. Feature $j$'s Shapley value is its average extra contribution over every order in which features could be added:
+**Shapley values** come from cooperative game theory: how to share a payout fairly among players who worked together. Here the players are the features and the payout is the prediction for one example $x$, compared with the average. Define $v(S)$ as the model's expected output when only the features in the set $S$ are known (set to $x$’s values) and the rest are filled in from a background sample. Feature $j$’s Shapley value is its average extra contribution over every order in which features could be added:
 
 $$
 \phi_j = \sum_{S \subseteq F \setminus \{j\}} \frac{|S|!\,(d - |S| - 1)!}{d!}\,\big[v(S \cup \{j\}) - v(S)\big].

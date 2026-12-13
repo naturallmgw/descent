@@ -1,0 +1,645 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Detection and segmentation
+module: d9
+meta: About 80 minutes · boxes and IoU, two-stage and one-stage detectors, anchors and anchor-free heads, non-maximum suppression, precision, recall and AP, semantic segmentation, U-Net · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'A classifier says what is in a picture. Most real vision tasks need to know where: a self-driving car must find every pedestrian, a radiologist wants the outline of a tumour. This lesson builds both kinds of model from scratch in NumPy: a one-stage detector that draws a labelled box round each object, and a U-Net that labels every pixel. Along the way it covers how detections are scored, why duplicate boxes appear and how to remove them, and why a segmentation network has to shrink an image before it can grow it back.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>What and where
+
+<Fig name="d9-detseg" wide caption="<b>Left: intersection over union.</b> The standard score for how well a predicted box fits a true one. Two 10×10 boxes offset by 2 pixels each way overlap in 64 pixels out of 136, an IoU of 0.47. <b>Middle: an anchor-free detector.</b> The image is cut into a grid; the cell that holds an object’s centre predicts its class, where the centre sits inside the cell, and the box’s width and height. <b>Right: a U-Net.</b> The encoder pools to see more of the image at once, the decoder upsamples back to full size, and skip connections carry the encoder’s fine detail across so the outlines come out sharp." />
+
+The convolutional networks of D7 and D8 end with global pooling and a single answer per image. That throws away the one thing these tasks need, the position of each object. There are three standard tasks, in rising order of detail:
+
+- **Classification:** one label for the whole image. *There is a cat.*
+- **Object detection:** a class and a **bounding box** for every object, however many there are. *A cat at (40, 60, 180, 200) and a dog at …*
+- **Segmentation:** a class for every pixel. **Semantic segmentation** labels pixels by class only, so two touching cats form one cat-shaped region. **Instance segmentation** also separates the two cats, and **panoptic segmentation** does both for every pixel in the scene.
+
+The lesson works in a small world of noisy 24×24 images holding up to three squares, discs and triangles. It is small enough to train in the browser, and every scene comes with true boxes and true pixel labels, so both tasks can be measured exactly.
+
+## <span class="sec-tag">The theory</span>Boxes, detectors, and networks that output images
+
+### Boxes and IoU
+
+A box is four numbers, usually the corners $(x_0, y_0, x_1, y_1)$ or the centre, width and height $(c_x, c_y, w, h)$. To say whether a predicted box $B$ matches a true box $A$, detectors use **intersection over union**, also called the Jaccard index:
+
+$$\mathrm{IoU}(A, B) = \frac{|A \cap B|}{|A \cup B|} = \frac{|A \cap B|}{|A| + |B| - |A \cap B|}.$$
+
+It is 1 for a perfect fit and 0 for no overlap, and it does not change when both boxes are scaled up together, so it treats big and small objects alike in proportion. A detection usually counts as correct when it has the right class and an IoU of at least 0.5 with a true box that no other detection has already claimed. The COCO benchmark is stricter: it averages the score over IoU thresholds from 0.5 to 0.95.
+
+### Two-stage detectors
+
+The first deep detectors worked in two stages. **R-CNN** (2014) took about 2,000 candidate regions from an older algorithm, cropped each one, and ran a CNN on every crop: accurate, and very slow. **Fast R-CNN** ran the CNN once over the whole image and cropped the feature map instead. **Faster R-CNN** (2015) replaced the old algorithm with a **region proposal network**, a small convolutional head that scores and adjusts candidate boxes at every position of the feature map. The second stage then classifies each proposal and refines its box. Faster R-CNN with a ResNet backbone remains a strong, widely used detector, and the PyTorch section below uses one.
+
+### One-stage detectors
+
+**YOLO** (2016), **SSD** and **RetinaNet** dropped the proposal stage. A convolutional network turns the image into a grid of feature vectors, and a head predicts, at every grid position, a score for each class and the numbers of a box. One forward pass gives every detection, which made real-time detection possible.
+
+A one-stage detector faces a severe imbalance: almost every position holds no object. In this lesson’s detector each object owns one of 36 grid cells, so a scene with two objects has 2 positive class scores out of 108 (36 cells times 3 classes). Left alone, the network learns to say "nothing here" everywhere. Cell 3 weights the positive cells 10 times higher in the binary cross-entropy. RetinaNet’s **focal loss** does something smarter: it multiplies each term by $(1-p_t)^\gamma$, where $p_t$ is the probability given to the correct answer, so the thousands of easy background positions contribute almost nothing and the hard ones dominate.
+
+### Anchors, or no anchors
+
+How does a grid position say where a box is? Two answers are common.
+
+- **Anchors.** Faster R-CNN, SSD, RetinaNet and the YOLO versions from 2 to 5 place a few preset boxes, of several sizes and aspect ratios, at every position. Each anchor predicts a class and a small correction to its own shape. In training, an anchor is assigned to a true box when their IoU passes a threshold. Anchors work well, but their sizes and the matching thresholds are extra settings to tune.
+- **Anchor-free.** CenterNet and FCOS (2019) predict boxes directly. In the CenterNet style used in cell 3, the cell containing an object’s centre is responsible for it. It predicts a **heat map** value per class (1 for "an object of this class is centred here"), the offset of the centre inside the cell, $(\delta_x, \delta_y) \in [0, 1)^2$, and the box size as $\log(w/s)$ and $\log(h/s)$, where $s$ is the stride, the number of pixels per cell. Predicting the logarithm keeps the size positive once it is decoded with $\exp$, and makes a 1-pixel error on a small box cost more than on a big one, which matches how IoU behaves.
+
+The loss adds the two parts: binary cross-entropy on the heat map, and an L1 loss on the four box numbers, counted only at the cells that hold an object:
+
+$$L = \frac{1}{N_{\text{obj}}}\Big( \sum_{\text{cells, classes}} w\,\mathrm{BCE}(p, y) + \sum_{\text{object cells}} \lVert \hat{b} - b \rVert_1 \Big).$$
+
+### Non-maximum suppression
+
+A trained detector rarely fires in exactly one cell. When a centre lies near the edge of a cell, its neighbour is also fairly confident, and both predict a box round the same object. **Non-maximum suppression** (NMS) removes the duplicates:
+
+1. Sort the detections by score.
+2. Keep the best one. Delete every remaining detection of the same class whose IoU with it is above a threshold, often 0.5.
+3. Repeat with the best detection that is left.
+
+NMS is a fixed step after the network, not something it learns. The DETR family of transformer detectors (2020) is trained so that each object gets exactly one prediction and needs no NMS at all.
+
+### Precision, recall and average precision
+
+Every detection has a score, and you choose a threshold above which to report it. At a given threshold:
+
+- **Precision** is the fraction of reported boxes that are correct.
+- **Recall** is the fraction of true objects that were found.
+
+Raising the threshold trades recall for precision (cell 4). To score a detector without choosing a threshold, rank all its detections on the test set by score and walk down the list, computing precision and recall after each one. This traces the **precision-recall curve**. Its area, after replacing each precision by the best precision at that recall or higher, is the **average precision** (AP). Benchmarks report **mAP**, the AP averaged over classes and, in COCO, over IoU thresholds too. Cell 4 computes a single AP over all three classes at IoU 0.5, which is enough to compare models in this lesson.
+
+### Semantic segmentation
+
+Segmentation is classification at every pixel. The network outputs a map of class scores with the same height and width as the input, and the loss is the cross-entropy at each pixel, averaged over all of them.
+
+The difficulty is a tension between two needs. To decide whether a pixel belongs to a triangle or a square, the network must see the shape’s corners and edges, which may be 10 pixels away; it needs a large **receptive field** (D7), and pooling is the cheap way to get one. But the answer must be precise to a pixel, and pooling throws precise position away.
+
+**Fully convolutional networks** (FCN, 2015) pooled, then upsampled the coarse prediction back to full size, and the outlines came out blurry. **U-Net** (Ronneberger and colleagues, 2015, for cell images in microscopy) fixed that with its shape:
+
+- An **encoder** of convolutions and pooling halves the size at each level and sees more of the image at each step.
+- A **decoder** doubles the size at each level, by copying each value into a 2×2 block (nearest-neighbour upsampling) or with a learned **transposed convolution**, followed by convolutions.
+- **Skip connections** copy each encoder map across and concatenate it to the decoder map of the same size. The decoder gets the encoder’s coarse understanding from below and its fine detail from the side.
+
+In the backward pass a concatenation splits the gradient in two: one part flows down the decoder as usual, the other jumps back along the skip and is added to the encoder’s gradient at that level. Cell 5 does exactly that in four lines.
+
+### Measuring a segmentation
+
+**Pixel accuracy** is easy to compute and misleading: if 96% of pixels are background, a network that never finds anything is 96% accurate. Use the **IoU of each class**, the overlap of predicted and true pixels over their union, and average it over classes for the **mean IoU** (mIoU). Medical imaging often reports the **Dice coefficient**, $2|A \cap B| / (|A| + |B|)$, which ranks models the same way as IoU.
+
+Instance segmentation needs more than a U-Net. **Mask R-CNN** (2017) adds a small mask head to Faster R-CNN that predicts a mask inside each detected box. **Segment Anything** (2023) is a model trained on over a billion masks that segments whatever object you point it at with a click or a box.
+
+<Callout kind="core">
+Detection and segmentation are classification done at many places at once. A detector classifies every grid cell and regresses a box from it, then removes duplicates with NMS and is scored by precision, recall and AP. A segmentation network classifies every pixel; a U-Net pools to see the whole shape, upsamples to get back to full size, and uses skip connections to recover the detail that pooling lost.
+</Callout>
+
+## <span class="sec-tag">The code</span>A detector and a U-Net in NumPy
+
+The six cells share one namespace, so run them in order. Cell 1 repeats the layers of D7 and adds a small Adam trainer that both models use. Cells 3, 5 and 6 train networks and are the slow ones, up to about a minute each in the browser.
+
+<Run title="1. The layers from D7, a trainer, and IoU">
+
+```python
+import numpy as np, matplotlib.pyplot as plt, time
+from numpy.lib.stride_tricks import sliding_window_view
+
+# --- the convolution, pooling and ReLU layers from D7, as in D8 ---
+def im2col(x, k, pad):
+    N, C, H, W = x.shape
+    win = sliding_window_view(np.pad(x, ((0, 0), (0, 0), (pad, pad), (pad, pad))), (k, k), axis=(2, 3))
+    Ho, Wo = win.shape[2:4]
+    return win.transpose(0, 2, 3, 1, 4, 5).reshape(N * Ho * Wo, C * k * k), (N, C, H, W, Ho, Wo)
+def col2im(cols, shape, k, pad):
+    N, C, H, W, Ho, Wo = shape
+    cols = cols.reshape(N, Ho, Wo, C, k, k).transpose(0, 3, 4, 5, 1, 2)
+    xp = np.zeros((N, C, H + 2 * pad, W + 2 * pad))
+    for i in range(k):
+        for j in range(k): xp[:, :, i:i + Ho, j:j + Wo] += cols[:, :, i, j]
+    return xp[:, :, pad:pad + H, pad:pad + W]
+class Conv:
+    def __init__(s, ci, co, k, pad, r): s.k, s.pad = k, pad; s.params = [r.normal(0, np.sqrt(2 / (ci * k * k)), (co, ci, k, k)), np.zeros(co)]
+    def forward(s, x):
+        W = s.params[0]; s.cols, s.shape = im2col(x, s.k, s.pad); N, *_, Ho, Wo = s.shape
+        return (s.cols @ W.reshape(len(W), -1).T + s.params[1]).reshape(N, Ho, Wo, -1).transpose(0, 3, 1, 2)
+    def backward(s, g):
+        W = s.params[0]; g = g.transpose(0, 2, 3, 1).reshape(-1, len(W))
+        s.grads = [(g.T @ s.cols).reshape(W.shape), g.sum(0)]; return col2im(g @ W.reshape(len(W), -1), s.shape, s.k, s.pad)
+class MaxPool:
+    params = []
+    def forward(s, x):
+        N, C, H, W = x.shape; xr = x.reshape(N, C, H // 2, 2, W // 2, 2); o = xr.max(axis=(3, 5))
+        s.mask, s.shape = xr == o[:, :, :, None, :, None], x.shape; return o
+    def backward(s, g): s.grads = []; return (s.mask * g[:, :, :, None, :, None]).reshape(s.shape)
+class ReLU:
+    params = []
+    def forward(s, x): s.x = x; return np.maximum(0, x)
+    def backward(s, g): s.grads = []; return g * (s.x > 0)
+class Net:
+    def __init__(s, *layers): s.layers = list(layers)
+    def forward(s, x):
+        for l in s.layers: x = l.forward(x)
+        return x
+    def backward(s, g):
+        for l in reversed(s.layers): g = l.backward(g)
+        return g
+    @property
+    def params(s): return [p for l in s.layers for p in l.params]
+    @property
+    def grads(s): return [g for l in s.layers for g in l.grads]
+
+def fit(net, n, epochs, loss_fn, lr=3e-3, seed=0, batch=32):
+    """Adam on minibatches of the examples 0..n-1. loss_fn(net, b) runs the forward and backward pass on batch b."""
+    r = np.random.default_rng(seed); P = net.params
+    m = [np.zeros_like(p) for p in P]; v = [np.zeros_like(p) for p in P]; step, history = 0, []
+    for epoch in range(epochs):
+        order, total = r.permutation(n), 0
+        for s in range(0, n, batch):
+            b = order[s:s + batch]; total += loss_fn(net, b) * len(b); step += 1
+            for p, g, mi, vi in zip(P, net.grads, m, v):
+                mi *= 0.9; mi += 0.1 * g; vi *= 0.999; vi += 0.001 * g * g
+                p -= lr * (mi / (1 - 0.9**step)) / (np.sqrt(vi / (1 - 0.999**step)) + 1e-8)
+        history.append(total / n)
+    return history
+
+# --- new: intersection over union of two boxes (x0, y0, x1, y1) ---
+def iou(a, b):
+    iw = max(0, min(a[2], b[2]) - max(a[0], b[0])); ih = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = iw * ih
+    return inter / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter)
+
+truth = (10, 10, 20, 20)                               # a 10 x 10 box
+for name, box in [("the same box", (10, 10, 20, 20)), ("shifted 1 px", (11, 10, 21, 20)),
+                  ("shifted 2 px", (12, 10, 22, 20)), ("shifted 2 px both ways", (12, 12, 22, 22)),
+                  ("shifted 5 px", (15, 10, 25, 20)), ("twice as wide", (10, 10, 30, 20)),
+                  ("a quarter of it", (10, 10, 15, 15)), ("no overlap", (25, 25, 30, 30))]:
+    print(f"{name:24s} IoU {iou(truth, box):.2f}")
+```
+
+</Run>
+
+Shifting a 10-pixel box by 1 pixel keeps the IoU at 0.82, but shifting it by 2 pixels in both directions drops it to 0.47, below the usual bar of 0.5, even though by eye it is a decent box. The same 2-pixel error on a 100-pixel box would still score 0.92. Small objects are the hard ones for every detector, and this is part of the reason. A box twice as wide as the object, or one that covers only a quarter of it, also fails.
+
+<Run title="2. A world of shapes, with boxes and masks">
+
+```python
+SIZE, CLASSES = 24, ["square", "disc", "triangle"]
+COLOURS = ["#3a6ea5", "#d1793a", "#7a52a8"]
+
+def draw(kind, cy, cx, s):
+    """Boolean mask of a square, disc or triangle of size s centred at (cy, cx)."""
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE] + 0.5
+    if kind == 0: return (np.abs(yy - cy) <= s / 2) & (np.abs(xx - cx) <= s / 2)
+    if kind == 1: return (yy - cy) ** 2 + (xx - cx) ** 2 <= (s / 2) ** 2
+    frac = (yy - (cy - s / 2)) / s                       # point at the top, flat base at the bottom
+    return (frac >= 0) & (frac <= 1) & (np.abs(xx - cx) <= frac * s / 2)
+
+def make_scene(rng, max_objects=3):
+    """A noisy 24 x 24 image with 1 to 3 shapes that do not overlap, its label map and its boxes."""
+    img = rng.normal(0, 0.05, (SIZE, SIZE)); seg = np.zeros((SIZE, SIZE), int); boxes = []
+    for _ in range(rng.integers(1, max_objects + 1)):
+        for attempt in range(20):
+            s = rng.integers(6, 12); cy, cx = rng.uniform(s / 2, SIZE - s / 2, 2); kind = rng.integers(3)
+            m = draw(kind, cy, cx, s)
+            if not (seg[m] > 0).any(): break
+        else: continue
+        img[m] = rng.uniform(0.6, 1.0); seg[m] = kind + 1
+        ys, xs = np.nonzero(m); boxes.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1, kind))
+    return img, seg, boxes
+
+rng = np.random.default_rng(0)
+scenes = [make_scene(rng) for _ in range(1200)]
+X = np.array([s[0] for s in scenes])[:, None]            # images, shape (1200, 1, 24, 24)
+SEG = np.array([s[1] for s in scenes])                   # label of every pixel: 0 background, 1-3 a shape
+BOXES = [s[2] for s in scenes]                           # list of (x0, y0, x1, y1, class) per image
+TEST = np.arange(1000, 1200)                             # the last 200 scenes are never trained on
+counts = np.bincount([b[4] for bs in BOXES for b in bs])
+print(X.shape, "| objects:", dict(zip(CLASSES, counts)))
+print("pixels that are background: %.0f%%" % (100 * (SEG == 0).mean()))
+
+def show_boxes(ax, boxes, style="-", scores=None):
+    for i, (x0, y0, x1, y1, k) in enumerate(boxes):
+        ax.add_patch(plt.Rectangle((x0 - 0.5, y0 - 0.5), x1 - x0, y1 - y0, fill=False, ec=COLOURS[k], lw=2, ls=style))
+        if scores is not None: ax.text(x0 - 0.5, y0 - 1, f"{scores[i]:.2f}", color=COLOURS[k], fontsize=8)
+
+fig, ax = plt.subplots(2, 6, figsize=(12, 4.4))
+for j in range(6):
+    ax[0, j].imshow(X[j, 0], cmap="gray", vmin=-0.2, vmax=1); show_boxes(ax[0, j], BOXES[j])
+    ax[1, j].imshow(SEG[j], cmap=plt.matplotlib.colors.ListedColormap(["#f4f1ea"] + COLOURS), vmin=0, vmax=3)
+    for a in ax[:, j]: a.set_xticks([]); a.set_yticks([])
+ax[0, 0].set_ylabel("image and boxes"); ax[1, 0].set_ylabel("label of each pixel")
+fig.suptitle("Detection wants the boxes, segmentation wants the label map"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The 1,200 scenes hold 2,355 objects, roughly a third of each shape, and 82% of all pixels are background. Each scene comes with both kinds of label, so one dataset serves both halves of the lesson. The last 200 scenes are the test set and are never trained on. The shapes vary in size from 6 to 11 pixels, so at the small end a disc is only a few pixels across and starts to look like a square.
+
+<Run title="3. Train a one-stage, anchor-free detector">
+
+```python
+STRIDE = 4; G = SIZE // STRIDE                           # the output is a 6 x 6 grid; each cell covers 4 x 4 pixels
+
+def targets(boxes):
+    """Per grid cell: a heat value per class (1 at the cell holding a box centre), and the box there."""
+    heat = np.zeros((3, G, G)); reg = np.zeros((4, G, G)); mask = np.zeros((G, G))
+    for x0, y0, x1, y1, k in boxes:
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; gx, gy = int(cx // STRIDE), int(cy // STRIDE)
+        heat[k, gy, gx] = 1; mask[gy, gx] = 1
+        reg[:, gy, gx] = [cx / STRIDE - gx, cy / STRIDE - gy, np.log((x1 - x0) / STRIDE), np.log((y1 - y0) / STRIDE)]
+    return heat, reg, mask
+T = [targets(b) for b in BOXES]
+HEAT, REG, MASK = (np.array([t[i] for t in T]) for i in range(3))
+print("target shapes:", HEAT.shape, REG.shape, MASK.shape)
+
+def sigmoid(z): return 1 / (1 + np.exp(-z))
+
+def make_detector(seed=0):
+    r = np.random.default_rng(seed)                      # 24 -> 12 -> 6, then 7 numbers per grid cell
+    return Net(Conv(1, 16, 3, 1, r), ReLU(), MaxPool(), Conv(16, 32, 3, 1, r), ReLU(), MaxPool(),
+               Conv(32, 48, 3, 1, r), ReLU(), Conv(48, 48, 3, 1, r), ReLU(), Conv(48, 7, 1, 0, r))
+
+def detection_loss(net, b, pos_weight=10.0):
+    out = net.forward(X[b]); p = sigmoid(out[:, :3]); h, m = HEAT[b], MASK[b]
+    n_pos = h.sum() + 1                                  # normalise by the number of objects
+    w = np.where(h == 1, pos_weight, 1.0)                # one positive cell per object, 35 negatives: weight them up
+    bce = -(w * (h * np.log(p + 1e-7) + (1 - h) * np.log(1 - p + 1e-7))).sum() / n_pos
+    diff = (out[:, 3:] - REG[b]) * m[:, None]            # box error, only at cells that hold an object
+    g = np.zeros_like(out); g[:, :3] = w * (p - h) / n_pos; g[:, 3:] = np.sign(diff) * m[:, None] / n_pos
+    net.backward(g)
+    return bce + np.abs(diff).sum() / n_pos
+
+detector = make_detector()
+t0 = time.time(); hist = fit(detector, 800, 12, detection_loss)
+print(f"trained on 800 scenes for 12 epochs in {time.time() - t0:.1f} s")
+print("loss by epoch:", " ".join(f"{h:.2f}" for h in hist))
+
+o = detector.forward(X[TEST[:1]])[0]
+fig, ax = plt.subplots(1, 4, figsize=(10, 2.8))
+ax[0].imshow(X[TEST[0], 0], cmap="gray"); show_boxes(ax[0], BOXES[TEST[0]]); ax[0].set_title("test image")
+for k in range(3):
+    ax[k + 1].imshow(sigmoid(o[k]), cmap="magma", vmin=0, vmax=1); ax[k + 1].set_title(f"heat: {CLASSES[k]}")
+for a in ax: a.set_xticks([]); a.set_yticks([])
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The detector is an ordinary CNN with no dense layers: two poolings take the 24×24 image to a 6×6 grid, and a final 1×1 convolution gives 7 numbers per cell, 3 heat scores and 4 box numbers. Because it is all convolutions, every cell runs the same small detector on its own patch of the image. The loss falls from 22.2 to 1.31 over 12 epochs.
+
+The heat maps show what it learned. Each object lights up the cell holding its centre in the map of its class. Look closely and a neighbouring cell often lights up too, with a lower score. That cell also produces a box, and the next cell has to deal with it.
+
+<Run title="4. Decode, suppress duplicates, measure precision, recall and AP">
+
+```python
+def decode(out, thr):
+    """Every grid cell whose heat is above thr becomes a box: (x0, y0, x1, y1, class, score)."""
+    p = sigmoid(out[:3]); dets = []
+    for k, gy, gx in zip(*np.nonzero(p > thr)):
+        ox, oy, lw, lh = out[3:, gy, gx]
+        cx, cy, w, h = (gx + ox) * STRIDE, (gy + oy) * STRIDE, np.exp(lw) * STRIDE, np.exp(lh) * STRIDE
+        dets.append((cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, k, p[k, gy, gx]))
+    return dets
+
+def nms(dets, thr=0.5):
+    """Non-maximum suppression: keep the highest score, drop any box of the same class that overlaps it."""
+    keep = []
+    for d in sorted(dets, key=lambda d: -d[5]):
+        if all(d[4] != k[4] or iou(d, k) < thr for k in keep): keep.append(d)
+    return keep
+
+def match(dets, gts, iou_thr=0.5):
+    """Mark each detection, best score first, as a true positive if it claims an unclaimed box of its class."""
+    used, flags = set(), []
+    for d in sorted(dets, key=lambda d: -d[5]):
+        best = max(((iou(d, g), j) for j, g in enumerate(gts) if g[4] == d[4] and j not in used), default=(0, None))
+        flags.append(best[0] >= iou_thr)
+        if best[0] >= iou_thr: used.add(best[1])
+    return flags
+
+out = detector.forward(X[TEST]); n_gt = sum(len(BOXES[i]) for i in TEST)
+raw = sum(len(decode(o, 0.5)) for o in out); kept = sum(len(nms(decode(o, 0.5))) for o in out)
+print(f"{n_gt} objects in the test scenes; at threshold 0.5: {raw} boxes before NMS, {kept} after")
+for thr in [0.3, 0.5, 0.7, 0.9]:
+    tp = fp = 0
+    for i, o in zip(TEST, out):
+        f = match(nms(decode(o, thr)), BOXES[i]); tp += sum(f); fp += len(f) - sum(f)
+    print(f"threshold {thr}:  precision {tp / (tp + fp):.3f}   recall {tp / n_gt:.3f}")
+
+# average precision: rank every detection by score, then walk down the list
+scored = []
+for i, o in zip(TEST, out):
+    dets = nms(decode(o, 0.05)); scored += zip(sorted((d[5] for d in dets), reverse=True), match(dets, BOXES[i]))
+scored.sort(key=lambda s: -s[0]); hits = np.array([s[1] for s in scored], float)
+precision = np.cumsum(hits) / np.arange(1, len(hits) + 1); recall = np.cumsum(hits) / n_gt
+envelope = np.maximum.accumulate(precision[::-1])[::-1]      # best precision at this recall or higher
+AP = np.sum(np.diff(np.r_[0, recall]) * envelope)
+print(f"AP at IoU 0.5 (all classes together): {AP:.3f}")
+
+fig = plt.figure(figsize=(12, 3.2))
+a = fig.add_subplot(1, 5, 1); a.plot(recall, precision, color="#3a6ea5"); a.set_xlabel("recall"); a.set_ylabel("precision")
+a.set_title(f"AP = {AP:.2f}"); a.set_ylim(0, 1.02); a.set_xlim(0, 1)
+for j, i in enumerate(TEST[:4]):
+    a = fig.add_subplot(1, 5, j + 2); dets = nms(decode(out[i - TEST[0]], 0.5))
+    a.imshow(X[i, 0], cmap="gray", vmin=-0.2, vmax=1); show_boxes(a, [d[:5] for d in dets], scores=[d[5] for d in dets])
+    a.set_xticks([]); a.set_yticks([])
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+At a threshold of 0.5 the 410 test objects produce 516 boxes, and NMS removes 56 of them as duplicates, leaving 460. Raising the threshold trades one kind of error for the other: at 0.3 the detector finds 93.7% of the objects but only 75.4% of its boxes are right; at 0.9, 94.2% of its boxes are right but it finds only 83.2% of the objects. Which threshold is best depends on what a mistake costs. A car’s pedestrian detector wants high recall; a system that alerts a person every time it fires wants high precision.
+
+The AP of 0.91 summarises the whole curve. In the pictures, most boxes fit well; the duplicate box with score 0.55 on the square in the first image is the kind of mistake that NMS at 0.5 does not catch, because its IoU with the better box is under 0.5. Exercise 2 tries stricter settings.
+
+<Run title="5. A small U-Net that marks every triangle pixel">
+
+```python
+class Upsample:
+    """Nearest-neighbour upsampling by 2: each value is copied into a 2 x 2 block."""
+    params = []
+    def forward(s, x): return x.repeat(2, axis=2).repeat(2, axis=3)
+    def backward(s, g): s.grads = []; N, C, H, W = g.shape; return g.reshape(N, C, H // 2, 2, W // 2, 2).sum(axis=(3, 5))
+
+class UNet:
+    """Encoder 24 -> 12 -> 6, decoder 6 -> 12 -> 24. With skips, each decoder level also sees the encoder's map."""
+    def __init__(s, skips=True, c1=8, c2=16, n_out=2, seed=0):
+        r = np.random.default_rng(seed); s.skips = skips; e = 1 if skips else 0
+        s.enc1 = Net(Conv(1, c1, 3, 1, r), ReLU()); s.enc2 = Net(Conv(c1, c2, 3, 1, r), ReLU())
+        s.mid = Net(Conv(c2, c2, 3, 1, r), ReLU())
+        s.dec2 = Net(Conv(c2 + e * c2, c2, 3, 1, r), ReLU())
+        s.dec1 = Net(Conv(c2 + e * c1, c1, 3, 1, r), ReLU(), Conv(c1, n_out, 1, 0, r))
+        s.pool1, s.pool2, s.up2, s.up1 = MaxPool(), MaxPool(), Upsample(), Upsample()
+        s.parts = [s.enc1, s.enc2, s.mid, s.dec2, s.dec1]
+    @property
+    def params(s): return [p for n in s.parts for p in n.params]
+    @property
+    def grads(s): return [g for n in s.parts for g in n.grads]
+    def forward(s, x):
+        e1 = s.enc1.forward(x)                            # 24 x 24, fine detail
+        e2 = s.enc2.forward(s.pool1.forward(e1))          # 12 x 12
+        m = s.mid.forward(s.pool2.forward(e2))            # 6 x 6, the widest view
+        u2 = s.up2.forward(m); s.n2 = u2.shape[1]
+        d2 = s.dec2.forward(np.concatenate([u2, e2], 1) if s.skips else u2)
+        u1 = s.up1.forward(d2); s.n1 = u1.shape[1]
+        return s.dec1.forward(np.concatenate([u1, e1], 1) if s.skips else u1)
+    def backward(s, g):
+        g = s.dec1.backward(g); ge1 = g[:, s.n1:] if s.skips else 0     # split the gradient of the concatenation
+        g = s.dec2.backward(s.up1.backward(g[:, :s.n1])); ge2 = g[:, s.n2:] if s.skips else 0
+        g = s.mid.backward(s.up2.backward(g[:, :s.n2]))
+        g = s.enc2.backward(s.pool2.backward(g) + ge2)    # a skip's gradient joins the encoder where it left
+        s.enc1.backward(s.pool1.backward(g) + ge1)
+
+TRI = (SEG == 3).astype(int)                             # the target: 1 on triangle pixels, 0 everywhere else
+
+def pixel_loss(net, b, target=TRI):
+    """Softmax cross-entropy at every pixel, averaged over all of them."""
+    z = net.forward(X[b]); z = z - z.max(1, keepdims=True); p = np.exp(z); p /= p.sum(1, keepdims=True)
+    N, C, H, W = p.shape; onehot = np.eye(C)[target[b]].transpose(0, 3, 1, 2)
+    net.backward((p - onehot) / (N * H * W))
+    return -(onehot * np.log(p + 1e-12)).sum() / (N * H * W)
+
+def mask_iou(pred, truth):
+    return (pred & truth).sum() / (pred | truth).sum()
+
+unet = UNet(skips=True)
+t0 = time.time(); fit(unet, 400, 8, pixel_loss)
+print(f"U-Net with {sum(p.size for p in unet.params):,} parameters, trained on 400 scenes for 8 epochs in {time.time() - t0:.1f} s")
+pred = unet.forward(X[TEST]).argmax(1) == 1; truth = TRI[TEST] == 1
+print(f"test: triangle IoU {mask_iou(pred, truth):.3f}, pixel accuracy {(pred == truth).mean():.3f}")
+print(f"a model that says 'no triangle' everywhere scores pixel accuracy {(~truth).mean():.3f} and IoU 0")
+
+SHOW = [j for j in range(len(TEST)) if truth[j].any()][:6]      # six test scenes that contain a triangle
+fig, ax = plt.subplots(3, 6, figsize=(12, 6.2))
+for c, j in enumerate(SHOW):
+    ax[0, c].imshow(X[TEST[j], 0], cmap="gray", vmin=-0.2, vmax=1)
+    ax[1, c].imshow(truth[j], cmap="Purples", vmin=0, vmax=1.3); ax[2, c].imshow(pred[j], cmap="Purples", vmin=0, vmax=1.3)
+    for a in ax[:, c]: a.set_xticks([]); a.set_yticks([])
+for a, t in zip(ax[:, 0], ["image", "true triangles", "U-Net"]): a.set_ylabel(t)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+With under ten thousand parameters, 400 training scenes and 8 epochs, the U-Net marks triangles with an IoU of 0.865 on the test scenes. Its pixel accuracy of 99.4% sounds far better, but a model that never marks anything already scores 95.9%, because only about 4% of the test pixels belong to triangles. That is why segmentation is reported with IoU.
+
+The network has to tell a triangle from a square and a disc of the same brightness. A pixel in the middle of a shape looks the same in all three; only the edges and corners several pixels away say which shape it belongs to. Exercise 1 shows what happens without the pooling that lets the network see them.
+
+<Run title="6. Take the skips away">
+
+```python
+plain = UNet(skips=False)
+t0 = time.time(); fit(plain, 400, 8, pixel_loss)
+pred_plain = plain.forward(X[TEST]).argmax(1) == 1
+print(f"without skips: {sum(p.size for p in plain.params):,} parameters, {time.time() - t0:.1f} s")
+print(f"triangle IoU   with skips {mask_iou(pred, truth):.3f}   without {mask_iou(pred_plain, truth):.3f}")
+
+# where are the mistakes? a pixel is "on a boundary" if one of its 4 neighbours has the other label
+t = np.pad(truth, ((0, 0), (1, 1), (1, 1)), mode="edge")
+boundary = (t[:, :-2, 1:-1] != truth) | (t[:, 2:, 1:-1] != truth) | (t[:, 1:-1, :-2] != truth) | (t[:, 1:-1, 2:] != truth)
+for name, p in [("with skips", pred), ("without", pred_plain)]:
+    wrong = p != truth
+    print(f"{name:11s} wrong pixels {wrong.sum():5d}, of which on a boundary {(wrong & boundary).sum():5d} ({(wrong & boundary).sum() / wrong.sum():.0%})")
+
+fig, ax = plt.subplots(3, 6, figsize=(12, 6.2))
+for c, j in enumerate(SHOW):
+    ax[0, c].imshow(truth[j], cmap="Purples", vmin=0, vmax=1.3)
+    ax[1, c].imshow(pred[j], cmap="Purples", vmin=0, vmax=1.3); ax[2, c].imshow(pred_plain[j], cmap="Purples", vmin=0, vmax=1.3)
+    for a in ax[:, c]: a.set_xticks([]); a.set_yticks([])
+for a, t in zip(ax[:, 0], ["truth", "with skips", "without skips"]): a.set_ylabel(t)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Without the skip connections the same network, trained the same way, gets an IoU of 0.696 and makes 1,655 wrong pixels instead of 640. Most mistakes are on the boundaries of shapes either way, but without skips there are 1,215 of them instead of 502. The decoder only has the 6×6 summary to work from, so it knows roughly where the triangle is but has to guess its outline, and the pictures show blobs where the points of the triangles should be. The skips hand it the 24×24 and 12×12 maps the encoder computed on the way down, which still hold the exact edges.
+
+## <span class="sec-tag">PyTorch</span>The same ideas at full size
+
+PyTorch is not available in the browser, so this section is for your own computer (`pip install torch torchvision`). The first script trains a standard U-Net, with two convolutions and batch normalisation per level and transposed convolutions for upsampling, on the same shapes, this time labelling all four classes. It has 117,444 parameters, and after 10 epochs on 5,000 scenes it reached an IoU above 0.99 for every class in our run, which took about half a minute on a CPU.
+
+```python
+import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
+
+# the same shapes world as cells 2 and 5 (copy draw and make_scene from cell 2)
+SIZE = 24
+def draw(kind, cy, cx, s):
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE] + 0.5
+    if kind == 0: return (np.abs(yy - cy) <= s / 2) & (np.abs(xx - cx) <= s / 2)
+    if kind == 1: return (yy - cy) ** 2 + (xx - cx) ** 2 <= (s / 2) ** 2
+    frac = (yy - (cy - s / 2)) / s
+    return (frac >= 0) & (frac <= 1) & (np.abs(xx - cx) <= frac * s / 2)
+def make_scene(rng, max_objects=3):
+    img = rng.normal(0, 0.05, (SIZE, SIZE)); seg = np.zeros((SIZE, SIZE), int)
+    for _ in range(rng.integers(1, max_objects + 1)):
+        for attempt in range(20):
+            s = rng.integers(6, 12); cy, cx = rng.uniform(s / 2, SIZE - s / 2, 2); kind = rng.integers(3)
+            m = draw(kind, cy, cx, s)
+            if not (seg[m] > 0).any(): break
+        else: continue
+        img[m] = rng.uniform(0.6, 1.0); seg[m] = kind + 1
+    return img, seg
+rng = np.random.default_rng(0)
+scenes = [make_scene(rng) for _ in range(6000)]
+X = torch.tensor(np.array([s[0] for s in scenes]), dtype=torch.float32)[:, None]
+Y = torch.tensor(np.array([s[1] for s in scenes]))                 # all four labels this time
+train, test = slice(0, 5000), slice(5000, 6000)
+
+def block(ci, co):                                     # the U-Net's basic unit: two 3x3 convolutions
+    return nn.Sequential(nn.Conv2d(ci, co, 3, padding=1), nn.BatchNorm2d(co), nn.ReLU(),
+                         nn.Conv2d(co, co, 3, padding=1), nn.BatchNorm2d(co), nn.ReLU())
+class UNet(nn.Module):
+    def __init__(self, n_out=4, c=16):
+        super().__init__()
+        self.enc1, self.enc2, self.mid = block(1, c), block(c, 2 * c), block(2 * c, 4 * c)
+        self.up2 = nn.ConvTranspose2d(4 * c, 2 * c, 2, stride=2)   # learned upsampling
+        self.dec2 = block(4 * c, 2 * c)
+        self.up1 = nn.ConvTranspose2d(2 * c, c, 2, stride=2)
+        self.dec1 = block(2 * c, c)
+        self.head = nn.Conv2d(c, n_out, 1)
+    def forward(self, x):
+        e1 = self.enc1(x); e2 = self.enc2(F.max_pool2d(e1, 2)); m = self.mid(F.max_pool2d(e2, 2))
+        d2 = self.dec2(torch.cat([self.up2(m), e2], 1))           # skip connection: concatenate
+        d1 = self.dec1(torch.cat([self.up1(d2), e1], 1))
+        return self.head(d1)
+
+torch.manual_seed(0)
+model = UNet(); opt = torch.optim.Adam(model.parameters(), 1e-3)
+print(f"{sum(p.numel() for p in model.parameters()):,} parameters")
+for epoch in range(10):
+    model.train(); perm = torch.randperm(5000)
+    for i in range(0, 5000, 64):
+        b = perm[i:i + 64]
+        loss = F.cross_entropy(model(X[train][b]), Y[train][b])   # per-pixel cross-entropy
+        opt.zero_grad(); loss.backward(); opt.step()
+    model.eval()
+    with torch.no_grad(): pred = model(X[test]).argmax(1)
+    ious = [((pred == k) & (Y[test] == k)).sum().item() / ((pred == k) | (Y[test] == k)).sum().item() for k in range(4)]
+    print(f"epoch {epoch + 1}: loss {loss.item():.3f}, IoU background/square/disc/triangle", " ".join(f"{v:.3f}" for v in ious))
+```
+
+For real photos you would not train a detector from scratch. torchvision ships detectors pretrained on COCO, 80 everyday classes such as people, cars and dogs. The Faster R-CNN below has 43.7 million parameters and a box mAP of 46.7 on COCO’s validation images, according to torchvision’s own records. The first part runs it on a photo of yours (save one as `street.jpg`; the weights download on first use). The second part shows how to fine-tune it for your own classes: replace the box predictor with one for your number of classes, and in training mode pass a list of images and a list of target dicts, one per image, with the true `boxes` as $(x_0, y_0, x_1, y_1)$ and their `labels`. The model returns its four losses: two for the region proposal network and two for the second stage.
+
+```python
+import torch, torchvision
+from torchvision.models.detection import fasterrcnn_resnet50_fpn_v2, FasterRCNN_ResNet50_FPN_V2_Weights
+from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
+from torchvision.io import read_image
+PRETRAINED = True                              # needs the internet the first time
+
+# 1. Use a detector trained on COCO (80 everyday classes) as it is
+weights = FasterRCNN_ResNet50_FPN_V2_Weights.DEFAULT if PRETRAINED else None
+model = fasterrcnn_resnet50_fpn_v2(weights=weights, weights_backbone=None).eval()
+categories = weights.meta["categories"] if PRETRAINED else [str(i) for i in range(91)]
+img = read_image("street.jpg") if PRETRAINED else torch.randint(0, 256, (3, 480, 640), dtype=torch.uint8)
+with torch.no_grad():
+    out = model([img.float() / 255])[0]       # a list of images in, a list of dicts out
+for box, label, score in zip(out["boxes"], out["labels"], out["scores"]):
+    if score > 0.7:
+        print(f"{categories[label]:12s} {score:.2f}  box {[round(v) for v in box.tolist()]}")
+
+# 2. Fine-tune it for your own classes: swap the final box predictor
+num_classes = 4                                 # background + 3 classes of your own
+in_features = model.roi_heads.box_predictor.cls_score.in_features
+model.roi_heads.box_predictor = FastRCNNPredictor(in_features, num_classes)
+model.train(); opt = torch.optim.SGD(model.parameters(), lr=0.005, momentum=0.9, weight_decay=5e-4)
+images = [torch.rand(3, 400, 500), torch.rand(3, 400, 500)]
+targets = [{"boxes": torch.tensor([[30., 40., 200., 220.]]), "labels": torch.tensor([1])},
+           {"boxes": torch.tensor([[100., 50., 300., 300.], [320., 60., 480., 200.]]), "labels": torch.tensor([2, 3])}]
+losses = model(images, targets)                 # in training mode the model returns its losses
+loss = sum(losses.values())
+opt.zero_grad(); loss.backward(); opt.step()
+print({k: round(v.item(), 3) for k, v in losses.items()})
+```
+
+The images in the fine-tuning step are random noise, only there to show the format. In a real project they come from a `Dataset` that returns an image and its target dict, as in torchvision’s detection tutorial, and you train for several epochs over it. `torchvision.models.detection` also has RetinaNet, FCOS, SSD and Mask R-CNN with the same interface, and `torchvision.models.segmentation` has pretrained semantic segmentation networks.
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="detseg"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Why go down at all?
+
+Train a network that never pools: two 3×3 convolutions with 16 channels and ReLU, then a 1×1 convolution to 2 classes, on the same 400 scenes for 8 epochs. What triangle IoU does it reach, and why is it so much worse than the U-Net, even though every pixel keeps full resolution?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+r = np.random.default_rng(0)
+shallow = Net(Conv(1, 16, 3, 1, r), ReLU(), Conv(16, 16, 3, 1, r), ReLU(), Conv(16, 2, 1, 0, r))   # sees 5 x 5 pixels
+fit(shallow, 400, 8, pixel_loss)
+pred_shallow = shallow.forward(X[TEST]).argmax(1) == 1
+print(f"no pooling: {sum(p.size for p in shallow.params):,} parameters, triangle IoU {mask_iou(pred_shallow, truth):.3f}")
+```
+
+It reaches an IoU of about 0.54, against 0.865 for the U-Net. Two 3×3 convolutions see only a 5×5 patch round each pixel. A pixel inside a 10-pixel triangle sees bright pixels all round it, exactly as one inside a square or a disc does, so the network can only guess from the patches that touch an edge. Pooling twice lets the U-Net’s middle layer see 18×18 pixels (D7 showed how to work that out), enough to take in a whole shape.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>How strict should NMS be?
+
+At a score threshold of 0.5, measure precision and recall with no NMS at all, and with NMS at IoU thresholds of 0.7, 0.5, 0.3 and 0.1. Why does a low threshold help here, and why would it be dangerous on a photo of a crowd?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def precision_recall(nms_thr, score_thr=0.5):
+    tp = fp = 0
+    for i, o in zip(TEST, out):
+        dets = decode(o, score_thr)
+        if nms_thr is not None: dets = nms(dets, nms_thr)
+        f = match(dets, BOXES[i]); tp += sum(f); fp += len(f) - sum(f)
+    return tp / (tp + fp), tp / n_gt
+for t in [None, 0.7, 0.5, 0.3, 0.1]:
+    p, r = precision_recall(t)
+    print(f"NMS at IoU {t}:  precision {p:.3f}  recall {r:.3f}" if t else f"no NMS:         precision {p:.3f}  recall {r:.3f}")
+```
+
+Without NMS the precision is 0.740; NMS at 0.5 lifts it to 0.826, and at 0.1 to 0.881, while recall falls only from 0.932 to 0.917. The shapes in these scenes never overlap, so any two boxes that overlap at all are almost certainly the same object, and a strict NMS costs almost nothing. In a crowd, people stand in front of each other and their true boxes overlap a lot; NMS at 0.1 would delete real people. That is why 0.5 is the usual default, and why crowded scenes are one of the cases where NMS-free detectors such as DETR help.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>All three shapes
+
+Train a U-Net with 4 outputs (background, square, disc, triangle) against the full label map `SEG`, on 600 scenes for 10 epochs. Report the IoU of each class. Which shapes are hardest to tell apart, and why? This takes a couple of minutes in the browser.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+multi = UNet(skips=True, n_out=4)                       # background, square, disc, triangle
+fit(multi, 600, 10, lambda net, b: pixel_loss(net, b, target=SEG))
+labels = multi.forward(X[TEST]).argmax(1)
+for k, name in enumerate(["background"] + CLASSES):
+    print(f"{name:10s} IoU {mask_iou(labels == k, SEG[TEST] == k):.3f}")
+```
+
+Background reaches 0.997, triangles 0.910, squares 0.762 and discs 0.612, a mean IoU of 0.76 over the three shapes. Triangles are the easiest because their sloping sides look unlike anything else. Squares and discs are confused with each other: drawn on a pixel grid, a small disc is a blocky shape with straight sides, and the difference is only a few corner pixels. The PyTorch U-Net above, with twelve times as many parameters and more data, separates them almost perfectly.
+
+</details>
+</div>
+
+## Summary
+
+- Detection gives a class and a box for every object; semantic segmentation gives a class for every pixel; instance segmentation also separates objects of the same class.
+- IoU, overlap over union, scores how well two boxes or two masks agree. A detection usually counts as correct at IoU 0.5 or more.
+- Two-stage detectors such as Faster R-CNN propose regions and then classify them; one-stage detectors such as YOLO, SSD and RetinaNet predict classes and boxes at every grid position in one pass.
+- Anchor-based heads predict corrections to preset boxes; anchor-free heads such as CenterNet and FCOS let the position holding an object’s centre predict its box directly.
+- Background positions vastly outnumber objects, so detectors weight positives up or use the focal loss.
+- Non-maximum suppression keeps the best of a set of overlapping boxes. Precision, recall and the area under the precision-recall curve, AP, measure the result.
+- A segmentation network needs a large receptive field to recognise a shape and full resolution to outline it. A U-Net pools, upsamples, and uses skip connections to recover detail; without them, here, wrong pixels rose from 640 to 1,655.
+- Report segmentation with IoU per class, not pixel accuracy, which rewards predicting the background everywhere.
