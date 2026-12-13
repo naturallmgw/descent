@@ -1,0 +1,970 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Build your own autograd
+module: d20
+meta: About 75 minutes · programs as graphs, the chain rule run backwards, topological order, why gradients add, local derivative rules, finite differences and gradient checking, a tensor engine (vector-Jacobian products, the matmul and broadcasting rules, fused softmax cross-entropy), forward mode and dual numbers, how PyTorch does it · 5 runnable cells · PyTorch graphs, custom autograd functions, gradcheck, second derivatives and torch.func · 5-question quiz · 3 exercises
+lede: 'Every network in this course learned by calling backward() and trusting the numbers it left behind. This lesson opens that box. You will write an automatic differentiation engine for single numbers in about 100 lines, check it against derivatives worked out by hand and by measurement, and train a neural network with it. Then you will rebuild it for whole arrays and watch the same network train over a hundred times faster. By the end, PyTorch''s autograd holds no mysteries: it is the same idea, written in C++.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Values forward, gradients back
+
+<Fig name="d20-autograd" wide caption="<b>Left:</b> the loss $L = (w x + b - y)^2$ as a graph. The forward pass fills in every node's value (blue), from the inputs to the loss. The backward pass starts with $\partial L / \partial L = 1$ at the loss and fills in every node's gradient (orange), from the loss back to the inputs: each node multiplies the gradient it receives by its own local derivative and passes the result on. <b>Middle:</b> when a value feeds two operations, it receives a gradient from each, and the two are added. <b>Right:</b> one backward pass gives the gradient for every input at once. Going forwards instead needs one pass per input, which is hopeless for a network with millions of weights." />
+
+In D2 you worked out the gradients of a two-layer network by hand, layer by layer, and wrote them into the code. That works for one network, but every new layer, loss or activation would need new algebra. **Automatic differentiation** does that algebra for you, for any program built from operations whose derivatives it knows.
+
+The idea fits in the figure. As the program runs, record every operation and what it was applied to. That record is a graph. To get the gradient of the output, walk the graph backwards once, applying the chain rule at every node. This is exactly what `loss.backward()` does in PyTorch, and it is what you will build.
+
+## <span class="sec-tag">The theory</span>The chain rule, organised
+
+### A program is a graph
+
+Take $f(x, y) = \tanh(x y + x^2)\, e^y$, the example of the first cell. A computer evaluates it one operation at a time, and naming each intermediate result shows its structure:
+
+$$a = x y, \quad b = x^2, \quad s = a + b, \quad c = \tanh s, \quad e = e^y, \quad f = c\, e.$$
+
+Each line is a **node**: a value, the operation that made it and the nodes it was made from, its **parents**. Together they form a **computation graph**, a directed graph with no cycles, from the inputs $x$ and $y$ to the output $f$. Every intermediate value is used by at least one later node, and some inputs are used more than once: $x$ feeds both $a$ and $b$, and $y$ feeds both $a$ and $e$.
+
+The graph does not depend on how the program was written. Loops, function calls and if-statements all disappear: what remains is the sequence of operations that actually ran, for these inputs. A different input could take a different branch and record a different graph, which is fine, because the gradient is needed only for the inputs at hand.
+
+### The chain rule, run backwards
+
+Write $\bar v = \partial f / \partial v$ for the gradient of the output with respect to node $v$, called its **adjoint**. At the output, $\bar f = 1$. For any node $u = g(v_1, \dots, v_k)$, the chain rule says how $u$'s gradient reaches its parents:
+
+$$\bar v_i \mathrel{+}= \bar u \,\frac{\partial g}{\partial v_i}.$$
+
+Only the **local derivative** $\partial g / \partial v_i$ depends on the operation, and it is simple: for $u = v_1 v_2$ it is the other factor, for $u = \tanh v$ it is $1 - u^2$. So each operation needs to know only its own small rule. The engine supplies the bookkeeping: start at the output with gradient 1, and visit every node, passing its gradient to its parents.
+
+For the example, working from the output back:
+
+$$\bar c = e = 0.301, \quad \bar e = c = -0.336, \quad \bar s = \bar c\,(1 - c^2) = 0.267, \quad \bar a = \bar b = \bar s,$$
+
+$$\bar x = \bar a\, y + \bar b\, 2x = 0.267 \times (-1.2 + 1) = -0.0534, \qquad \bar y = \bar a\, x + \bar e\, e = 0.0322.$$
+
+The first cell computes exactly these numbers, and checks them two other ways.
+
+<Callout kind="core">
+This is **reverse-mode** automatic differentiation, and backpropagation is its name in neural networks. Its cost is the remarkable part: one backward pass costs a small constant multiple of the forward pass, usually two to four times, however many inputs there are. A network with a hundred million weights gets all hundred million partial derivatives for the price of about three forward passes. This result is sometimes called the cheap gradient principle. It is why gradient descent on huge networks is practical at all.
+</Callout>
+
+### Order matters: every node after all its users
+
+A node may pass its gradient on only once that gradient is complete, that is, after every node that uses it has passed its contribution back. Otherwise it passes on a partial gradient, and then passes on more later, and its parents receive some contributions twice.
+
+The fix is to visit nodes in **reverse topological order**. A topological order lists every node after all of its parents; it is found with a depth-first search that adds a node to the list once all its parents are listed. Reversed, it puts every node after all of the nodes that use it, which is exactly what backward needs. The search is written with an explicit stack rather than recursion, because a deep network's graph can be thousands of nodes deep and recursive Python would hit its recursion limit.
+
+The second cell shows what goes wrong without it. For $f = a^2 + a$ with $a = x y$, a naive recursive backward that passes each gradient on as soon as one path reaches a node gets $\partial f / \partial x$ three times too large.
+
+### When a value is used twice, gradients add
+
+The $\mathrel{+}=$ in the rule above is not a detail. If $x$ feeds two operations, changing $x$ changes the output through both, and the multivariable chain rule adds the two effects:
+
+$$\frac{\partial f}{\partial x} = \sum_{\text{nodes } u \text{ that use } x} \frac{\partial f}{\partial u}\, \frac{\partial u}{\partial x}.$$
+
+So every operation's backward step must add to its parents' gradients, never overwrite them, and every gradient must start at zero. Writing `=` instead of `+=` is one of the commonest bugs in a hand-written engine, and it is silent: for $x \cdot x$ it gives $x$ instead of $2x$. The same rule explains why PyTorch adds new gradients into `.grad` and why training loops call `zero_grad()` before each backward pass.
+
+### The local rules
+
+Every operation stores a small function that applies its rule. With $\bar u$ the gradient arriving at the result:
+
+| Operation | Forward | Backward |
+|---|---|---|
+| sum | $u = v + w$ | $\bar v \mathrel{+}= \bar u$, $\;\bar w \mathrel{+}= \bar u$ |
+| product | $u = v w$ | $\bar v \mathrel{+}= \bar u\, w$, $\;\bar w \mathrel{+}= \bar u\, v$ |
+| power | $u = v^k$ | $\bar v \mathrel{+}= \bar u\, k v^{k-1}$ |
+| exponential | $u = e^v$ | $\bar v \mathrel{+}= \bar u\, u$ |
+| logarithm | $u = \ln v$ | $\bar v \mathrel{+}= \bar u / v$ |
+| tanh | $u = \tanh v$ | $\bar v \mathrel{+}= \bar u\,(1 - u^2)$ |
+| ReLU | $u = \max(v, 0)$ | $\bar v \mathrel{+}= \bar u$ if $v > 0$, else nothing |
+
+Everything else is built from these. Subtraction is adding a negative, $v - w = v + (-1)\, w$, and division is a product with a power, $v / w = v\, w^{-1}$, so neither needs a rule of its own. Notice that several rules reuse the forward result: exp and tanh need only $u$. Each backward step needs some values from the forward pass, so the graph must keep them until the backward pass is over. In a real network those saved values are the layer activations, which is why training uses so much more memory than prediction (D19).
+
+### Checking gradients by measurement
+
+A derivative can be measured without any rules, by nudging the input:
+
+$$f'(x) \approx \frac{f(x + h) - f(x)}{h} \quad\text{(forward difference)}, \qquad f'(x) \approx \frac{f(x + h) - f(x - h)}{2h} \quad\text{(central difference)}.$$
+
+Taylor's theorem gives their errors: about $\tfrac{h}{2} |f''|$ for the forward difference and $\tfrac{h^2}{6} |f'''|$ for the central one. But $h$ cannot simply be made tiny. Each value of $f$ carries a rounding error of about $\epsilon |f|$, with $\epsilon \approx 10^{-16}$ in float64, and dividing by $h$ magnifies it to about $\epsilon / h$. The two errors balance near $h \approx \sqrt{\epsilon} \approx 10^{-8}$ for the forward difference, with about 8 correct digits, and near $h \approx \epsilon^{1/3} \approx 5 \times 10^{-6}$ for the central difference, with about 10 to 11. The second cell measures both curves.
+
+That accuracy is plenty to catch a wrong rule, which is usually wrong by a factor or a sign, not in the tenth digit. A **gradient check** compares the engine's gradient with central differences for every input, using a relative error such as $|g_\text{auto} - g_\text{num}| / (|g_\text{auto}| + |g_\text{num}|)$. In float64, around $10^{-10}$ means the rule is right; around $10^{-2}$ or more means it is wrong. Two cautions: check in float64, never float32, and avoid points where the function has a kink, such as ReLU at 0, where the two sides disagree. Finite differences are far too slow to train with, since they need two evaluations per input, but they make a perfect test.
+
+### From numbers to arrays
+
+The scalar engine treats every multiplication inside a matrix product as its own node, so a network's graph has as many nodes as it has arithmetic operations, each one a Python object. A **tensor engine** makes each node a whole array operation instead, so a layer is a handful of nodes, and the arithmetic inside each runs in fast compiled code.
+
+The rule stays the same, with arrays. If $Y = g(X)$ and $\bar Y$ has the same shape as $Y$, the backward step must produce $\bar X$ with the same shape as $X$:
+
+$$\bar X_{ij} \mathrel{+}= \sum_{k,l} \bar Y_{kl}\, \frac{\partial Y_{kl}}{\partial X_{ij}}.$$
+
+This is a **vector-Jacobian product**: the gradient times the Jacobian of the operation. The Jacobian itself is never built, since for a 1000×1000 matrix it would have $10^{12}$ entries; each operation has a formula that gives the product directly.
+
+**Matrix product.** For $Y = A B$, with $A$ of shape $n \times m$ and $B$ of shape $m \times p$,
+
+$$\bar A \mathrel{+}= \bar Y B^\top, \qquad \bar B \mathrel{+}= A^\top \bar Y.$$
+
+The shapes confirm it: $\bar Y$ is $n \times p$, so $\bar Y B^\top$ is $n \times m$ like $A$, and $A^\top \bar Y$ is $m \times p$ like $B$. This is where the backward pass spends its time, and why it costs about twice the forward pass: two matrix products for every one.
+
+**Elementwise operations** such as tanh and ReLU multiply $\bar Y$ by the local derivative entry by entry.
+
+**Broadcasting.** Adding a bias vector $b$ to every row of a matrix uses each entry of $b$ once per row. By the rule for values used more than once, its gradient is the sum of the rows of $\bar Y$. In general, wherever NumPy stretched an array to fit, the backward step sums the gradient over the stretched axes, to bring it back to the array's own shape. Forgetting this gives a gradient of the wrong shape, or, worse, a broadcast of the wrong shape that runs without complaint.
+
+**Fused operations.** Some combinations have a much simpler gradient than their parts. Softmax followed by cross-entropy, averaged over $N$ examples, has the gradient
+
+$$\frac{\partial L}{\partial z_{ij}} = \frac{1}{N}\left(p_{ij} - [\,j = y_i\,]\right),$$
+
+the probabilities minus the one-hot labels (D4). An engine that knows this as one operation is faster and more accurate than one that differentiates the exp, sum, log and division separately, and it can compute the log-probabilities stably by subtracting each row's largest logit first. PyTorch's `cross_entropy` does the same.
+
+<Callout kind="note">
+The scalar engine is what Andrej Karpathy's micrograd made famous: a complete autograd engine small enough to read in one sitting. PyTorch's engine is the tensor version, with hundreds of operations, each with a hand-written backward formula, written in C++ and CUDA. The cells build both, so you can see the difference is speed, not principle.
+</Callout>
+
+### Forward mode and dual numbers
+
+The chain rule can also run forwards. Choose a direction $\dot x$ for the inputs, and carry alongside every value $v$ its rate of change $\dot v$ in that direction. Each operation computes its result and its derivative together: for $u = v w$, $\dot u = \dot v\, w + v\, \dot w$. At the end, $\dot f$ is the derivative of the output in the chosen direction, a **Jacobian-vector product**.
+
+A neat way to implement it is with **dual numbers** $a + b\varepsilon$, where $\varepsilon$ is a symbol with $\varepsilon^2 = 0$. Then
+
+$$(a + b\varepsilon)(c + d\varepsilon) = ac + (ad + bc)\varepsilon, \qquad g(a + b\varepsilon) = g(a) + g'(a)\, b\, \varepsilon,$$
+
+so evaluating a function on $x + 1\varepsilon$ gives $f(x) + f'(x)\, \varepsilon$: the value and the derivative at once, with no graph to store.
+
+The two modes differ in what one pass delivers. For a function with $n$ inputs and $m$ outputs, one forward pass gives one column of the $m \times n$ Jacobian, and one reverse pass gives one row. Training has $n$ in the millions and $m = 1$, the loss, so reverse mode wins by a factor of millions. Forward mode wins when there are few inputs and many outputs, such as the sensitivity of a whole simulated trajectory to one parameter. It also needs no stored graph, and it is the standard tool for Hessian-vector products, run forwards through a reverse pass. The fifth cell measures both.
+
+### How PyTorch does it
+
+PyTorch builds the graph while your code runs, called **define-by-run**. Every tensor made by an operation on a tensor with `requires_grad=True` carries a `grad_fn`, the backward node of the operation that made it, and each node's `next_functions` point to its parents' nodes. Tensors you create yourself are **leaves**; their node is an `AccumulateGrad`, which adds the incoming gradient to the tensor's `.grad`. Calling `backward()` runs the reverse topological walk in C++.
+
+Several everyday behaviours follow directly from the engine you will build:
+
+- `.grad` accumulates, so `optimizer.zero_grad()` clears it before each step; leaving it out adds every old gradient into the new one. Exercise 3 shows what that does to training, and also uses the same accumulation on purpose to simulate a larger batch.
+- After `backward()`, the saved forward values are freed to save memory, so a second backward through the same graph needs `retain_graph=True`.
+- `torch.no_grad()` and `.detach()` stop the recording, for evaluation and for values that should be treated as constants.
+- Changing a saved tensor in place, such as `x.add_(1)`, would corrupt the backward pass. Every tensor has a version counter, and PyTorch raises an error if a saved tensor has changed.
+- With `create_graph=True`, the backward pass itself is recorded, so it can be differentiated again for second derivatives.
+- `torch.autograd.Function` adds a new operation with a forward and a hand-written backward, exactly like adding a method to the engine here. The straight-through estimator of D19 is one.
+
+JAX and `torch.func` take another view. Instead of recording a graph as a side effect, they transform functions: `grad(f)` is a new function that returns the gradient of `f`, and `jvp` and `vmap` give forward mode and automatic batching. Underneath it is the same chain rule, in reverse or forward mode.
+
+## <span class="sec-tag">The code</span>Two engines and a forward mode, from scratch
+
+These cells share one namespace and must run in order. Timings depend on your machine and on this browser's slower NumPy, so yours will not match ours, but every other number should match or differ by at most a digit or two in the last training runs.
+
+<Run title="1. A scalar autograd engine">
+
+```python
+import math
+import numpy as np
+import matplotlib.pyplot as plt
+
+class Value:
+    """A number that remembers how it was made, so that gradients can flow back through it."""
+    def __init__(self, data, parents=(), op=""):
+        self.data, self.grad = float(data), 0.0
+        self.parents, self.op = parents, op
+        self._backward = lambda: None             # set by the operation that made this Value
+
+    def __repr__(self):
+        return f"Value(data={self.data:.4f}, grad={self.grad:.4f})"
+
+    # every operation computes its output and records how to send the output's gradient back
+    def __add__(self, other):
+        other = other if isinstance(other, Value) else Value(other)
+        out = Value(self.data + other.data, (self, other), "+")
+        def _backward():
+            self.grad += out.grad                 # d(a+b)/da = 1
+            other.grad += out.grad                # d(a+b)/db = 1
+        out._backward = _backward
+        return out
+
+    def __mul__(self, other):
+        other = other if isinstance(other, Value) else Value(other)
+        out = Value(self.data * other.data, (self, other), "*")
+        def _backward():
+            self.grad += other.data * out.grad    # d(ab)/da = b
+            other.grad += self.data * out.grad    # d(ab)/db = a
+        out._backward = _backward
+        return out
+
+    def __pow__(self, k):                         # k is a plain number
+        out = Value(self.data ** k, (self,), f"**{k}")
+        def _backward():
+            self.grad += k * self.data ** (k - 1) * out.grad
+        out._backward = _backward
+        return out
+
+    def exp(self):
+        out = Value(math.exp(self.data), (self,), "exp")
+        def _backward():
+            self.grad += out.data * out.grad      # d(e^a)/da = e^a, already computed
+        out._backward = _backward
+        return out
+
+    def log(self):
+        out = Value(math.log(self.data), (self,), "log")
+        def _backward():
+            self.grad += out.grad / self.data
+        out._backward = _backward
+        return out
+
+    def tanh(self):
+        t = math.tanh(self.data)
+        out = Value(t, (self,), "tanh")
+        def _backward():
+            self.grad += (1 - t * t) * out.grad
+        out._backward = _backward
+        return out
+
+    def relu(self):
+        out = Value(max(self.data, 0.0), (self,), "relu")
+        def _backward():
+            self.grad += (self.data > 0) * out.grad
+        out._backward = _backward
+        return out
+
+    # the rest are built from the operations above
+    def __neg__(self): return self * -1
+    def __sub__(self, other): return self + (-other)
+    def __truediv__(self, other): return self * other ** -1
+    def __radd__(self, other): return self + other
+    def __rmul__(self, other): return self * other
+    def __rsub__(self, other): return (-self) + other
+    def __rtruediv__(self, other): return Value(other) * self ** -1
+
+    def backward(self):
+        order = topological_order(self)
+        self.grad = 1.0                           # d(output)/d(output)
+        for v in reversed(order):                 # every node after all the nodes that use it
+            v._backward()
+        return order
+
+def topological_order(root):
+    """Every node after all of its parents (inputs). Iterative, so deep graphs do not hit Python's recursion limit."""
+    order, seen, stack = [], set(), [(root, False)]
+    while stack:
+        v, parents_done = stack.pop()
+        if parents_done:
+            order.append(v); continue
+        if v in seen: continue
+        seen.add(v); stack.append((v, True))
+        for p in v.parents:
+            if p not in seen: stack.append((p, False))
+    return order
+
+# f(x, y) = tanh(x*y + x^2) * e^y, with x used twice
+x, y = Value(0.5), Value(-1.2)
+a = x * y
+b = x ** 2
+s = a + b
+c = s.tanh()
+e = y.exp()
+f = c * e
+order = f.backward()
+print(f"f = {f.data:.6f}")
+print(f"autograd:  df/dx = {x.grad:.6f}   df/dy = {y.grad:.6f}")
+
+# check against the derivative worked out by hand
+u = 0.5 * -1.2 + 0.5 ** 2; sech2 = 1 - math.tanh(u) ** 2
+print(f"by hand:   df/dx = {sech2 * (-1.2 + 2 * 0.5) * math.exp(-1.2):.6f}   "
+      f"df/dy = {sech2 * 0.5 * math.exp(-1.2) + math.tanh(u) * math.exp(-1.2):.6f}")
+
+# and against finite differences, which need nothing but the function
+def fx(xv, yv): return math.tanh(xv * yv + xv ** 2) * math.exp(yv)
+h = 1e-6
+print(f"numerical: df/dx = {(fx(0.5 + h, -1.2) - fx(0.5 - h, -1.2)) / (2 * h):.6f}   "
+      f"df/dy = {(fx(0.5, -1.2 + h) - fx(0.5, -1.2 - h)) / (2 * h):.6f}")
+
+print("\nthe graph, in the order backward visits it (output first):")
+names = {id(v): n for v, n in ((x, "x"), (y, "y"), (a, "a"), (b, "b"), (s, "s"), (c, "c"), (e, "e"), (f, "f"))}
+for v in reversed(order):
+    label = names.get(id(v), "")
+    ins = ", ".join(names.get(id(p), f"{p.data:g}") for p in v.parents)
+    print(f"  {label:2s} {v.op or 'input':6s} ({ins:8s}) data {v.data:9.5f}   grad {v.grad:9.5f}")
+
+# draw it, inputs on the left
+where = {"y": (0, 1.0), "x": (0, -1.0), "e": (2.2, 1.6), "a": (2.2, 0), "b": (2.2, -1.6),
+         "s": (4.4, -0.8), "c": (6.6, -0.8), "f": (8.8, 0.4)}
+pos = {id(v): where[names[id(v)]] for v in order}
+fig, ax = plt.subplots(figsize=(10, 3.4))
+for v in order:
+    for p in v.parents:
+        (x0, y0), (x1, y1) = pos[id(p)], pos[id(v)]
+        ax.annotate("", (x1 - 0.75, y1), (x0 + 0.75, y0), arrowprops=dict(arrowstyle="->", color="gray"))
+for v in order:
+    px, py = pos[id(v)]
+    label = names[id(v)]
+    ax.text(px, py, f"{label}  {v.op or 'input'}\ndata {v.data:.3f}\ngrad {v.grad:.3f}", ha="center", va="center",
+            fontsize=8, bbox=dict(boxstyle="round", fc="tab:blue" if not v.parents else "white", alpha=0.25 if not v.parents else 1, ec="tab:blue"))
+ax.set_xlim(-1, 9.8); ax.set_ylim(-2.4, 2.4); ax.axis("off")
+ax.set_title("forward pass left to right; gradients flow right to left", fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`Value` wraps one number. Besides `data` it holds `grad`, the gradient of the final output with respect to it, starting at 0; `parents`, the Values it was made from; `op`, for printing; and `_backward`, a small function that applies the local rule from the table. Each operation makes a new Value, records its parents and attaches the rule, written with `+=`. Subtraction, division and the reversed operations such as `2 - v` are built from the others, so they need no rules of their own.
+
+`backward` gets the nodes in topological order from `topological_order`, sets the output's gradient to 1 and calls every `_backward` in reverse. The depth-first search there keeps an explicit stack of (node, parents done) pairs: a node is pushed twice, once to visit its parents and once, after them, to be added to the list.
+
+All three methods agree to six decimals: $\partial f / \partial x = -0.053423$ and $\partial f / \partial y = 0.032243$. The listing shows the graph in the order backward visits it, with the adjoints of the theory: $\bar c = 0.301 = e$, and $\bar s = \bar a = \bar b = 0.267$. $x$ receives two contributions, $0.267 \times y$ through $a$ and $0.267 \times 2x$ through $b$, which add to $-0.0534$. The picture draws the same graph, with every node's value and gradient.
+
+<Run title="2. Getting it wrong, and checking it">
+
+```python
+# Two ways to get backpropagation wrong, both silent: a wrong order, and overwriting instead of adding.
+def naive_backward(v):
+    """Wrong: call each node's _backward as soon as one path reaches it, then recurse."""
+    v._backward()
+    for p in v.parents: naive_backward(p)
+
+def build():                                   # f = a^2 + a with a = x*y, so df/dx = (2a + 1) y
+    x, y = Value(1.5), Value(2.0)
+    a = x * y
+    return x, y, a * a + a
+
+x, y, f = build(); f.backward()
+print(f"correct, topological order:  df/dx = {x.grad:.2f}   (by hand (2a + 1) y = {(2 * 3.0 + 1) * 2.0:.2f})")
+x, y, f = build(); f.grad = 1.0; naive_backward(f)
+print(f"naive recursion:             df/dx = {x.grad:.2f}   (a passed its gradient on 3 times, once per path)")
+
+# what if _backward overwrote the gradient with = instead of adding with +=?
+x = Value(3.0); g = x * x
+def overwrite():                               # the same rule as __mul__, written with =
+    g.parents[0].grad = g.parents[1].data * g.grad
+    g.parents[1].grad = g.parents[0].data * g.grad
+g._backward = overwrite; g.backward()
+print(f"x*x with = instead of +=:    d/dx = {x.grad:.2f}   (should be 2x = 6.00)")
+
+# Finite differences: how small should h be?
+fn = lambda t: math.exp(t) * math.sin(3 * t)
+exact = lambda t: math.exp(t) * (math.sin(3 * t) + 3 * math.cos(3 * t))
+hs = 10.0 ** np.arange(-15, 0.5, 0.25)
+fwd = [abs((fn(1 + h) - fn(1)) / h - exact(1)) for h in hs]
+cen = [abs((fn(1 + h) - fn(1 - h)) / (2 * h) - exact(1)) for h in hs]
+print(f"\nforward difference  (f(x+h) - f(x)) / h:        smallest error {min(fwd):.1e} at h = {hs[np.argmin(fwd)]:.0e}")
+print(f"central difference  (f(x+h) - f(x-h)) / 2h:     smallest error {min(cen):.1e} at h = {hs[np.argmin(cen)]:.0e}")
+
+def grad_check(fn, values, h=1e-6):
+    """Compare autograd with central differences for every input; return the largest relative error."""
+    vs = [Value(v) for v in values]; out = fn(*vs); out.backward()
+    worst = 0.0
+    for i, v in enumerate(values):
+        up = list(values); up[i] = v + h; dn = list(values); dn[i] = v - h
+        num = (fn(*map(Value, up)).data - fn(*map(Value, dn)).data) / (2 * h)
+        worst = max(worst, abs(num - vs[i].grad) / max(1e-12, abs(num) + abs(vs[i].grad)))
+    return worst
+
+tests = {"a / b - b ** 3": (lambda a, b: a / b - b ** 3, [1.3, -0.7]),
+         "log(a * a + 1) * exp(-b)": (lambda a, b: (a * a + 1).log() * (-b).exp(), [0.4, 2.0]),
+         "relu(a - b) * tanh(a * b)": (lambda a, b: (a - b).relu() * (a * b).tanh(), [1.1, 0.3]),
+         "2 - 3 / a + a * b": (lambda a, b: 2 - 3 / a + a * b, [0.8, -1.5])}
+print("\ngradient check, largest relative error over all inputs:")
+for name, (fn_, vals) in tests.items():
+    print(f"  {name:28s} {grad_check(fn_, vals):.1e}")
+
+fig, ax = plt.subplots(figsize=(7, 3.2))
+ax.loglog(hs, fwd, "o-", ms=3, label="forward difference: error ~ h, plus rounding / h")
+ax.loglog(hs, cen, "s-", ms=3, label="central difference: error ~ h², plus rounding / h")
+ax.set_xlabel("step h"); ax.set_ylabel("error in the derivative"); ax.legend(fontsize=8)
+ax.set_title("too large a step is inaccurate; too small a step drowns in rounding error", fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The first part breaks the two rules of the theory on purpose. `naive_backward` calls a node's rule as soon as one path reaches it and then recurses into its parents. For $f = a^2 + a$ with $a = x y$, the node $a$ is reached three times, once through the sum and twice through the product, and each time it passes on everything it has collected so far, so $x$ ends up with 42 instead of 14. Replacing `+=` with `=` in the product's rule makes $x \cdot x$ report a derivative of 3 instead of 6: the second factor's contribution overwrites the first. Neither bug raises an error; both give a plausible number.
+
+The second part measures finite differences for $e^t \sin 3t$ at $t = 1$. The plot shows the two straight lines of the theory meeting: on the right the error falls as $h$ shrinks, by a factor of 10 per factor of 10 in $h$ for the forward difference and 100 for the central one; on the left rounding error grows as $1/h$. The best forward difference, at $h = 10^{-8}$, is wrong by $4.9 \times 10^{-8}$; the best central difference, at $h = 3 \times 10^{-6}$, by $5.7 \times 10^{-11}$.
+
+`grad_check` compares the engine with central differences on four expressions that use every operation, including division and subtraction built from other rules. Every relative error is around $10^{-10}$ to $10^{-11}$, which is what a correct rule gives. Exercise 1 shows what a wrong one gives.
+
+<Run title="3. Training a network with Values">
+
+```python
+import random, time
+from sklearn.datasets import make_moons
+
+class Neuron:
+    def __init__(self, n_in, act=True):
+        self.w = [Value(random.gauss(0, 1) / math.sqrt(n_in)) for _ in range(n_in)]
+        self.b = Value(0.0); self.act = act
+    def __call__(self, xs):
+        s = sum((wi * xi for wi, xi in zip(self.w, xs)), self.b)
+        return s.tanh() if self.act else s
+    def parameters(self): return self.w + [self.b]
+
+class Layer:
+    def __init__(self, n_in, n_out, act=True): self.neurons = [Neuron(n_in, act) for _ in range(n_out)]
+    def __call__(self, xs): return [n(xs) for n in self.neurons]
+    def parameters(self): return [p for n in self.neurons for p in n.parameters()]
+
+class MLP:
+    def __init__(self, sizes):
+        self.layers = [Layer(a, b, act=(i < len(sizes) - 2)) for i, (a, b) in enumerate(zip(sizes[:-1], sizes[1:]))]
+    def __call__(self, xs):
+        for layer in self.layers: xs = layer(xs)
+        return xs[0]
+    def parameters(self): return [p for l in self.layers for p in l.parameters()]
+
+random.seed(0)
+Xm, ym = make_moons(100, noise=0.1, random_state=0)
+ym = 2 * ym - 1                                       # labels -1 and +1
+model = MLP([2, 8, 8, 1])
+params = model.parameters()
+print(f"network 2-8-8-1: {len(params)} parameters, each a Value")
+
+rng = np.random.default_rng(0); t0 = time.time(); history = []
+for step in range(300):
+    batch = rng.choice(100, 16, replace=False)
+    scores = [model(list(map(Value, Xm[i]))) for i in batch]
+    losses = [(1 + (-int(ym[i]) * s).exp()).log() for i, s in zip(batch, scores)]   # logistic loss
+    loss = sum(losses) * (1 / len(batch))
+    for p in params: p.grad = 0.0                      # gradients add up, so clear them first
+    nodes = len(loss.backward())
+    lr = 0.5 if step < 200 else 0.1
+    for p in params: p.data -= lr * p.grad
+    history.append(loss.data)
+    if step in (0, 99, 199, 299):
+        print(f"step {step + 1:3d}: loss {loss.data:.3f}")
+elapsed = time.time() - t0
+
+# Read the trained weights out of the Values and run the network in NumPy, for the whole grid at once
+def numpy_forward(model, P):
+    A = P
+    for k, layer in enumerate(model.layers):
+        W = np.array([[w.data for w in n.w] for n in layer.neurons]).T
+        b = np.array([n.b.data for n in layer.neurons])
+        A = A @ W + b
+        if k < len(model.layers) - 1: A = np.tanh(A)
+    return A[:, 0]
+
+acc = (np.sign(numpy_forward(model, Xm)) == ym).mean()
+print(f"\ntraining accuracy {acc:.0%}; every step built and walked a graph of {nodes:,} Values")
+print(f"300 steps took {elapsed:.1f} s, about {elapsed / 300 / 16 * 1e3:.2f} ms per example")
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.4))
+g1, g2 = np.meshgrid(np.linspace(-1.6, 2.6, 200), np.linspace(-1.1, 1.6, 150))
+Z = numpy_forward(model, np.c_[g1.ravel(), g2.ravel()]).reshape(g1.shape)
+axes[0].contourf(g1, g2, Z > 0, levels=1, cmap="coolwarm", alpha=0.25)
+axes[0].contour(g1, g2, Z, levels=[0], colors="k", linewidths=1)
+axes[0].scatter(Xm[:, 0], Xm[:, 1], c=ym, cmap="coolwarm", s=14, edgecolor="k", linewidth=0.3)
+axes[0].set_title("decision boundary learned with the scalar engine", fontsize=9)
+axes[1].plot(history, color="tab:blue"); axes[1].set_xlabel("step"); axes[1].set_ylabel("loss (batch of 16)")
+axes[1].set_title("training loss", fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`Neuron`, `Layer` and `MLP` are ordinary Python classes whose weights are Values, so a forward pass through the network records its own graph. The network is 2-8-8-1 with tanh in the hidden layers: 105 parameters, each a Value. The data are the two moons from the classification lessons, with labels $-1$ and $+1$, and the loss is the logistic loss $\log(1 + e^{-y s})$, written with the engine's own exp and log.
+
+The training loop is the one PyTorch users write every day: build the loss, clear every gradient, call `backward`, and move each weight a step against its gradient. With batches of 16 the loss falls from 0.504 to 0.061 in 300 steps, with plenty of noise along the way (at step 200 it is 0.125, higher than at step 100). The network classifies all 100 training points correctly, and the decision boundary curls between the moons.
+
+The last lines show the cost. Every step builds and walks a graph of 3,324 Values, one Python object for every addition and multiplication. In our run in ordinary Python the 300 steps took about 5.5 seconds, a little over a millisecond per example; in the browser it is a few times slower. That is the price of treating every number separately, and the next cell removes it.
+
+<Run title="4. A tensor engine">
+
+```python
+from sklearn.datasets import load_digits
+
+def unbroadcast(g, shape):
+    # NumPy stretched a smaller array to fit; the gradient for it is the sum over the stretched axes
+    while g.ndim > len(shape): g = g.sum(axis=0)
+    for ax, n in enumerate(shape):
+        if n == 1 and g.shape[ax] != 1: g = g.sum(axis=ax, keepdims=True)
+    return g
+
+class Tensor:
+    def __init__(self, data, parents=(), op=""):
+        self.data = np.asarray(data, dtype=float)
+        self.grad = np.zeros_like(self.data)
+        self.parents, self.op, self._backward = parents, op, lambda: None
+
+    def __add__(self, other):
+        other = other if isinstance(other, Tensor) else Tensor(other)
+        out = Tensor(self.data + other.data, (self, other), "+")
+        def _backward():
+            self.grad += unbroadcast(out.grad, self.data.shape)
+            other.grad += unbroadcast(out.grad, other.data.shape)
+        out._backward = _backward
+        return out
+
+    def __mul__(self, other):
+        other = other if isinstance(other, Tensor) else Tensor(other)
+        out = Tensor(self.data * other.data, (self, other), "*")
+        def _backward():
+            self.grad += unbroadcast(out.grad * other.data, self.data.shape)
+            other.grad += unbroadcast(out.grad * self.data, other.data.shape)
+        out._backward = _backward
+        return out
+
+    def __matmul__(self, other):
+        out = Tensor(self.data @ other.data, (self, other), "@")
+        def _backward():
+            self.grad += out.grad @ other.data.T          # dL/dA = G Bᵀ
+            other.grad += self.data.T @ out.grad          # dL/dB = Aᵀ G
+        out._backward = _backward
+        return out
+
+    def relu(self):
+        out = Tensor(np.maximum(self.data, 0), (self,), "relu")
+        def _backward(): self.grad += out.grad * (self.data > 0)
+        out._backward = _backward
+        return out
+
+    def tanh(self):
+        t = np.tanh(self.data)
+        out = Tensor(t, (self,), "tanh")
+        def _backward(): self.grad += out.grad * (1 - t ** 2)
+        out._backward = _backward
+        return out
+
+    def sum(self):
+        out = Tensor(self.data.sum(), (self,), "sum")
+        def _backward(): self.grad += out.grad * np.ones_like(self.data)
+        out._backward = _backward
+        return out
+
+    def cross_entropy(self, labels):
+        # mean of -log softmax(logits)[label], with the fused gradient (softmax - onehot) / N
+        z = self.data - self.data.max(axis=1, keepdims=True)
+        logp = z - np.log(np.exp(z).sum(axis=1, keepdims=True))
+        n = len(labels)
+        out = Tensor(-logp[np.arange(n), labels].mean(), (self,), "xent")
+        def _backward():
+            g = np.exp(logp); g[np.arange(n), labels] -= 1
+            self.grad += out.grad * g / n
+        out._backward = _backward
+        return out
+
+    def backward(self):
+        order = topological_order(self)                # the same helper as the scalar engine
+        self.grad = np.ones_like(self.data)
+        for node in reversed(order): node._backward()
+
+# Gradient check: every entry of every input, by central differences
+def tensor_check(fn, arrays, h=1e-6):
+    ts = [Tensor(a.copy()) for a in arrays]
+    fn(*ts).backward()
+    worst = 0.0
+    for k, a in enumerate(arrays):
+        num = np.zeros_like(a)
+        for idx in np.ndindex(a.shape):
+            up, down = [x.copy() for x in arrays], [x.copy() for x in arrays]
+            up[k][idx] += h; down[k][idx] -= h
+            num[idx] = (fn(*map(Tensor, up)).data - fn(*map(Tensor, down)).data) / (2 * h)
+        worst = max(worst, np.abs(num - ts[k].grad).max() / (np.abs(num).max() + 1e-12))
+    return worst
+
+r = np.random.default_rng(1)
+A, B, c = r.normal(size=(4, 3)), r.normal(size=(3, 5)), r.normal(size=(5,))
+labels = np.array([0, 4, 2, 1])
+tests = {
+    "(A @ B + c).tanh().sum()       (c broadcast over rows)": lambda A, B, c: ((A @ B) + c).tanh().sum(),
+    "((A @ B) * c).relu().sum()": lambda A, B, c: ((A @ B) * c).relu().sum(),
+    "cross_entropy(A @ B + c)": lambda A, B, c: ((A @ B) + c).cross_entropy(labels),
+}
+for name, fn in tests.items():
+    print(f"{name:55s} relative error {tensor_check(fn, [A, B, c]):.1e}")
+
+# Train a 64-64-10 network on handwritten digits with the tensor engine
+digits = load_digits()
+X = digits.data / 16.0; y = digits.target
+perm = np.random.default_rng(0).permutation(len(X))
+Xtr, ytr, Xte, yte = X[perm[:1500]], y[perm[:1500]], X[perm[1500:]], y[perm[1500:]]
+rng = np.random.default_rng(0)
+W1 = Tensor(rng.normal(size=(64, 64)) * np.sqrt(2 / 64)); b1 = Tensor(np.zeros(64))
+W2 = Tensor(rng.normal(size=(64, 10)) * np.sqrt(1 / 64)); b2 = Tensor(np.zeros(10))
+net = [W1, b1, W2, b2]
+forward = lambda xb: ((Tensor(xb) @ W1) + b1).relu() @ W2 + b2
+
+t0 = time.time(); seen = 0; test_acc = []
+for epoch in range(20):
+    order = rng.permutation(len(Xtr))
+    for s in range(0, len(Xtr), 32):
+        idx = order[s:s + 32]
+        loss = forward(Xtr[idx]).cross_entropy(ytr[idx])
+        for p in net: p.grad = np.zeros_like(p.data)
+        loss.backward()
+        for p in net: p.data -= 0.1 * p.grad
+        seen += len(idx)
+    test_acc.append((forward(Xte).data.argmax(1) == yte).mean())
+    if epoch in (0, 4, 19):
+        acc = test_acc[-1]
+        print(f"epoch {epoch + 1:2d}: last batch loss {loss.data:.3f}, test accuracy {acc:.1%}")
+t_tensor = (time.time() - t0) / seen
+
+# The same moons network as before, rebuilt from the same starting weights and trained on the same batches
+random.seed(0); fresh = MLP([2, 8, 8, 1])          # identical start to the scalar run
+V = []
+for layer in fresh.layers:
+    V.append(Tensor(np.array([[w.data for w in n.w] for n in layer.neurons]).T))
+    V.append(Tensor([n.b.data for n in layer.neurons]))
+rng = np.random.default_rng(0)
+Ym = ym.reshape(-1, 1).astype(float)
+t0 = time.time()
+for step in range(300):
+    batch = rng.choice(100, 16, replace=False)
+    h = ((Tensor(Xm[batch]) @ V[0]) + V[1]).tanh()
+    h = ((h @ V[2]) + V[3]).tanh()
+    s = (h @ V[4]) + V[5]
+    m = s.data * Ym[batch]                                     # loss = mean log(1 + exp(-y s))
+    loss = Tensor(np.log1p(np.exp(-m)).mean(), (s,), "logistic")
+    def _backward(s=s, m=m, loss=loss, yb=Ym[batch]):
+        s.grad += loss.grad * (-yb / (1 + np.exp(m))) / len(yb)
+    loss._backward = _backward
+    for p in V: p.grad = np.zeros_like(p.data)
+    loss.backward()
+    for p in V: p.data -= (0.5 if step < 200 else 0.1) * p.grad
+t_moons = (time.time() - t0) / (300 * 16)
+hm = np.tanh(np.tanh(Xm @ V[0].data + V[1].data) @ V[2].data + V[3].data) @ V[4].data + V[5].data
+moons_acc = (np.sign(hm[:, 0]) == ym).mean()
+print(f"\nmoons net, same 300 steps with tensors: training accuracy {moons_acc:.0%}")
+print(f"scalar run final loss {history[-1]:.6f}, tensor run final loss {loss.data:.6f}")
+print(f"tensor engine {t_moons * 1e6:.0f} µs per example,"
+      f" scalar engine {elapsed / 4800 * 1e6:.0f} µs, so {elapsed / 4800 / t_moons:.0f} times faster")
+print(f"digits net (64-64-10, {64*64+64+64*10+10:,} parameters): {t_tensor * 1e6:.0f} µs per example")
+
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 3.4))
+a1.plot(range(1, 21), np.array(test_acc) * 100, "o-", ms=4)
+a1.set_xticks([1, 5, 10, 15, 20]); a1.set_xlabel("epoch"); a1.set_ylabel("test accuracy (%)")
+a1.set_title("digits, 64-64-10 network, tensor engine")
+names = ["scalar engine\n(moons net)", "tensor engine\n(moons net)", "tensor engine\n(digits net)"]
+times = [elapsed / 4800 * 1e6, t_moons * 1e6, t_tensor * 1e6]
+a2.bar(names, times, color=["C1", "C0", "C0"]); a2.set_yscale("log"); a2.set_ylim(1, max(times) * 4)
+for i, t in enumerate(times): a2.text(i, t * 1.15, f"{t:,.0f} µs", ha="center")
+a2.set_ylabel("time per training example (µs, log scale)")
+a2.set_title("one graph node per number vs one per array")
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`Tensor` is the same engine with NumPy arrays in place of numbers. Its rules are the array rules of the theory: `@` uses $\bar Y B^\top$ and $A^\top \bar Y$; `+` and `*` call `unbroadcast`, which sums the gradient over any axis that NumPy stretched; and `cross_entropy` is the fused softmax cross-entropy, with the gradient $(p - \text{one-hot}) / N$. It even reuses `topological_order` from the first cell, since that only needs each node's parents.
+
+`tensor_check` checks every entry of every input by central differences. The three tests cover a matrix product, broadcasting of a bias over rows, an elementwise product with a broadcast vector, both activations and the cross-entropy; all three relative errors are around $10^{-10}$.
+
+The digits network, 64-64-10 with ReLU, has 4,810 parameters, 46 times as many as the moons network. Trained with the engine for 20 epochs of plain gradient descent, it reaches 96.3% on the 297 test digits, a little below the Adam-trained networks of earlier lessons but from a hundred lines of our own code.
+
+The last part is the fair comparison. The moons network is rebuilt from the same random starting weights as in cell 3, and trained on the same batches, but as three layers of tensor operations. The final loss agrees with the scalar run to six decimals, 0.061160, so both engines computed the same gradients at every step. In our ordinary-Python run, the tensor version took about 7 µs per example against about 1,000 µs: more than 100 times faster, for exactly the same arithmetic. The difference is that each node now does a whole layer's work in compiled code, instead of one multiplication in Python. That is the whole reason PyTorch's engine works on tensors, and why it is written in C++.
+
+<Run title="5. Forward mode with dual numbers">
+
+```python
+class Dual:
+    # a number a + b·ε with ε² = 0: "val" carries the value, "dot" carries the derivative along one direction
+    def __init__(self, val, dot=0.0): self.val, self.dot = val, dot
+    def __add__(self, o):
+        o = o if isinstance(o, Dual) else Dual(o)
+        return Dual(self.val + o.val, self.dot + o.dot)
+    def __mul__(self, o):
+        o = o if isinstance(o, Dual) else Dual(o)
+        return Dual(self.val * o.val, self.dot * o.val + self.val * o.dot)     # product rule
+    def __pow__(self, k): return Dual(self.val ** k, k * self.val ** (k - 1) * self.dot)
+    def exp(self): e = math.exp(self.val); return Dual(e, e * self.dot)
+    def log(self): return Dual(math.log(self.val), self.dot / self.val)
+    def tanh(self): t = math.tanh(self.val); return Dual(t, (1 - t * t) * self.dot)
+    def __neg__(self): return self * -1
+    def __sub__(self, o): return self + (-o)
+    def __radd__(self, o): return self + o
+    def __rmul__(self, o): return self * o
+
+# The expression from the first cell, f = tanh(x·y + x²)·exp(y), pushed forward once per input
+def f_expr(x, y): return (x * y + x ** 2).tanh() * y.exp()
+for name, seeds in [("x", (1.0, 0.0)), ("y", (0.0, 1.0))]:
+    out = f_expr(Dual(0.5, seeds[0]), Dual(-1.2, seeds[1]))
+    print(f"forward mode, seed d{name} = 1: f = {out.val:.6f}, df/d{name} = {out.dot:.6f}")
+
+# A function of n inputs and one output: forward mode needs n passes, reverse mode needs one
+def g(w):
+    n = len(w)
+    return sum(((w[i] * w[(i + 1) % n]).tanh() + (w[i] ** 2 * -0.5).exp() for i in range(n)), 0.0)
+
+rng = np.random.default_rng(0)
+sizes, fwd_t, rev_t = [10, 20, 50, 100, 200], [], []
+for n in sizes:
+    w0 = rng.normal(size=n)
+    t0 = time.time()
+    grad_fwd = [g([Dual(w0[j], 1.0 if j == i else 0.0) for j in range(n)]).dot for i in range(n)]
+    fwd_t.append(time.time() - t0)
+    t0 = time.time()
+    wv = [Value(v) for v in w0]; out = g(wv); out.backward()
+    rev_t.append(time.time() - t0)
+    gap = max(abs(a - b.grad) for a, b in zip(grad_fwd, wv))
+    print(f"n = {n:3d}: forward mode {n:3d} passes {fwd_t[-1] * 1e3:6.1f} ms, reverse mode 1 pass"
+          f" {rev_t[-1] * 1e3:5.1f} ms, largest difference {gap:.0e}")
+
+# The other way round: one input, many outputs. One forward pass gives every derivative
+t = Dual(0.7, 1.0)
+outs = [(t * k).tanh() * (t * -0.1 * k).exp() for k in range(1, 51)]
+print(f"\none input, 50 outputs: one forward pass gives all 50 derivatives,"
+      f" for example d/dt of output 10 = {outs[9].dot:.6f}")
+tv = Value(0.7); o10 = (tv * 10).tanh() * (tv * -1.0).exp(); o10.backward()
+print(f"reverse mode would need one backward pass per output; output 10 alone gives {tv.grad:.6f}")
+
+fig, ax = plt.subplots(figsize=(6.4, 3.6))
+ax.plot(sizes, np.array(fwd_t) * 1e3, "o-", label="forward mode (one pass per input)")
+ax.plot(sizes, np.array(rev_t) * 1e3, "s-", label="reverse mode (one backward pass)")
+ax.set_xscale("log"); ax.set_yscale("log"); ax.set_xticks(sizes); ax.set_xticklabels(sizes)
+ax.set_xlabel("number of inputs n"); ax.set_ylabel("time for the full gradient (ms)")
+ax.set_title("gradient of one output: n passes against one"); ax.legend()
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`Dual` carries a value and a derivative, `val` and `dot`, and each operation applies the rule $g(a + b\varepsilon) = g(a) + g'(a)\, b\, \varepsilon$: the product rule for `*`, $e^a$ for exp, $1 - \tanh^2 a$ for tanh. There is no graph, no topological order and nothing stored. Seeding $x$ with derivative 1 and $y$ with 0 gives $\partial f / \partial x = -0.053423$; seeding $y$ gives $0.032243$, the same as the first cell. Each input needed its own pass.
+
+That is the cost the second part measures, for a function of $n$ inputs and one output. Forward mode needs $n$ passes, each as long as the function, so its time grows like $n^2$: in our run 65 ms at $n = 200$, four times as much each time $n$ doubles. Reverse mode needs one pass, whose time grows like $n$, and at $n = 200$ took a few milliseconds. Both give the same gradient to about $10^{-16}$. A neural network is this case with $n$ in the millions, so the ratio would be millions.
+
+The last part turns the problem round: one input $t$ and 50 outputs. One forward pass gives all 50 derivatives together, while reverse mode would need a separate backward pass for each output. For output 10 both give $-0.496568$.
+## <span class="sec-tag">PyTorch</span>The same engine, industrial strength
+
+PyTorch does not run in the browser, so this is for your own computer (`pip install torch`). The script repeats the first cell's expression and prints PyTorch's recorded graph, which has the same shape as ours: a `MulBackward0` at the top, `TanhBackward0` and `ExpBackward0` below it, and `AccumulateGrad` nodes at the leaves, printed here as `leaf x` and `leaf y`. Then it shows the behaviours of the theory one at a time: accumulation into `.grad`, the freed graph, `no_grad`, a custom operation with its own backward rule, `gradcheck`, a second derivative, the function transforms of `torch.func`, and the version counter that catches an in-place change.
+
+```python
+import torch
+from torch.autograd import gradcheck
+from torch.func import grad, jvp, vmap
+
+# 1. The expression from the first cell. PyTorch records each operation as it runs
+x = torch.tensor(0.5, requires_grad=True)
+y = torch.tensor(-1.2, requires_grad=True)
+f = torch.tanh(x * y + x ** 2) * torch.exp(y)
+f.backward()
+print(f"f = {f.item():.6f}, df/dx = {x.grad.item():.6f}, df/dy = {y.grad.item():.6f}")
+
+# The recorded graph: each result points at the backward function that made it
+names = {id(x): "x", id(y): "y"}
+def show(node, depth=0):
+    if type(node).__name__ == "AccumulateGrad":         # a leaf: the gradient is stored here
+        print("  " * depth + "leaf " + names[id(node.variable)]); return
+    print("  " * depth + type(node).__name__)
+    for child, _ in node.next_functions:
+        if child is not None: show(child, depth + 1)
+show(f.grad_fn)
+
+# 2. Gradients add up across backward calls, which is why training loops clear them
+w = torch.tensor(3.0, requires_grad=True)
+for _ in range(3):
+    (w ** 2).backward()
+print(f"\nafter three backward calls w.grad = {w.grad.item()} (2w = 6, added three times)")
+w.grad = None                       # what optimizer.zero_grad() does
+(w ** 2).backward(); print(f"after clearing and one call: {w.grad.item()}")
+
+# 3. A graph is freed after backward unless you ask to keep it
+z = (w * 2).exp()
+z.backward(retain_graph=True); z.backward()
+try:
+    q = (w * 2).exp(); q.backward(); q.backward()
+except RuntimeError as e:
+    print("second backward without retain_graph:", str(e).split(".")[0])
+
+# 4. no_grad and detach: no graph is recorded
+with torch.no_grad():
+    u = w * 2
+print(f"under no_grad: requires_grad = {u.requires_grad}; detach: {(w * 2).detach().requires_grad}")
+
+# 5. A new operation with its own backward rule: the straight-through round from the efficiency lesson
+class RoundSTE(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x):
+        return torch.round(x)
+    @staticmethod
+    def backward(ctx, g):
+        return g                     # pretend rounding was the identity
+
+v = torch.tensor([0.3, 1.6, -2.4], requires_grad=True)
+(RoundSTE.apply(v) * torch.tensor([1.0, 2.0, 3.0])).sum().backward()
+print("straight-through gradient:", v.grad.tolist(), " (torch.round alone gives zeros)")
+
+# A smooth custom op, checked against finite differences by gradcheck (it wants float64)
+class Softplus(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x):
+        ctx.save_for_backward(x)     # keep what backward will need
+        return torch.log1p(torch.exp(x))
+    @staticmethod
+    def backward(ctx, g):
+        (x,) = ctx.saved_tensors
+        return g * torch.sigmoid(x)
+
+torch.manual_seed(0)
+xd = torch.randn(6, dtype=torch.float64, requires_grad=True)
+print("gradcheck on Softplus:", gradcheck(Softplus.apply, (xd,)))
+
+# 6. Derivatives of derivatives: keep the graph of the backward pass with create_graph
+t = torch.tensor(2.0, requires_grad=True)
+(d1,) = torch.autograd.grad(t ** 3, t, create_graph=True)
+(d2,) = torch.autograd.grad(d1, t)
+print(f"d/dt t^3 = {d1.item()}, d2/dt2 = {d2.item()}   (3t^2 = 12, 6t = 12 at t = 2)")
+
+# 7. torch.func: gradients and forward-mode products as plain functions
+def fxy(p): return torch.tanh(p[0] * p[1] + p[0] ** 2) * torch.exp(p[1])
+p = torch.tensor([0.5, -1.2])
+print("grad(f):", [round(v, 6) for v in grad(fxy)(p).tolist()])
+val, tangent = jvp(fxy, (p,), (torch.tensor([1.0, 0.0]),))
+print(f"jvp along x: f = {val.item():.6f}, df/dx = {tangent.item():.6f}   (forward mode, one pass)")
+per_example = vmap(grad(lambda w, xi: (w @ xi) ** 2), in_dims=(None, 0))
+print("per-example gradients, shape:", tuple(per_example(torch.ones(3), torch.randn(5, 3)).shape))
+
+# 8. Changing a tensor in place after the graph saved it is caught by a version counter
+a = torch.tensor([1.0, 2.0], requires_grad=True)
+b = a.exp()                          # exp saves its output for the backward pass
+b.add_(1)                            # ...which is now changed
+try:
+    b.sum().backward()
+except RuntimeError as e:
+    print("in-place change:", str(e).split(":")[0])
+```
+
+In our run the gradients matched the first cell to six decimals, $-0.053423$ and $0.032243$, both from `backward()` and from `torch.func.grad`, and the forward-mode `jvp` gave the same $\partial f / \partial x$ in one pass. Three calls to `backward()` on $w^2$ left `w.grad` at 18, three times $2w$; clearing it and calling once gave 6. The second backward without `retain_graph` failed because the saved values were already freed. `RoundSTE` passed the gradient straight through rounding, giving 1, 2 and 3 where `torch.round` alone gives zeros, and `gradcheck` confirmed the hand-written `Softplus` rule against finite differences in float64. With `create_graph=True` the backward pass was itself differentiable: $\tfrac{d}{dt} t^3 = 12$ and $\tfrac{d^2}{dt^2} t^3 = 12$ at $t = 2$. `vmap(grad(...))` gave one gradient per example, 5 rows of 3, without a loop. Finally, adding 1 in place to the output of `exp`, which `exp` saves for its backward rule, made `backward()` raise an error instead of returning a wrong gradient.
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="ag"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Two new operations
+
+Add `sigmoid` and `sin` to `Value`, each with its own backward rule, and check them with `grad_check` from cell 2 on expressions that combine them with other operations. Then give `sin` a rule with the wrong sign and see what the check reports.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex1: two new operations, each with its local derivative, checked by grad_check from cell 2
+def sigmoid(self):
+    s = 1 / (1 + math.exp(-self.data))
+    out = Value(s, (self,), "sigmoid")
+    def _backward(): self.grad += s * (1 - s) * out.grad          # σ' = σ(1 − σ)
+    out._backward = _backward
+    return out
+
+def sin(self):
+    out = Value(math.sin(self.data), (self,), "sin")
+    def _backward(): self.grad += math.cos(self.data) * out.grad  # sin' = cos
+    out._backward = _backward
+    return out
+
+Value.sigmoid, Value.sin = sigmoid, sin
+new_tests = {"sigmoid(a * b) + a": (lambda a, b: (a * b).sigmoid() + a, [0.7, -2.1]),
+             "sin(a) * sin(a * b)": (lambda a, b: a.sin() * (a * b).sin(), [1.3, 0.4]),
+             "sigmoid(sin(a) - b) ** 2": (lambda a, b: ((a.sin() - b).sigmoid()) ** 2, [2.0, 0.5])}
+for name, (fn_, vals) in new_tests.items():
+    print(f"{name:28s} relative error {grad_check(fn_, vals):.1e}")
+
+# A deliberately wrong rule is caught at once
+def bad_sin(self):
+    out = Value(math.sin(self.data), (self,), "sin")
+    def _backward(): self.grad += -math.cos(self.data) * out.grad   # wrong sign
+    out._backward = _backward
+    return out
+Value.sin = bad_sin
+print(f"{'with the wrong sign':28s} relative error {grad_check(lambda a, b: a.sin() * b, [1.3, 0.4]):.1e}")
+Value.sin = sin
+```
+
+In our run all three expressions passed with relative errors of $5.0 \times 10^{-11}$, $5.8 \times 10^{-11}$ and $2.8 \times 10^{-11}$, the same size as for the built-in operations. Both rules reuse a value from the forward pass: sigmoid uses its own output, $\sigma' = \sigma(1 - \sigma)$, and sin uses its input. With the wrong sign the relative error was 1.0, the largest this measure can give, since the two gradients had opposite signs. A wrong rule is never wrong in the tenth digit, so the check separates right from wrong cleanly.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Weight decay through the graph
+
+Weight decay (D6) adds $\lambda \sum w^2$ to the loss. Instead of writing its gradient by hand, add the penalty to the graph of the trained moons network with $\lambda = 0.01$, and check that the gradient of every weight grows by exactly $2 \lambda w$.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex2: weight decay as part of the graph. Its gradient should be exactly 2λw on top of the data gradient
+lam = 1e-2
+batch = np.arange(16)
+def data_loss():
+    scores = [model(list(map(Value, Xm[i]))) for i in batch]
+    return sum((1 + (-int(ym[i]) * s).exp()).log() for i, s in zip(batch, scores)) * (1 / len(batch))
+
+for p in params: p.grad = 0.0
+data_loss().backward()
+g_data = [p.grad for p in params]
+
+for p in params: p.grad = 0.0
+penalty = sum((p * p for p in params), Value(0.0)) * lam
+(data_loss() + penalty).backward()
+g_both = [p.grad for p in params]
+
+gap = max(abs((gb - gd) - 2 * lam * p.data) for gb, gd, p in zip(g_both, g_data, params))
+print(f"penalty {penalty.data:.4f}; largest difference between the extra gradient and 2λw: {gap:.1e}")
+big = max(params, key=lambda p: abs(p.data))
+print(f"largest weight {big.data:+.3f}: data gradient {g_data[params.index(big)]:+.5f},"
+      f" with decay {g_both[params.index(big)]:+.5f}, 2λw = {2 * lam * big.data:+.5f}")
+```
+
+In our run the penalty on the trained weights was 0.5303, and the extra gradient matched $2 \lambda w$ to within $10^{-17}$ for all 105 parameters, which is rounding error. The engine needed no special rule: the penalty is a sum of products, so it is just more of the graph. For the largest weight, $-3.078$, the data gradient was $+0.00855$ and the decay term $-0.06155$ was seven times larger, so decay would pull that weight towards zero far harder than the data push it outwards. That is how weight decay limits large weights.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Adding gradients on purpose, and by accident
+
+With the tensor engine, show that adding up the gradients of 4 batches of 8, each loss scaled by $\tfrac14$, gives exactly the gradient of one batch of 32. Then train a fresh digits network like cell 4's for 5 epochs, but never clear the gradients, and watch the test accuracy.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex3: gradient accumulation on purpose, and by accident
+rng3 = np.random.default_rng(5)
+idx = rng3.choice(len(Xtr), 32, replace=False)
+
+for p in net: p.grad = np.zeros_like(p.data)
+forward(Xtr[idx]).cross_entropy(ytr[idx]).backward()
+g_big = [p.grad.copy() for p in net]
+
+for p in net: p.grad = np.zeros_like(p.data)
+for part in np.split(idx, 4):                         # four batches of 8, gradients left to add up
+    (forward(Xtr[part]).cross_entropy(ytr[part]) * 0.25).backward()
+gap = max(np.abs(a - p.grad).max() for a, p in zip(g_big, net))
+print(f"4 accumulated batches of 8 against one batch of 32: largest difference {gap:.1e}")
+
+# Now train a fresh network the same way as cell 4, but never clear the gradients
+rng = np.random.default_rng(0)
+W1 = Tensor(rng.normal(size=(64, 64)) * np.sqrt(2 / 64)); b1 = Tensor(np.zeros(64))
+W2 = Tensor(rng.normal(size=(64, 10)) * np.sqrt(1 / 64)); b2 = Tensor(np.zeros(10))
+net = [W1, b1, W2, b2]
+for epoch in range(5):
+    order = rng.permutation(len(Xtr))
+    for s in range(0, len(Xtr), 32):
+        b = order[s:s + 32]
+        forward(Xtr[b]).cross_entropy(ytr[b]).backward()   # no zeroing: every old gradient is still there
+        for p in net: p.data -= 0.1 * p.grad
+    acc = (forward(Xte).data.argmax(1) == yte).mean()
+    print(f"epoch {epoch + 1}: test accuracy {acc:.1%}, size of W1's stored gradient {np.abs(W1.grad).max():.1f}")
+```
+
+In our run the accumulated gradient matched the batch of 32 to $1.4 \times 10^{-17}$. This is **gradient accumulation**, used when a batch is too large for memory: run several small batches, let the gradients add up, then take one step. It works only because backward adds.
+
+Without clearing, every step used the sum of all the gradients so far, so the network kept moving in the directions of old batches as well as the current one. Test accuracy reached 80.8% after the first epoch, then fell to 75.8%, 65.7% and 43.1% after the fifth, where cell 4 reached 93.6% after five epochs. The stored gradient of the first layer grew from 1.0 to 2.4 and stayed large even as the network got worse. Nothing raised an error, which is why a missing `zero_grad()` is such a common bug.
+
+</details>
+</div>
+
+## Summary
+
+- **Automatic differentiation** records a program as a graph of operations, then applies the chain rule to it. Reverse mode, which neural networks call backpropagation, gives the gradient for every input in one backward pass costing a few forward passes.
+- Each operation needs only its **local derivative**. The engine visits nodes in **reverse topological order**, so each passes on a complete gradient, and every rule **adds** with `+=`, because a value used twice gets a gradient from each use. Gradients start at zero, which is why training loops clear them.
+- **Gradient checking** with central differences in float64 catches wrong rules: correct ones give relative errors near $10^{-10}$, wrong ones near 1. The best step is near $10^{-6}$, where truncation and rounding error balance.
+- A **tensor engine** applies the same rule to whole arrays through vector-Jacobian products: $\bar A = \bar Y B^\top$ and $\bar B = A^\top \bar Y$ for a matrix product, sums over broadcast axes, and fused softmax cross-entropy. It computes the same gradients over a hundred times faster than one node per number.
+- **Forward mode**, with dual numbers, gives one directional derivative per pass and stores no graph. It wins when there are few inputs and many outputs; training, with millions of inputs and one loss, needs reverse mode.
+- PyTorch is the tensor engine, built as the code runs: `grad_fn` nodes, leaves that accumulate into `.grad`, graphs freed after backward, `no_grad`, custom `autograd.Function`s, `create_graph` for higher derivatives, and `torch.func` for function transforms.

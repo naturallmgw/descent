@@ -100,7 +100,7 @@ export const T = [
 ['d17','Graph neural networks','a','Graphs as data; message passing; graph convolutional networks; node and graph classification','Classify papers in a citation network from a few labels, then whole graphs by their shape','graph-neural-networks'],
 ['d18','Deep reinforcement learning','x','Deep Q-networks; replay buffers and target networks; policy gradients; actor-critic and PPO','Balance a pole from reward alone three ways: a deep Q-network, REINFORCE and PPO','deep-reinforcement-learning','l22'],
 ['d19','Efficient deep learning','x','Mixed precision; quantisation; pruning; knowledge distillation; measuring speed honestly','Shrink a model to a quarter of its size with little accuracy lost','efficient-deep-learning'],
-['d20','Build your own autograd','x','How PyTorch tracks operations; a computation graph of scalar values; topological sort; backward pass for every operation','A 100-line autograd engine that trains a neural network','','d2'],
+['d20','Build your own autograd','x','How PyTorch tracks operations; a computation graph of scalar values; topological sort; backward pass for every operation','A 100-line autograd engine that trains a neural network','build-your-own-autograd','d2'],
 ]},
 {id:'x',code:'X',depth:'1000 m',name:'Projects and production',short:'Projects',blurb:'Put it together. Full projects from raw data to a working demo, and the habits that make machine learning work outside a notebook.',mods:[
 ['x1','Project: predict house prices','i','Framing the problem; a baseline first; feature engineering; model comparison; error analysis','An end-to-end regression project with a written report'],
