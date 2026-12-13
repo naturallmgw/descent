@@ -1,0 +1,552 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Graph neural networks
+module: d17
+meta: About 75 minutes · graphs as data, adjacency and features, permutation symmetry, message passing, the graph convolutional network and its normalisation, the spectral view, semi-supervised node classification, over-smoothing, GraphSAGE, GAT and GIN, how much a GNN can tell apart, heterophily, graph classification and readout · 5 runnable cells · PyTorch GCN with a sparse matrix · 5-question quiz · 3 exercises
+lede: 'Molecules, friendships, citations, road maps and shopping baskets are not grids or sequences. They are graphs: things joined by links, in no particular order. A graph neural network learns from them by letting every node gather information from its neighbours, round after round. This lesson builds the graph convolutional network by hand in NumPy, uses it to classify papers in a citation network from a handful of labels, finds out why stacking many layers makes it worse, and then classifies whole graphs by their shape.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Learning from your neighbours
+
+<Fig name="d17-gnn" wide caption="<b>Left:</b> one layer of a graph neural network. The orange node collects the features of its neighbours (blue) and itself, combines them with a learned weight matrix, and gets a new feature vector. Every node does the same at once, with the same weights. <b>Middle:</b> after two layers the orange node has information from everything within two links (inside the purple circle). <b>Right:</b> to classify a whole graph, pool the features of all its nodes into one vector and pass it to an ordinary classifier." />
+
+You can guess a lot about someone from their friends. A paper that cites three papers on reinforcement learning is probably about reinforcement learning, even if its abstract uses unusual words. A graph neural network (GNN) turns this into a layer: each node's new representation is a learned combination of its own features and its neighbours'. Stack two layers and each node sees two steps out.
+
+The same layer works on a graph of any size and shape, because it only ever looks at one node and its neighbours, and it uses the same weights everywhere. It is the graph version of what a convolution does on an image (D7), where every pixel looks at a fixed patch around it with shared weights. A graph has no fixed patch: one node has one neighbour, another has seventeen, and they come in no particular order. That is the problem this lesson solves.
+
+## <span class="sec-tag">The theory</span>Message passing
+
+### Graphs as data
+
+A graph has $n$ nodes and a set of edges. Store the edges in the **adjacency matrix** $A$, an $n \times n$ matrix with $A_{ij} = 1$ when nodes $i$ and $j$ are linked and 0 otherwise. For undirected graphs, the only kind in this lesson, $A$ is symmetric. The **degree** $d_i = \sum_j A_{ij}$ is the number of neighbours of node $i$. Each node may also carry a feature vector, stacked as the rows of a matrix $X$ of size $n \times f$: the words in a paper, the element and charge of an atom, a user's profile.
+
+Three kinds of task are common:
+
+- **Node classification:** predict a label for each node, such as the topic of each paper in a citation network. Usually only some nodes are labelled.
+- **Link prediction:** predict missing edges, such as which products a customer will buy or which proteins interact.
+- **Graph classification or regression:** predict one property of a whole graph, such as whether a molecule is toxic.
+
+### Why not an ordinary network?
+
+You could flatten $A$ into a vector and feed it to a multilayer perceptron, but the numbering of the nodes is arbitrary. Renumbering them gives a different matrix, $P A P^{\top}$ for a permutation matrix $P$, but the same graph, and an MLP would treat the two as different inputs. It also could not handle graphs of another size. What we want is:
+
+- **Equivariance** for node outputs: renumbering the nodes renumbers the outputs in the same way and changes nothing else.
+- **Invariance** for graph outputs: renumbering the nodes changes nothing.
+
+Any layer built from sums over neighbours, with the same weights for every node, has both properties automatically.
+
+### The message passing framework
+
+Almost every GNN fits one template (Gilmer and colleagues, 2017). In layer $l$, each node $v$ has a vector $\mathbf{h}_v^{(l)}$, starting from its features $\mathbf{h}_v^{(0)} = \mathbf{x}_v$. Each layer does three things:
+
+1. Every neighbour $u$ of $v$ sends a **message**, a function of $\mathbf{h}_u^{(l)}$, and perhaps of $\mathbf{h}_v^{(l)}$ and the edge.
+2. Node $v$ **aggregates** the messages with a function that ignores their order: a sum, a mean or a maximum.
+3. Node $v$ **updates** its vector from the aggregate and its old vector, using a small neural network.
+
+Because the aggregation ignores order and the same functions are used at every node, the whole network is equivariant. After $k$ layers, $\mathbf{h}_v^{(k)}$ depends on everything within $k$ links of $v$, its $k$-hop neighbourhood.
+
+### The graph convolutional network
+
+The **graph convolutional network** (GCN, Kipf and Welling, 2017) is the simplest useful choice. Add a self-loop to every node, so that a node's own features count, $\tilde A = A + I$, with degrees $\tilde d_i = d_i + 1$. One layer is
+
+$$H^{(l+1)} = \sigma\big(\hat A \, H^{(l)} W^{(l)}\big), \qquad \hat A = \tilde D^{-1/2} \tilde A \, \tilde D^{-1/2}, \quad \text{that is} \quad \hat A_{ij} = \frac{\tilde A_{ij}}{\sqrt{\tilde d_i \tilde d_j}}.$$
+
+Read it right to left. $H W$ applies the same linear map to every node's vector, as a dense layer would. Multiplying by $\hat A$ then replaces each node's row by a weighted sum over itself and its neighbours. $\sigma$ is a nonlinearity such as ReLU. For node $v$:
+
+$$\mathbf{h}_v^{(l+1)} = \sigma\Big( \sum_{u \in \mathcal{N}(v) \cup \{v\}} \frac{1}{\sqrt{\tilde d_u \tilde d_v}} \, W^{(l)\top} \mathbf{h}_u^{(l)} \Big).$$
+
+The normalisation matters. With a plain sum, a node with 17 neighbours would get vectors about 17 times larger than a node with one, and repeated layers would blow up. Dividing by $\sqrt{\tilde d_u \tilde d_v}$ keeps the scale steady: every eigenvalue of $\hat A$ lies between −1 and 1, with the largest exactly 1. Cell 1 checks this on a real graph.
+
+<Callout kind="core">A GCN layer is two matrix products: a shared weight matrix for every node, then a multiplication by the normalised adjacency that averages each node with its neighbours. Two such layers give each node a view of everything within two links.</Callout>
+
+### The spectral view: smoothing
+
+The name "convolution" comes from signal processing on graphs. The **graph Laplacian** $L = I - D^{-1/2} A D^{-1/2}$ plays the role of a second derivative, and its eigenvectors play the role of Fourier frequencies: eigenvectors with small eigenvalues change slowly along edges, those with large eigenvalues flip sign between neighbours. A spectral graph convolution filters a signal on the nodes by scaling these frequencies. Kipf and Welling showed that the GCN layer is a cheap first-order approximation of such a filter, one that keeps the low frequencies and damps the high ones.
+
+In plain words, multiplying by $\hat A$ **smooths**: it makes linked nodes more alike. That is exactly right when linked nodes tend to share a label, a property called **homophily**. Cell 1 shows smoothing alone pulling the two halves of a social network apart, starting from random numbers.
+
+### Semi-supervised node classification
+
+For node classification, put a softmax on the last layer and use the cross-entropy loss (L4), but only over the labelled nodes. The forward pass still runs over the whole graph, so unlabelled nodes take part as neighbours: their features and links carry information from the labelled nodes to the rest. With two layers,
+
+$$Z = \operatorname{softmax}\big(\hat A \, \operatorname{ReLU}(\hat A X W^{(1)}) \, W^{(2)}\big), \qquad \text{loss} = -\frac{1}{|\mathcal{L}|} \sum_{v \in \mathcal{L}} \log Z_{v, y_v},$$
+
+where $\mathcal{L}$ is the set of labelled nodes. Gradients flow through $\hat A$ like any other matrix product: the backward pass multiplies by $\hat A^{\top}$, which equals $\hat A$. Kipf and Welling's recipe is two layers, 16 hidden units, dropout 0.5, weight decay $5 \times 10^{-4}$ and Adam with learning rate 0.01. Cell 2 uses it as it is, and cell 3 with 32 hidden units. A model like this, trained on one fixed graph with its unlabelled nodes in view, is called **transductive**.
+
+### Over-smoothing: why GNNs are shallow
+
+Since $\hat A$ smooths, applying it many times smooths too much. Its largest eigenvalue is 1 and the others are smaller in size, so $\hat A^k X$ is dominated by the top eigenvector as $k$ grows, and on a connected graph that eigenvector is proportional to $\sqrt{\tilde d_i}$, the same pattern for every feature. All nodes end up with feature vectors that differ only in length, and no classifier can tell them apart. This is **over-smoothing**, and it is why most GNNs have two to four layers, unlike the very deep networks of D8. **Simplified graph convolution** (SGC, Wu and colleagues, 2019) makes the point clear by dropping the nonlinearities altogether: compute $\hat A^k X$ once, then fit logistic regression. Cell 4 sweeps $k$ from 0 to 64.
+
+Residual connections (D8), concatenating the outputs of all layers ("jumping knowledge") and normalisation layers designed for graphs let deeper GNNs train, but depth helps much less than on images.
+
+### Other layers
+
+- **GraphSAGE** (Hamilton and colleagues, 2017) keeps a node's own vector separate from the neighbours' average, $\mathbf{h}_v' = \sigma\big(W [\mathbf{h}_v ; \operatorname{mean}_{u} \mathbf{h}_u]\big)$, and trains on sampled neighbourhoods so that it scales to graphs with millions of nodes and can be applied to nodes it never saw (**inductive** learning).
+- **Graph attention networks** (GAT, Veličković and colleagues, 2018) replace the fixed weights $1/\sqrt{\tilde d_u \tilde d_v}$ with attention weights (D12) computed from the two nodes' vectors, so a node can listen more to some neighbours than others. A transformer is in fact a GNN on a complete graph: self-attention is message passing in which every token is every other token's neighbour.
+- **GIN** (graph isomorphism network, Xu and colleagues, 2019) uses a sum, not a mean, followed by a small MLP: $\mathbf{h}_v' = \text{MLP}\big((1 + \epsilon)\,\mathbf{h}_v + \sum_u \mathbf{h}_u\big)$.
+
+### How much can a GNN tell apart?
+
+A sum keeps information that a mean throws away: a node with three neighbours whose vectors are all $\mathbf{a}$ and a node with one such neighbour get the same mean but different sums. Xu and colleagues showed that message passing GNNs can distinguish at most the graphs that the **Weisfeiler–Lehman test** distinguishes, a classical procedure that repeatedly relabels each node by its own label and the multiset of its neighbours' labels, and that GIN reaches that limit. The limit is real. A ring of 6 nodes and two separate triangles look identical to it, because every node in both has two neighbours that each have two neighbours, and so on. Message passing cannot count triangles. More powerful designs add features such as node positions or cycle counts, or pass messages between groups of nodes.
+
+### When neighbours differ
+
+Smoothing assumes linked nodes are alike. In some graphs they are not: in a network of buyers and sellers, or in a dating network, links tend to join nodes of different kinds, a property called **heterophily**. Averaging a node with its neighbours then blurs exactly what distinguishes it. Keeping the node's own vector apart from its neighbours', as GraphSAGE does, lets the network learn what the neighbours' mixture means rather than simply adopting it. Exercise 3 builds such a graph.
+
+### Whole graphs: readout and batching
+
+To classify a whole graph, run a few message passing layers and then apply a **readout**: a sum, mean or maximum of all the nodes' vectors, which is invariant to their order. Combining readouts from every layer is common. A classifier on that vector gives the prediction. To train on many small graphs at once, stack their adjacency matrices along the diagonal of one big block-diagonal matrix: since no edges join the blocks, one multiplication propagates within every graph separately. Cell 5 does exactly this.
+
+For link prediction, a common approach scores a pair of nodes by the dot product of their final vectors and trains on known edges against random non-edges.
+
+### In practice
+
+Real graphs are large and sparse, so libraries such as PyTorch Geometric and DGL store $A$ as a list of edges and compute $\hat A H$ with sparse multiplication, which costs time proportional to the number of edges, not $n^2$. GNNs predict properties of molecules and materials, recommend items from graphs of users and products (PinSage at Pinterest), estimate travel times from road networks (in Google Maps), and help simulate physical systems made of interacting particles.
+
+## <span class="sec-tag">The code</span>Graph networks in NumPy, by hand
+
+The first two cells use a classic small social network; the third a citation network of 600 papers; the fourth sweeps the number of propagation steps; the fifth classifies whole graphs.
+
+<Run title="1. A graph as matrices, and smoothing along its edges">
+
+```python
+import numpy as np, matplotlib.pyplot as plt, networkx as nx, time
+
+G = nx.karate_club_graph()                                     # 34 members of a karate club, 78 friendships
+n = G.number_of_nodes()
+A = nx.to_numpy_array(G, weight=None)                          # adjacency matrix: A[i, j] = 1 if i and j are friends
+club = np.array([G.nodes[i]["club"] == "Officer" for i in range(n)]).astype(int)   # which side each member joined
+deg = A.sum(1)
+print(f"{n} nodes, {int(A.sum() / 2)} edges; degrees from {deg.min():.0f} to {deg.max():.0f}; "
+      f"node 0 has {deg[0]:.0f} friends, node 33 has {deg[33]:.0f}")
+print(f"symmetric: {np.allclose(A, A.T)}; friends of node 0: {np.flatnonzero(A[0])[:8]} ...")
+
+# The normalised adjacency with self-loops used by graph convolutional networks
+A_tilde = A + np.eye(n)
+d = A_tilde.sum(1)
+A_hat = A_tilde / np.sqrt(np.outer(d, d))                      # D^-1/2 (A + I) D^-1/2
+print(f"eigenvalues of A_hat lie in [{np.linalg.eigvalsh(A_hat).min():.3f}, {np.linalg.eigvalsh(A_hat).max():.3f}]")
+
+# Message passing as smoothing: start from random features and average over neighbours repeatedly
+rng = np.random.default_rng(0)
+H = rng.normal(size=(n, 2)); out = {0: H}
+for k in range(1, 9):
+    H = A_hat @ H; out[k] = H
+def separation(H):                                            # how far apart the two clubs' mean features are, relative to their spread
+    a, b = H[club == 0], H[club == 1]
+    return np.linalg.norm(a.mean(0) - b.mean(0)) / np.sqrt((a.var(0).sum() + b.var(0).sum()) / 2)
+print("separation of the two clubs after k rounds:", ", ".join(f"k={k}: {separation(out[k]):.2f}" for k in (0, 1, 2, 4, 8)))
+
+pos = nx.spring_layout(G, seed=3)
+fig, axes = plt.subplots(1, 4, figsize=(12, 3.2))
+nx.draw_networkx(G, pos, ax=axes[0], node_color=club, cmap="coolwarm", node_size=120, font_size=6, width=0.5)
+axes[0].set_title("the karate club, coloured by club"); axes[0].axis("off")
+for a, k in zip(axes[1:], (0, 2, 8)):
+    a.scatter(*out[k].T, c=club, cmap="coolwarm", s=25)
+    a.set_title(f"random features after {k} rounds"); a.set_xticks([]); a.set_yticks([])
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Zachary's karate club (1977) is the classic small social network: 34 members of a university karate club, with an edge between two members who spent time together outside the club. A dispute between the instructor (node 0) and the club's officer (node 33) split the club in two, and the data record which side each member joined. NetworkX, a Python library for graphs, includes it. The two leaders are also the best connected members, with 16 and 17 friends.
+
+`A_hat` is the GCN's normalised adjacency, and its eigenvalues lie between −0.420 and 1.000 as the theory says. The last part gives every member two random numbers and multiplies by `A_hat` again and again, with no learning at all. The separation score is the distance between the two sides' average features, measured in units of their spread. It rises from 0.22, no better than chance, to 0.72 after one round and 1.54 after eight. Friends become alike, and since most friendships are within one side, the sides drift apart. The panels show it, and also show the next problem: after 8 rounds the points have collapsed onto nearly a single line, the first sign of over-smoothing.
+
+<Run title="2. A two-layer GCN by hand, trained from two labels">
+
+```python
+def softmax(Z): Z = Z - Z.max(1, keepdims=True); E = np.exp(Z); return E / E.sum(1, keepdims=True)
+
+def gcn_init(din, h, k, seed=0):
+    r = np.random.default_rng(seed)
+    return {"W1": r.normal(0, np.sqrt(2 / din), (din, h)), "b1": np.zeros(h),
+            "W2": r.normal(0, np.sqrt(1 / h), (h, k)), "b2": np.zeros(k)}
+
+def gcn_forward(p, A_hat, X, drop=0.0, rng=None):
+    """Two GCN layers: H = relu(A_hat X W1 + b1), logits = A_hat H W2 + b2."""
+    AX = A_hat @ X
+    H = np.maximum(AX @ p["W1"] + p["b1"], 0)
+    mask = (rng.random(H.shape) >= drop) / (1 - drop) if drop > 0 else 1.0   # dropout on the hidden layer (D6)
+    Hd = H * mask
+    AH = A_hat @ Hd
+    return AH @ p["W2"] + p["b2"], (AX, H, mask, AH)
+
+def gcn_loss_grads(p, A_hat, X, y, train, wd=5e-4, drop=0.0, rng=None):
+    Z, (AX, H, mask, AH) = gcn_forward(p, A_hat, X, drop, rng)
+    P = softmax(Z); m = len(train)
+    loss = -np.log(P[train, y[train]] + 1e-12).mean() + wd / 2 * ((p["W1"] ** 2).sum() + (p["W2"] ** 2).sum())
+    G = np.zeros_like(P); G[train] = P[train]; G[train, y[train]] -= 1; G /= m   # only labelled nodes give a loss
+    g = {"W2": AH.T @ G + wd * p["W2"], "b2": G.sum(0)}
+    dH = (A_hat.T @ G @ p["W2"].T) * mask * (H > 0)                # back through the second propagation
+    g["W1"], g["b1"] = AX.T @ dH + wd * p["W1"], dH.sum(0)
+    return loss, g, P
+
+# Gradient check on the karate club
+X = np.eye(n)                                                    # no features: each node is just its own one-hot identity
+y = club; train = np.array([0, 33])                              # only the two leaders are labelled
+p = gcn_init(n, 16, 2, seed=1)
+_, g, _ = gcn_loss_grads(p, A_hat, X, y, train)
+worst = 0; rc = np.random.default_rng(2)
+for k in p:
+    for idx in [tuple(rc.integers(s) for s in p[k].shape) for _ in range(5)]:
+        old = p[k][idx]; p[k][idx] = old + 1e-6; lp = gcn_loss_grads(p, A_hat, X, y, train)[0]
+        p[k][idx] = old - 1e-6; lm = gcn_loss_grads(p, A_hat, X, y, train)[0]; p[k][idx] = old
+        num = (lp - lm) / 2e-6; worst = max(worst, abs(num - g[k][idx]) / max(1e-8, abs(num) + abs(g[k][idx])))
+print(f"gradient check: largest relative difference {worst:.1e}")
+
+def train_gcn(A_hat, X, y, train, h=16, steps=200, lr=0.01, wd=5e-4, drop=0.5, seed=0):
+    p = gcn_init(X.shape[1], h, y.max() + 1, seed); r = np.random.default_rng(seed)
+    m = {k: 0 * v for k, v in p.items()}; s = {k: 0 * v for k, v in p.items()}
+    for i in range(1, steps + 1):
+        _, g, _ = gcn_loss_grads(p, A_hat, X, y, train, wd, drop, r)
+        for k in p:                                              # Adam
+            m[k] = 0.9 * m[k] + 0.1 * g[k]; s[k] = 0.999 * s[k] + 0.001 * g[k] ** 2
+            p[k] -= lr * (m[k] / (1 - 0.9 ** i)) / (np.sqrt(s[k] / (1 - 0.999 ** i)) + 1e-8)
+    return p
+
+p = train_gcn(A_hat, X, y, train, steps=200)
+P = softmax(gcn_forward(p, A_hat, X)[0]); pred = P.argmax(1)
+rest = np.setdiff1d(np.arange(n), train)
+print(f"trained from 2 labels: {(pred[rest] == y[rest]).mean():.0%} of the other 32 members placed in the right club")
+print("misplaced members:", rest[pred[rest] != y[rest]])
+fig, ax = plt.subplots(figsize=(4.5, 3.6))
+nx.draw_networkx(G, pos, ax=ax, node_color=P[:, 1], cmap="coolwarm", vmin=0, vmax=1, node_size=140, font_size=6, width=0.5,
+                 edgecolors=["k" if i in train else "none" for i in range(n)])
+ax.set_title("GCN's probability of 'Officer' (outlined: the 2 labels)", fontsize=9); ax.axis("off"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`gcn_forward` is the two-layer GCN of the theory with dropout on the hidden layer, and `gcn_loss_grads` its cross-entropy over the labelled nodes plus weight decay. Only labelled rows of the output get a gradient (`G[train]`), but the backward pass multiplies by $\hat A^{\top}$, so the gradient spreads to the hidden features of their neighbours and to the shared weights. The gradient check agrees to within $10^{-6}$; the small remaining difference comes from finite differences stepping across the corner of a ReLU.
+
+The members have no features at all here: `X` is the identity matrix, so each member's input is just a one-hot vector saying who they are, and everything must come from the graph. Only the two leaders are labelled. After 200 steps of Adam the GCN puts 31 of the other 32 members on the side they actually joined. The one it gets wrong, node 8, is a genuinely hard case: three of its five friends are on the officer's side, but it joined the instructor. Zachary's own analysis in 1977 misplaced the same member.
+
+<Run title="3. A citation network: words, links, or both">
+
+```python
+def make_citations(n_per=120, K=5, words=200, p_in=0.8, hi=0.14, lo=0.03, links=(1, 3), seed=0):
+    """A synthetic citation network: K topics, papers as bags of words, citations mostly within a topic."""
+    r = np.random.default_rng(seed); N = n_per * K
+    topic = np.repeat(np.arange(K), n_per)
+    rate = np.full((K, words), lo)                              # every word is possible in every topic...
+    for k in range(K): rate[k, r.choice(words, 25, replace=False)] = hi   # ...but each topic favours 25 words
+    Xw = (r.random((N, words)) < rate[topic]).astype(float)       # which words each paper's abstract contains
+    A = np.zeros((N, N))
+    for i in range(N):                                            # each paper links to 1 or 2 others
+        for _ in range(r.integers(*links)):
+            same = r.random() < p_in
+            pool = np.flatnonzero((topic == topic[i]) == same); j = r.choice(pool)
+            if j != i: A[i, j] = A[j, i] = 1                      # treat a citation as an undirected link
+    return A, Xw, topic
+
+def normalise(A):
+    At = A + np.eye(len(A)); d = At.sum(1); return At / np.sqrt(np.outer(d, d))
+
+Ac, Xc, yc = make_citations()
+N = len(yc); Ahc = normalise(Ac)
+print(f"{N} papers, {int(Ac.sum() / 2)} citation links, {Xc.shape[1]} words; "
+      f"{(Ac[yc[:, None] == yc[None]].sum() / Ac.sum()):.0%} of links join papers on the same topic")
+r = np.random.default_rng(1); order = r.permutation(N)
+train = np.concatenate([order[yc[order] == k][:20] for k in range(5)])   # 20 labelled papers per topic
+rest = np.setdiff1d(order, train); val, test = rest[:100], rest[100:]
+print(f"labelled {len(train)}, validation {len(val)}, test {len(test)}")
+
+from sklearn.linear_model import LogisticRegression
+acc = lambda pred, idx: (pred[idx] == yc[idx]).mean()
+lr_words = LogisticRegression(C=0.1, max_iter=2000).fit(Xc[train], yc[train])
+print(f"words only (logistic regression):   test accuracy {acc(lr_words.predict(Xc), test):.1%}")
+
+def label_propagation(A_hat, y, train, K, steps=20):           # graph only: spread the known labels along links
+    F = np.zeros((len(y), K)); F[train, y[train]] = 1; F0 = F.copy()
+    for _ in range(steps): F = A_hat @ F; F[train] = F0[train]
+    return F.argmax(1)
+print(f"links only (label propagation):     test accuracy {acc(label_propagation(Ahc, yc, train, 5), test):.1%}")
+
+t0 = time.time(); pc = train_gcn(Ahc, Xc, yc, train, h=32, steps=200, lr=0.01)
+pred_gcn = gcn_forward(pc, Ahc, Xc)[0].argmax(1)
+print(f"words and links (GCN):              test accuracy {acc(pred_gcn, test):.1%}  (trained in {time.time() - t0:.1f} s)")
+
+from sklearn.decomposition import PCA
+Hc = np.maximum(Ahc @ Xc @ pc["W1"] + pc["b1"], 0)                # the GCN's hidden features for every paper
+fig, axes = plt.subplots(1, 3, figsize=(11, 3.3))
+axes[0].bar(["words only", "links only", "GCN: both"], [acc(lr_words.predict(Xc), test), acc(label_propagation(Ahc, yc, train, 5), test), acc(pred_gcn, test)],
+            color=["tab:gray", "tab:gray", "tab:blue"]); axes[0].set_ylim(0, 1); axes[0].set_title("test accuracy")
+for a, F, title in ((axes[1], Xc, "the words, 2 principal components"), (axes[2], Hc, "GCN hidden layer, 2 principal components")):
+    Z = PCA(2).fit_transform(F); a.scatter(*Z.T, c=yc, cmap="tab10", s=6, vmax=9); a.set_title(title, fontsize=9); a.set_xticks([]); a.set_yticks([])
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Real citation benchmarks such as Cora need a download, so `make_citations` builds a synthetic one with the same shape. There are 600 papers on 5 topics. Each paper's abstract is a set of words from a vocabulary of 200, where each topic uses 25 favourite words more often (probability 0.14 against 0.03), so the words are a noisy clue to the topic. Each paper links to one or two others, 80% of the time on the same topic. The result has 876 links, 81% of them within a topic, close to Cora's figure. As in the standard Cora benchmark, only 20 papers per topic are labelled; 100 others are kept for validation and the remaining 400 for testing.
+
+Three methods use different information. Logistic regression on the words alone gets 58.0% of the test papers right. **Label propagation** uses only the links: it starts with the known labels and repeatedly averages them over neighbours with $\hat A$, which gets 75.5%. The GCN uses both, through the same $\hat A$, and gets 89.0%. The right panels show why: the words alone barely separate the topics, while the GCN's hidden features, which mix each paper's words with its neighbours', form five clear groups.
+
+<Run title="4. Over-smoothing: how many rounds of propagation?">
+
+```python
+# Simplified graph convolution (SGC): propagate the words k times, then plain logistic regression
+def spread(F):                                                   # average distance of a paper's features from the mean, relative to their size
+    F = F / (np.linalg.norm(F, axis=1, keepdims=True) + 1e-12)
+    return np.linalg.norm(F - F.mean(0), axis=1).mean()
+F = Xc.copy(); results = {}
+print("  k   validation   test   spread of the features")
+for k in range(0, 65):
+    if k in (0, 1, 2, 3, 4, 6, 8, 16, 32, 64):
+        clf = LogisticRegression(C=1.0, max_iter=3000).fit(F[train], yc[train]); pr = clf.predict(F)
+        results[k] = (acc(pr, val), acc(pr, test), spread(F))
+        print(f"{k:3d}   {results[k][0]:9.1%}   {results[k][1]:5.1%}   {results[k][2]:.3f}")
+    F = Ahc @ F
+ks = sorted(results)
+fig, axes = plt.subplots(1, 2, figsize=(9, 3.2))
+axes[0].plot(ks, [results[k][0] for k in ks], "o-", label="validation"); axes[0].plot(ks, [results[k][1] for k in ks], "s-", label="test")
+axes[0].set_xscale("symlog", linthresh=1); axes[0].set_xlabel("rounds of propagation k"); axes[0].set_title("accuracy"); axes[0].legend()
+axes[1].plot(ks, [results[k][2] for k in ks], "o-", color="tab:red"); axes[1].set_xscale("symlog", linthresh=1)
+axes[1].set_xlabel("rounds of propagation k"); axes[1].set_title("how different the papers' features still are")
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+This is simplified graph convolution: multiply the word features by $\hat A$ $k$ times, then fit logistic regression on the 100 labelled papers. With $k = 0$ it is the words-only model, 55.8% on the test papers with this regularisation. One round gives 88.2%, two rounds 90.5%, and the validation accuracy picks $k = 2$, like the two layers of a GCN. Then accuracy slowly falls on the test papers, to 81.8% at 16 rounds and 71.8% at 32, and at 64 rounds it is 40.5%, with 23% on the validation papers, far worse than the words alone.
+
+The right panel measures why. After normalising every paper's feature vector to length 1, `spread` is the average distance from the mean vector. It falls from 0.974 to 0.406 after 16 rounds and 0.048 after 64: the papers' features have become almost the same vector, the top eigenvector of $\hat A$, and the topics have been averaged away.
+
+<Run title="5. Classifying whole graphs by their shape">
+
+```python
+# Graph classification: which random process made this graph?
+def make_graph(kind, r):
+    m = int(r.integers(20, 41)); s = int(r.integers(1 << 30))
+    if kind == 0: g = nx.gnm_random_graph(m, 2 * m - 4, seed=s)          # Erdős–Rényi: edges placed at random
+    elif kind == 1: g = nx.barabasi_albert_graph(m, 2, seed=s)           # preferential attachment: hubs form
+    else:                                                                # small world: a ring with a few shortcuts
+        g = nx.watts_strogatz_graph(m, 4, 0.1, seed=s); e = list(g.edges())
+        g.remove_edges_from([e[i] for i in r.choice(len(e), 4, replace=False)])
+    return nx.to_numpy_array(g)                                          # every graph has 2m - 4 edges
+names = ["random (ER)", "hubs (BA)", "small world (WS)"]
+rg = np.random.default_rng(0)
+graphs = [(make_graph(c, rg), c) for c in rg.integers(0, 3, 600)]
+gtr, gte = graphs[:450], graphs[450:]
+print("edges minus twice the nodes, by kind:", [sorted({int(A.sum() / 2 - 2 * len(A)) for A, c in graphs if c == k}) for k in range(3)])
+
+def batch(gs):                                                     # stack graphs into one block-diagonal matrix
+    sizes = [len(A) for A, _ in gs]; T_ = sum(sizes); S = np.zeros((T_, T_)); Pool = np.zeros((len(gs), T_)); o = 0
+    for i, (A, _) in enumerate(gs):
+        S[o:o + len(A), o:o + len(A)] = (A + np.eye(len(A))) / 4  # sum over the node and its neighbours (scaled)
+        Pool[i, o:o + len(A)] = 1 / len(A); o += len(A)           # mean over each graph's nodes
+    return S, Pool, np.array([c for _, c in gs])
+
+def gnn_init(h=32, L=3, k=3, seed=0):
+    r = np.random.default_rng(seed); dims = [1] + [h] * L
+    p = {f"W{l}": r.normal(0, np.sqrt(2 / dims[l]), (dims[l], dims[l + 1])) for l in range(L)}
+    p.update({f"b{l}": np.zeros(h) for l in range(L)}); p["Wo"] = r.normal(0, np.sqrt(1 / (h * L)), (h * L, k)); p["bo"] = np.zeros(k)
+    return p
+
+def gnn_forward(p, S, Pool, L=3):
+    Hs = [np.ones((S.shape[0], 1))]                                # every node starts with the same feature: 1
+    for l in range(L): Hs.append(np.maximum(S @ Hs[-1] @ p[f"W{l}"] + p[f"b{l}"], 0))
+    R = Pool @ np.concatenate(Hs[1:], 1)                           # readout: mean of every layer's features
+    return R @ p["Wo"] + p["bo"], (Hs, R)
+
+def gnn_grads(p, S, Pool, y, L=3):
+    Z, (Hs, R) = gnn_forward(p, S, Pool, L); P = softmax(Z); B = len(y)
+    loss = -np.log(P[np.arange(B), y] + 1e-12).mean()
+    G = P.copy(); G[np.arange(B), y] -= 1; G /= B
+    g = {"Wo": R.T @ G, "bo": G.sum(0)}
+    dR = G @ p["Wo"].T; h = Hs[1].shape[1]
+    dH = [Pool.T @ dR[:, l * h:(l + 1) * h] for l in range(L)]       # gradient from the readout into each layer
+    up = 0
+    for l in range(L - 1, -1, -1):
+        D = (dH[l] + up) * (Hs[l + 1] > 0)
+        g[f"W{l}"], g[f"b{l}"] = (S @ Hs[l]).T @ D, D.sum(0)
+        up = S.T @ D @ p[f"W{l}"].T                                 # into the layer below
+    return loss, g
+
+Sb, Pb, yb = batch(gtr[:20]); p = gnn_init(seed=1); _, g = gnn_grads(p, Sb, Pb, yb); worst = 0; rc = np.random.default_rng(3)
+for k in ("W0", "W1", "W2", "Wo"):
+    for idx in [tuple(rc.integers(s) for s in p[k].shape) for _ in range(5)]:
+        old = p[k][idx]; p[k][idx] = old + 1e-6; lp = gnn_grads(p, Sb, Pb, yb)[0]; p[k][idx] = old - 1e-6; lm = gnn_grads(p, Sb, Pb, yb)[0]; p[k][idx] = old
+        num = (lp - lm) / 2e-6; worst = max(worst, abs(num - g[k][idx]) / max(1e-8, abs(num) + abs(g[k][idx])))
+print(f"gradient check: largest relative difference {worst:.1e}")
+
+t0 = time.time(); p = gnn_init(seed=0); r = np.random.default_rng(0)
+m = {k: 0 * v for k, v in p.items()}; s = {k: 0 * v for k, v in p.items()}; i = 0
+Ste, Pte, yte = batch(gte)
+for epoch in range(30):
+    for b in np.array_split(r.permutation(len(gtr)), 15):              # mini-batches of 30 graphs
+        i += 1; Sb, Pb, yb = batch([gtr[j] for j in b]); _, g = gnn_grads(p, Sb, Pb, yb)
+        for k in p:
+            m[k] = 0.9 * m[k] + 0.1 * g[k]; s[k] = 0.999 * s[k] + 0.001 * g[k] ** 2
+            p[k] -= 0.005 * (m[k] / (1 - 0.9 ** i)) / (np.sqrt(s[k] / (1 - 0.999 ** i)) + 1e-8)
+pred = gnn_forward(p, Ste, Pte)[0].argmax(1)
+print(f"GNN: test accuracy {(pred == yte).mean():.1%} on 150 graphs (trained in {time.time() - t0:.1f} s)")
+cm = np.zeros((3, 3), int)
+for a, b_ in zip(yte, pred): cm[a, b_] += 1
+print("confusion (rows: true, columns: predicted):\n", cm)
+size_feats = lambda gs: np.array([[len(A), A.sum() / 2] for A, _ in gs])
+base = LogisticRegression(max_iter=2000).fit(size_feats(gtr), [c for _, c in gtr])
+print(f"baseline from node and edge counts only: {(base.predict(size_feats(gte)) == yte).mean():.1%}")
+fig, axes = plt.subplots(1, 3, figsize=(10, 3))
+for k, a in enumerate(axes):
+    A = next(A for A, c in gte if c == k); g_ = nx.from_numpy_array(A)
+    nx.draw(g_, nx.spring_layout(g_, seed=1), ax=a, node_size=25, width=0.6, node_color=[d for _, d in g_.degree()], cmap="viridis")
+    a.set_title(f"{names[k]}, {len(A)} nodes", fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Each graph comes from one of three random processes. Erdős–Rényi graphs place edges completely at random. Barabási–Albert graphs grow by attaching new nodes preferentially to nodes that already have many links, which makes hubs. Watts–Strogatz graphs start from a ring in which each node is joined to its 4 nearest neighbours and rewire each edge with probability 0.1, a "small world" of local clusters with a few shortcuts. Every graph has between 20 and 40 nodes and exactly $2m - 4$ edges for $m$ nodes (4 random edges are removed from each small-world graph to make this true), so counting nodes and edges tells you nothing, and the baseline that uses only those counts gets 38.7% of the 150 test graphs, close to the 33% of guessing.
+
+The network has no node features either: every node starts with the number 1, so everything it learns comes from the shape. Each of the three layers sums over a node and its neighbours (scaled by ¼), as in GIN, and the readout averages every layer's node vectors over the graph. `batch` builds the block-diagonal matrix that lets one multiplication process 30 graphs at once. The gradient check agrees to $4 \times 10^{-9}$. After 30 passes over the 450 training graphs, the GNN classifies 92.0% of the test graphs correctly. Every small-world graph is recognised. Ten of the 12 mistakes are hub graphs taken for random ones, the pair whose degree patterns overlap most. Training takes about a minute in the browser.
+## <span class="sec-tag">PyTorch</span>A GCN with a sparse matrix
+
+PyTorch is not available in the browser, so this is for your own computer (`pip install torch`). It rebuilds the citation network of cell 3, with the same random choices, but stores the graph the way graph libraries do: as a list of edges, turned into a sparse matrix so that multiplying by $\hat A$ costs time proportional to the number of edges. The model multiplies by the weights before the adjacency, which is cheaper when the features are wider than the hidden layer. Libraries such as PyTorch Geometric provide this layer ready-made as `GCNConv`, along with GraphSAGE, GAT, GIN and many others.
+
+```python
+import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
+
+def make_citations(n_per=120, K=5, words=200, p_in=0.8, hi=0.14, lo=0.03, seed=0):   # the same synthetic network as cell 3
+    r = np.random.default_rng(seed); N = n_per * K; topic = np.repeat(np.arange(K), n_per)
+    rate = np.full((K, words), lo)
+    for k in range(K): rate[k, r.choice(words, 25, replace=False)] = hi
+    X = (r.random((N, words)) < rate[topic]).astype(np.float32); edges = set()
+    for i in range(N):
+        for _ in range(r.integers(1, 3)):
+            pool = np.flatnonzero((topic == topic[i]) == (r.random() < p_in)); j = r.choice(pool)
+            if j != i: edges |= {(i, j), (j, i)}
+    return X, np.array(sorted(edges)).T, topic
+
+X, edge_index, y = make_citations()
+N = len(y)
+# Sparse normalised adjacency D^-1/2 (A + I) D^-1/2, the form graph libraries build from an edge list
+loops = np.arange(N)
+row = np.r_[edge_index[0], loops]; col = np.r_[edge_index[1], loops]
+deg = np.bincount(row, minlength=N).astype(np.float32)
+val = 1 / np.sqrt(deg[row] * deg[col])
+A_hat = torch.sparse_coo_tensor(torch.tensor(np.vstack([row, col])), torch.tensor(val), (N, N), check_invariants=True).coalesce()
+X, y = torch.tensor(X), torch.tensor(y)
+
+class GCN(nn.Module):
+    def __init__(self, din, h, k):
+        super().__init__(); self.l1, self.l2 = nn.Linear(din, h), nn.Linear(h, k)
+    def forward(self, A, x):
+        h = F.relu(torch.sparse.mm(A, self.l1(x)))         # A (X W): multiply by W first, it is cheaper
+        h = F.dropout(h, 0.5, self.training)
+        return torch.sparse.mm(A, self.l2(h))
+
+order = np.random.default_rng(1).permutation(N)
+train = torch.tensor(np.concatenate([order[y.numpy()[order] == k][:20] for k in range(5)]))
+test = torch.tensor(np.setdiff1d(order, train.numpy())[100:])
+torch.manual_seed(0)
+model = GCN(X.shape[1], 32, 5)
+opt = torch.optim.Adam(model.parameters(), lr=0.01, weight_decay=5e-4)
+for epoch in range(200):
+    model.train(); loss = F.cross_entropy(model(A_hat, X)[train], y[train])
+    opt.zero_grad(); loss.backward(); opt.step()
+model.eval()
+with torch.no_grad(): pred = model(A_hat, X).argmax(1)
+print(f"test accuracy {(pred[test] == y[test]).float().mean():.1%}")
+```
+
+In our run the PyTorch GCN classified 88.2% of the 400 test papers correctly, against 89.0% for the NumPy version: the same model, but with a different random start and weight decay on every parameter.
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="gnn"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>How many labels are needed?
+
+Train logistic regression on the words and the GCN on the citation network with 2, 5, 10 and 20 labelled papers per topic, and compare their test accuracy.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex1: how many labels does each method need?
+print("labels per topic   words only   GCN")
+for per in (2, 5, 10, 20):
+    tr = np.concatenate([order[yc[order] == k][:per] for k in range(5)])
+    a_w = acc(LogisticRegression(C=0.1, max_iter=2000).fit(Xc[tr], yc[tr]).predict(Xc), test)
+    a_g = acc(gcn_forward(train_gcn(Ahc, Xc, yc, tr, h=32), Ahc, Xc)[0].argmax(1), test)
+    print(f"{per:16d}   {a_w:10.1%}   {a_g:.1%}")
+```
+
+In our run the words alone went from 31.2% with 2 labels per topic to 35.5%, 53.5% and 58.0% with 5, 10 and 20. The GCN went from 63.7% to 75.5%, 82.8% and 89.0%. With just 2 labelled papers per topic, 10 in all, the GCN already beats the words-only model trained on 100. The links let every labelled paper teach its neighbours, and their neighbours, so each label counts for many. This is why GNNs are popular for problems where labels are expensive and the graph is free.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Hand-made features for whole graphs
+
+For the graphs of cell 5, compute four classic statistics: the largest degree, the standard deviation of the degrees, the average clustering coefficient (how often two neighbours of a node are themselves linked) and the number of triangles per node. Train logistic regression on different subsets and compare with the GNN.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex2: hand-made graph features against the GNN
+def feats(A):
+    g = nx.from_numpy_array(A); d = A.sum(1)
+    return [d.max(), d.std(), nx.average_clustering(g), sum(nx.triangles(g).values()) / 3 / len(A)]
+Ftr = np.array([feats(A) for A, _ in gtr]); Fte = np.array([feats(A) for A, _ in gte])
+for cols, name in (([0, 1], "max degree and degree spread"), ([2, 3], "clustering and triangles"), ([0, 1, 2, 3], "all four")):
+    clf = LogisticRegression(max_iter=5000).fit(Ftr[:, cols], [c for _, c in gtr])
+    print(f"{name:30s}: test accuracy {(clf.predict(Fte[:, cols]) == yte).mean():.1%}")
+```
+
+In our run the two degree statistics gave 94.7%, the two triangle statistics 79.3%, and all four 95.3%, a little better than the GNN's 92.0%. That is not a failure of the GNN so much as a lesson about these three processes: hubs show up in the degrees, which a GNN with sum aggregation can see. The small-world graphs stand out by their triangles, which message passing cannot count directly, but they also have very even degrees, which it can see. For a problem this well understood, a few chosen features are hard to beat. GNNs pay off when nobody knows which features matter, as for the properties of molecules, and practitioners often add hand-made features such as cycle counts to the nodes' inputs.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>When links join different topics
+
+Rewire the citation network so that 80% of the links from a paper on topic $k$ go to papers on topic $(k + 1) \bmod 5$. Compare logistic regression on the words alone, on the averaged features $\hat A X$, and on the own words and the neighbours' average kept side by side, and train the GCN.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex3: when linked papers are usually on different topics
+r3 = np.random.default_rng(0); A2 = np.zeros((N, N))
+for i in range(N):                                    # 80% of links go to the "next" topic, (k + 1) mod 5
+    for _ in range(r3.integers(1, 3)):
+        target = (yc[i] + 1) % 5 if r3.random() < 0.8 else yc[i]
+        j = r3.choice(np.flatnonzero(yc == target))
+        if j != i: A2[i, j] = A2[j, i] = 1
+Ah2 = normalise(A2)
+print(f"{(A2[yc[:, None] == yc[None]].sum() / A2.sum()):.0%} of links join papers on the same topic")
+for F, name in ((Xc, "own words only"), (Ah2 @ Xc, "averaged with neighbours (GCN-style)"), (np.c_[Xc, A2 @ Xc / np.maximum(A2.sum(1, keepdims=True), 1)], "own words and neighbours, kept apart")):
+    clf = LogisticRegression(C=0.1, max_iter=3000).fit(F[train], yc[train])
+    print(f"{name:38s}: test accuracy {acc(clf.predict(F), test):.1%}")
+pg = train_gcn(Ah2, Xc, yc, train, h=32)
+print(f"{'two-layer GCN':38s}: test accuracy {acc(gcn_forward(pg, Ah2, Xc)[0].argmax(1), test):.1%}")
+```
+
+Now only 21% of links join papers on the same topic. Averaging with neighbours, as $\hat A X$ and the GCN do, makes things worse than ignoring the graph: 43.0% and 41.2%, against 58.0% for the words alone, because each paper's words are mixed with those of two other topics, the next one and the previous one. Keeping the paper's own words separate from its neighbours' average, as GraphSAGE does, gets 64.5%: the classifier learns that "my neighbours look like topic 3" is evidence for topic 2. The links still carry information. Smoothing was just the wrong way to use it.
+
+</details>
+</div>
+
+## Summary
+
+- A graph is stored as an adjacency matrix $A$ and a feature matrix $X$. Its nodes have no natural order, so a GNN must give the same answers, suitably renumbered, for every ordering. Sums over neighbours with shared weights guarantee this.
+- In message passing, each node aggregates its neighbours' vectors with an order-free function and updates its own. After $k$ layers a node has seen its $k$-hop neighbourhood.
+- The GCN layer is $\sigma(\hat A H W)$ with $\hat A = \tilde D^{-1/2}(A + I)\tilde D^{-1/2}$. It smooths features along edges, which helps when linked nodes are alike. Trained with a loss on a few labelled nodes, it lets labels spread through the graph.
+- Too many layers over-smooth: repeated multiplication by $\hat A$ drives every node towards the same vector, so GNNs usually have two to four layers.
+- GraphSAGE keeps a node's own vector apart, which matters when neighbours differ (heterophily). GAT learns weights for neighbours. GIN's sums match the Weisfeiler–Lehman test, the limit of what message passing can tell apart. For whole graphs, a readout pools the node vectors, and many graphs are batched as one block-diagonal matrix.

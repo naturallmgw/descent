@@ -97,7 +97,7 @@ export const T = [
 ['d14','Autoencoders and VAEs','a','Encoders, decoders and latent space; denoising autoencoders; the VAE, the ELBO and the reparameterisation trick','A VAE that generates new handwritten digits','autoencoders-and-vaes'],
 ['d15','Generative adversarial networks','a','Generator versus discriminator; the minimax game; mode collapse; DCGAN; training tricks','A GAN that draws handwritten digits from noise, and a DCGAN in PyTorch','generative-adversarial-networks'],
 ['d16','Diffusion models','x','Adding noise step by step; learning to denoise; the DDPM objective; sampling; guidance','A small diffusion model on 2D points, then on images','diffusion-models'],
-['d17','Graph neural networks','a','Graphs as data; message passing; graph convolutional networks; node and graph classification','Classify papers in a citation network'],
+['d17','Graph neural networks','a','Graphs as data; message passing; graph convolutional networks; node and graph classification','Classify papers in a citation network from a few labels, then whole graphs by their shape','graph-neural-networks'],
 ['d18','Deep reinforcement learning','x','Deep Q-networks; replay buffers and target networks; policy gradients; actor-critic and PPO','A DQN that balances a pole','','l22'],
 ['d19','Efficient deep learning','x','Mixed precision; quantisation; pruning; knowledge distillation; measuring speed honestly','Shrink a model to a quarter of its size with little accuracy lost'],
 ['d20','Build your own autograd','x','How PyTorch tracks operations; a computation graph of scalar values; topological sort; backward pass for every operation','A 100-line autograd engine that trains a neural network','','d2'],

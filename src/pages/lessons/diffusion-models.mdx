@@ -4,7 +4,7 @@ title: Diffusion models
 module: d16
 meta: About 80 minutes · the forward noising process, its closed form, the reverse process, the variational bound, predicting the noise, the link to the score, DDPM sampling, DDIM and fewer steps, noise schedules, conditioning and classifier-free guidance, latent diffusion · 5 runnable cells · PyTorch DDPM with a small U-Net · 5-question quiz · 3 exercises
 lede: 'Add a little noise to an image, then a little more, a few hundred times, and nothing of the image is left. A diffusion model learns to run that film backwards. Each step of the reverse direction only has to remove a little noise, which a network can learn with a plain squared-error loss, and chaining a few hundred such steps turns pure noise into a new sample. This lesson derives the objective from the VAE''s bound, connects it to the gradient of the data''s log-density, and builds the whole method in NumPy: first on points in the plane, where the best possible denoiser can be written down exactly, then on handwritten digits you can ask for by name.'
-next: { href: '#map', label: 'Back to the course map' }
+next: { href: 'lessons/graph-neural-networks/', label: 'Next lesson: Graph neural networks' }
 ---
 import Run from '../../components/Run.astro';
 import Callout from '../../components/Callout.astro';
