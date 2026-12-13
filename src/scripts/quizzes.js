@@ -392,4 +392,11 @@ export const QUIZ = {
   ["Which loop fits 'keep halving the learning rate until the loss stops going up'?", ["A while loop, because the number of passes is not known in advance", "A for loop over range(10)", "A match statement", "An if/elif chain"], 0, "while repeats as long as a test holds and suits loops whose length you cannot know beforehand. for suits walking through items you already have."],
   ["Two nested for loops each run over a list of n items. Roughly how many times does the inner body run when n goes from 1,000 to 10,000?", ["10 times more", "100 times more", "The same", "1,000 times more"], 1, "Nested loops multiply: n × n passes. Making n 10 times bigger makes n² 100 times bigger."],
   ],
+  dicts: [
+["Why does looking up a key in a dict take about the same time with 10 keys or 10 million?", ["Python sorts the keys and uses binary search", "The key's hash tells Python which slot to look in", "Dicts are stored on the graphics card", "Python caches the last key you looked up"], 1, "The key is hashed to a number that picks a slot directly. Only a few slots are ever checked, however big the table is."],
+  ["Which of these can be a dictionary key?", ["[1, 2]", "{\"a\": 1}", "{1, 2}", "(1, 2)"], 3, "Keys must be hashable, which means immutable. A tuple of numbers is; lists, dicts and sets can change, so they have no hash."],
+  ["What is len({1, 1.0, True})?", ["1", "2", "3", "An error"], 0, "1 == 1.0 == True and all three have the same hash, so the set treats them as one value and keeps the first."],
+  ["a = {1, 2, 3} and b = {3, 4}. What is a ^ b?", ["{3}", "{1, 2}", "{1, 2, 4}", "{1, 2, 3, 4}"], 2, "^ is the symmetric difference: items in exactly one of the two sets. 3 is in both, so it is left out."],
+  ["A loop runs if word in stop_words for each of a million words, and stop_words is a list of 500 words. What is the simplest big speed-up?", ["Sort the list first", "Use a while loop instead of for", "Convert stop_words to a set once, before the loop", "Make every word lowercase"], 2, "Each test on a list checks up to 500 items. On a set it is one hash lookup, so the loop does about 500 times less work."],
+  ],
 };

@@ -1,0 +1,494 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Dictionaries, sets and tuples
+module: p6
+meta: About 50 minutes · Hashing explained · 7 runnable cells · 5-question quiz · 3 exercises
+lede: 'A list finds an item by checking each one in turn. A dictionary or a set goes straight to it, however many items it holds, by turning the key into a number called a hash. This lesson shows how that works, covers the three structures and the collections module, and builds a word-frequency counter for any text file.'
+next: { href: 'lessons/functions/', label: 'Next lesson: functions' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Hashing and set algebra
+
+<Fig name="p6-hashing" wide caption="<b>Left:</b> a dictionary turns each key into a number, its hash, and uses the remainder after dividing by the number of buckets to pick a bucket. Looking up <code>&quot;mango&quot;</code> means hashing it and searching only bucket 2, not the whole table. Three keys landing in one bucket is a collision; the bucket still works, it is just a little slower. <b>Right:</b> sets support the algebra of overlapping groups: union, intersection, difference and symmetric difference." />
+
+Three ideas carry this lesson:
+
+1. **A tuple is a fixed group of values.** It is like a list that cannot change, used for things that belong together: a point `(x, y)`, a row from a database, or several values returned from a function.
+2. **A dictionary maps keys to values.** Looking up a key takes about the same time whether the dictionary holds ten items or ten million, because the key's hash says where to look.
+3. **A set is a dictionary with only keys.** It holds each value once and answers "is this in here?" just as fast, and it supports union and intersection.
+
+## <span class="sec-tag">The theory</span>Three structures and how they work
+
+### Tuples
+
+A tuple is written with commas, usually inside brackets: `(3, 4)`. It is the comma that makes the tuple, so a tuple of one item needs a trailing comma, `(5,)`, while `(5)` is just the number 5. You index and slice a tuple like a list, but you cannot assign to its items, append or remove.
+
+**Unpacking** assigns the items of a tuple, or any sequence, to several names at once: `x, y = point`. It makes three common jobs short:
+
+| Job | Code |
+| --- | --- |
+| Swap two names | `a, b = b, a` |
+| Return several values | `return low, high` and then `low, high = f(...)` |
+| Take the first item and the rest | `first, *rest = items` |
+
+Use a tuple when the position of each item has a meaning (the first is the name, the second the latitude), and a list when the items are all the same kind and the number of them can change. `collections.namedtuple` and dataclasses (module P10) give the positions names.
+
+### Dictionaries
+
+A dictionary, `dict`, stores **key–value pairs**: `{"Ayesha": 21, "Rafi": 23}`. `d[key]` reads a value and raises `KeyError` if the key is missing; `d.get(key, default)` returns the default instead. `d[key] = value` adds or replaces. `key in d` tests the keys, not the values.
+
+| Method | What it does |
+| --- | --- |
+| `d.items()`, `d.keys()`, `d.values()` | Views of the pairs, keys and values, for looping |
+| `d.get(k, default)` | The value, or the default if `k` is missing |
+| `d.pop(k)` | Remove `k` and return its value |
+| `d.setdefault(k, default)` | Return `d[k]`, first storing the default if `k` is missing |
+| `d.update(other)` or `d \| other` | Add or replace the pairs from another dictionary |
+
+Since Python 3.7 a dictionary keeps its keys in the order they were first added. Values can be anything, including lists and other dictionaries, which is how JSON data looks once it is loaded (module P9).
+
+### Hashing: why lookups are fast
+
+A dictionary keeps its pairs in a table of slots. To store a key, Python calls `hash(key)`, which turns the key into a large whole number, and uses that number to pick a slot. To find the key again, it hashes it again and goes straight to the same slot. If two keys want the same slot, a **collision**, Python tries other slots in a fixed order, so the lookup checks a few slots instead of one. Python keeps the table at most two-thirds full, growing and rebuilding it when needed, so collisions stay rare and a lookup takes the same time, on average, whatever the size of the dictionary. Computer scientists call that O(1), constant time. A list search is O(n): it checks items one by one, so ten times as many items take ten times as long.
+
+This needs two rules:
+
+1. **Equal keys must have equal hashes**, or the second lookup would go to a different slot. So `hash(1) == hash(1.0) == hash(True)`, and a dictionary treats those three as the same key.
+2. **A key's hash must never change**, or the pair would be stored in the wrong slot. So keys must be **immutable**: numbers, strings, tuples of immutable values. Lists, dictionaries and sets cannot be keys; `hash([1, 2])` raises `TypeError: unhashable type`.
+
+<Callout kind="core">
+
+CPython's dictionary is two arrays. A small **index table** holds positions, and a dense **entries array** holds (hash, key, value) in insertion order. A lookup hashes the key, probes the index table, and compares the stored hash and then the key in the entry it points to. Keeping the entries dense is what makes dictionaries remember insertion order and iterate quickly. String hashes are salted with a random number each time Python starts, a defence against attacks that send many colliding keys, so on your computer `hash("mango")` usually changes from one run of Python to the next, while `hash(42)` is always 42.
+
+</Callout>
+
+### Sets
+
+A set holds unique, hashable values: `{"tea", "coffee"}`. An empty set is `set()`, because `{}` is an empty dictionary. Converting a list to a set removes duplicates, and `x in s` is as fast as a dictionary lookup. Sets have no order and no indexes.
+
+| Operation | Operator | Contains |
+| --- | --- | --- |
+| Union | `a \| b` | Everything in either |
+| Intersection | `a & b` | What is in both |
+| Difference | `a - b` | What is in `a` but not `b` |
+| Symmetric difference | `a ^ b` | What is in exactly one |
+| Subset | `a <= b` | True if every item of `a` is in `b` |
+
+A `frozenset` is a set that cannot change, so it can be a dictionary key or an item of another set.
+
+### The collections module
+
+| Class | Use it for |
+| --- | --- |
+| `Counter` | Counting things: `Counter(words).most_common(10)` |
+| `defaultdict(list)` | Grouping: a missing key starts as an empty list |
+| `namedtuple` | A tuple whose positions have names |
+| `deque` | A queue with fast adding and removing at both ends |
+
+### Choosing the right structure
+
+| You need | Use |
+| --- | --- |
+| Items in order, which may change | `list` |
+| A fixed group of values that belong together | `tuple` |
+| To look things up by a key | `dict` |
+| To know whether you have seen something, or remove duplicates | `set` |
+| To count | `Counter` |
+
+<Callout kind="warn">
+
+The most common performance bug in beginner Python is testing `if x in some_list` inside a loop over another big list. Each test walks the whole list, so the loop costs n × m steps. Convert the list to a set once, before the loop, and each test becomes a single hash lookup.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Tuples, dictionaries and sets in practice
+
+Run the cells in order; later cells use names from earlier ones.
+
+<Run title="1. Tuples and unpacking">
+
+```python
+point = (3, 4)
+x, y = point                                  # unpacking
+print(x, y, len(point), point[0])
+
+a, b = 1, 2
+a, b = b, a                                   # swap without a temporary
+print("after the swap:", a, b)
+
+first, *middle, last = [10, 20, 30, 40, 50]   # star takes "the rest"
+print(first, middle, last)
+
+def min_max(values):
+    return min(values), max(values)           # a function can return a tuple
+low, high = min_max([7, 2, 9, 4])
+print("low", low, "high", high)
+
+try:
+    point[0] = 5
+except TypeError as err:
+    print("TypeError:", err)
+
+single = (5,)                                 # the comma makes a tuple, not the brackets
+print(type((5)).__name__, type(single).__name__)
+
+from collections import namedtuple
+City = namedtuple("City", ["name", "lat", "lon"])
+dhaka = City("Dhaka", 23.81, 90.41)
+print(dhaka, dhaka.name, dhaka[1])
+```
+
+</Run>
+
+Unpacking matches names to positions: `x, y = point` takes the two items of the tuple. `a, b = b, a` builds the tuple `(b, a)` on the right first and then unpacks it, so the swap needs no temporary name. A starred name collects whatever is left over, here the middle three items, as a list. `min_max` returns two values by returning one tuple.
+
+Assigning to `point[0]` fails because tuples are immutable. `(5)` is just the int 5 in brackets; the comma in `(5,)` makes a tuple. A `namedtuple` keeps everything a tuple can do, and adds names for the positions, so `dhaka.name` and `dhaka[0]` are the same item.
+
+<Run title="2. Dictionaries">
+
+```python
+ages = {"Ayesha": 21, "Rafi": 23, "Nusrat": 22}
+print(ages["Rafi"], len(ages), "Ayesha" in ages, 21 in ages)   # 'in' checks keys
+
+ages["Tanvir"] = 20                           # add a key
+ages["Rafi"] = 24                             # replace a value
+print(ages)
+
+print(ages.get("Karim"), ages.get("Karim", "unknown"))
+try:
+    ages["Karim"]
+except KeyError as err:
+    print("KeyError:", err)
+
+removed = ages.pop("Tanvir")
+print("popped", removed, "->", list(ages))
+
+for name, age in ages.items():
+    print(f"{name:7} {age}")
+print(list(ages.keys()), list(ages.values()))
+
+ages.update({"Nusrat": 23, "Mitu": 19})
+print(ages)
+
+profile = {"name": "Ayesha", "skills": ["Python", "SQL"], "address": {"city": "Dhaka"}}
+profile["skills"].append("PyTorch")
+print(profile["address"]["city"], profile["skills"])
+```
+
+</Run>
+
+`ages["Rafi"]` looks up a key, and `in` tests the keys, so `21 in ages` is False even though 21 is a value. Assigning to a missing key adds it; assigning to an existing key replaces its value. A missing key raises `KeyError` with `[]` but gives `None`, or your default, with `get`.
+
+`items()` gives the pairs for a loop, in the order the keys were added. `update` merges another dictionary: Nusrat's value is replaced and Mitu is added at the end. The last lines show a value that is itself a list and another dictionary; chained lookups such as `profile["address"]["city"]` read nested data.
+
+<Run title="3. Hashing, and a dictionary built by hand">
+
+```python
+print(hash(42), hash(-7), hash(True), hash(3.0) == hash(3))
+print(hash((1, 2, 3)) == hash((1, 2, 3)))
+try:
+    hash([1, 2, 3])
+except TypeError as err:
+    print("TypeError:", err)
+
+def toy_hash(text):
+    """A simple string hash: treat the characters as digits in base 31."""
+    h = 0
+    for ch in text:
+        h = (h * 31 + ord(ch)) % 2**32
+    return h
+
+class ToyDict:
+    """A dict built from a list of buckets, to show how lookups find their key."""
+    def __init__(self, n_buckets=8):
+        self.buckets = [[] for _ in range(n_buckets)]
+
+    def _bucket(self, key):
+        return self.buckets[toy_hash(key) % len(self.buckets)]
+
+    def put(self, key, value):
+        bucket = self._bucket(key)
+        for i, (k, v) in enumerate(bucket):
+            if k == key:
+                bucket[i] = (key, value)
+                return
+        bucket.append((key, value))
+
+    def get(self, key):
+        for k, v in self._bucket(key):        # only one short bucket is searched
+            if k == key:
+                return v
+        raise KeyError(key)
+
+d = ToyDict()
+for word, n in [("apple", 3), ("mango", 7), ("kiwi", 2), ("lychee", 5), ("guava", 1)]:
+    d.put(word, n)
+    print(f"{word:7} toy_hash = {toy_hash(word):10}  bucket {toy_hash(word) % 8}")
+print("mango ->", d.get("mango"))
+print("bucket sizes:", [len(b) for b in d.buckets])
+```
+
+</Run>
+
+`hash` turns a value into a whole number. Small ints hash to themselves, `True` hashes like 1, and `3.0` like 3, so they count as the same key. Equal tuples have equal hashes, but a list has no hash at all: it can change, and a key whose hash changed would be lost.
+
+`ToyDict` is a dictionary in twenty lines. `toy_hash` treats a word as a number in base 31, and `% 8` picks one of 8 buckets. `get` hashes the key and searches only that bucket. Three of the five words landed in bucket 2, a **collision**, so looking up "mango" compares two keys before it finds it. The real dictionary uses a far better hash, probes for a free slot instead of keeping lists, and grows its table before it gets crowded, so collisions stay rare.
+
+<Run title="4. Timing: list search against set lookup">
+
+```python
+import time
+import matplotlib.pyplot as plt
+
+sizes = [1_000, 3_000, 10_000, 30_000, 100_000]
+list_us, set_us = [], []
+for n in sizes:
+    items = list(range(n))
+    as_set = set(items)
+    lookups = 200
+    t0 = time.perf_counter()
+    for _ in range(lookups):
+        -1 in items                           # worst case: not there, so every item is checked
+    t1 = time.perf_counter()
+    for _ in range(lookups):
+        -1 in as_set
+    t2 = time.perf_counter()
+    list_us.append((t1 - t0) / lookups * 1e6)
+    set_us.append((t2 - t1) / lookups * 1e6)
+    print(f"n = {n:>7,}: list {list_us[-1]:9.2f} µs per lookup, set {set_us[-1]:6.3f} µs")
+
+fig, ax = plt.subplots(figsize=(8, 3.4))
+ax.loglog(sizes, list_us, "o-", label="x in list")
+ax.loglog(sizes, set_us, "o-", label="x in set")
+ax.set_xlabel("number of items"); ax.set_ylabel("µs per lookup")
+ax.set_title("A list is searched item by item; a set jumps to one bucket"); ax.legend()
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Each lookup searches for `-1`, which is never there, so the list has to check every item: the worst case. In our run on a laptop, the list took about 4 µs per lookup at 1,000 items and about 450 µs at 100,000, roughly in proportion to the size. The set stayed around 0.03 µs whatever the size. In the browser both are a few times slower, but the shape is the same. On the log–log plot, the list is a straight line rising with slope 1 and the set is flat.
+
+At 100,000 items the set is about ten thousand times faster. That is the difference between a data-cleaning script that finishes at once and one that runs for an hour.
+
+<Run title="5. Set algebra">
+
+```python
+python_club = {"Ayesha", "Rafi", "Nusrat", "Tanvir"}
+ml_club = {"Rafi", "Mitu", "Tanvir", "Karim"}
+print("in either:  ", sorted(python_club | ml_club))
+print("in both:    ", sorted(python_club & ml_club))
+print("Python only:", sorted(python_club - ml_club))
+print("in one only:", sorted(python_club ^ ml_club))
+print("subset?", {"Rafi", "Tanvir"} <= ml_club)
+
+ids = [104, 101, 104, 103, 101, 101, 102]
+print("unique:", sorted(set(ids)), "from", len(ids), "items")
+
+def jaccard(a, b):
+    """Share of words two texts have in common: |A ∩ B| / |A ∪ B|."""
+    a, b = set(a.lower().split()), set(b.lower().split())
+    return len(a & b) / len(a | b)
+
+s1 = "the model learns patterns from data"
+s2 = "the network learns patterns from images"
+s3 = "rain is expected in Dhaka tomorrow"
+print(f"jaccard(s1, s2) = {jaccard(s1, s2):.2f}   jaccard(s1, s3) = {jaccard(s1, s3):.2f}")
+```
+
+</Run>
+
+The four operators answer the four questions about two groups: who is in either club, in both, in only the Python club, and in exactly one. `<=` tests whether one set is inside another. Turning a list into a set removes the duplicates; `sorted` turns the result back into a list in order, because a set has none.
+
+The **Jaccard similarity** of two texts is the number of words they share divided by the number of distinct words in either. The first two sentences share 4 of 8 distinct words, 0.50, and the third shares none with the first. Search engines and duplicate detectors use it, and it comes back in module D9 as intersection over union, the score for how well a predicted box covers an object.
+
+<Run title="6. Counter and defaultdict">
+
+```python
+from collections import Counter, defaultdict
+
+votes = ["tea", "coffee", "tea", "juice", "tea", "coffee"]
+counts = {}
+for v in votes:                                 # counting by hand
+    counts[v] = counts.get(v, 0) + 1
+print(counts)
+
+c = Counter(votes)                              # the same in one step
+print(c, c.most_common(1), c["water"])
+
+students = [("Ayesha", "A"), ("Rafi", "B"), ("Nusrat", "A"), ("Tanvir", "C"), ("Mitu", "B")]
+by_grade = defaultdict(list)                    # a missing key starts as an empty list
+for name, grade in students:
+    by_grade[grade].append(name)
+print(dict(by_grade))
+
+inverted = {}
+for name, grade in students:
+    inverted.setdefault(grade, []).append(name) # the same without defaultdict
+print(inverted == dict(by_grade))
+```
+
+</Run>
+
+The first loop counts by hand with `get(v, 0) + 1`: the `0` covers a word seen for the first time. `Counter` does the same in one call, `most_common` sorts by count, and asking for a missing item gives 0 instead of an error.
+
+`defaultdict(list)` groups items: the first time a grade is seen, its key starts as an empty list, so `append` always works. `setdefault` does the same with a plain dictionary. Grouping by a key is one of the most common steps in data work; pandas calls it `groupby` (module T6).
+
+<Run title="7. A word-frequency counter">
+
+```python
+import re
+from collections import Counter
+from pathlib import Path
+
+text = """Machine learning is the study of programs that improve with data.
+A learning program is given examples, and it adjusts itself to make fewer
+mistakes on them. The examples are the data, the adjustments are the
+learning, and the program that results is the model. Good data matters more
+than a clever model: a model can only learn the patterns that the data shows it.
+Deep learning is machine learning with many layers, and it needs more data."""
+Path("notes.txt").write_text(text, encoding="utf-8")   # a text file to read back
+
+STOP = {"the", "a", "an", "is", "are", "and", "of", "to", "it", "that",
+        "with", "on", "can", "only", "than", "more", "them", "its", "itself"}
+
+def word_counts(path, stop=STOP):
+    counts = Counter()
+    with open(path, encoding="utf-8") as f:
+        for line in f:                                  # one line at a time
+            for word in re.findall(r"[a-z']+", line.lower()):
+                if word not in stop:                    # a set makes this test fast
+                    counts[word] += 1
+    return counts
+
+counts = word_counts("notes.txt")
+print("distinct words:", len(counts), " total kept:", sum(counts.values()))
+for word, n in counts.most_common(8):
+    print(f"{word:10} {n:2} " + "■" * n)
+```
+
+</Run>
+
+The project writes a short text to a file and reads it back, as it would read any text file. The file is read one line at a time inside `with`, so even a file larger than memory would work, and `with` closes it at the end (module P9). Each line is lower-cased and split into words with a regular expression from module P4. Words in `STOP`, very common words that carry little meaning, are skipped; because `STOP` is a set, that test is one hash lookup however many stop words there are. A `Counter` does the counting.
+
+"learning" and "data" come out on top with 5 each, then "model". Point `word_counts` at any UTF-8 text file on your computer, a book from Project Gutenberg for example, and it works unchanged. Counting words is also the first step of the bag-of-words features in module L7.
+
+## Check yourself
+
+<div class="quiz" data-q="dicts"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Predict the results
+
+Write down what each line prints, then run it. Two of them are surprising, and the hashing rules explain both.
+
+```python
+d = {"a": 1}
+d["b"] = d.get("b", 0) + 1
+print(d)
+print({1, 2, 3} & {2, 3, 4}, {1, 2, 3} - {2, 3, 4})
+print((1,) * 3, (1) * 3)
+print({1: "one", True: "yes"})
+print(len({1, 1.0, True}))
+x, *rest = "abc"
+print(x, rest)
+```
+
+<details>
+<summary>Show the answer</summary>
+
+`{'a': 1, 'b': 1}`; `{2, 3} {1}`; `(1, 1, 1) 3`, because `(1)` is just the number 1. Then the two surprises: `{1: 'yes'}` and `1`. `True == 1` and they have the same hash, so the dictionary sees one key: it keeps the first key, `1`, and the last value, `"yes"`. The set `{1, 1.0, True}` likewise holds one item. Last, `a ['b', 'c']`: unpacking works on any sequence, and the starred name always gets a list.
+
+In our run every line matched.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Group the anagrams
+
+Two words are anagrams if they use the same letters, such as "listen" and "silent". Group the words `["listen", "silent", "enlist", "google", "elgoog", "cat", "act", "tac", "dog"]` into anagram groups with one pass over the list. Hint: what do all the anagrams of a word have in common that you could use as a dictionary key?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from collections import defaultdict
+
+words = ["listen", "silent", "enlist", "google", "elgoog", "cat", "act", "tac", "dog"]
+groups = defaultdict(list)
+for w in words:
+    key = "".join(sorted(w))        # anagrams share their sorted letters
+    groups[key].append(w)
+for key, members in groups.items():
+    print(f"{key:7} {members}")
+print([g for g in groups.values() if len(g) > 1])
+```
+
+Sorting the letters gives every anagram the same key: "listen", "silent" and "enlist" all become "eilnst". The key has to be a string, not the list that `sorted` returns, because a list cannot be a dictionary key; `"".join` turns it into one. A tuple, `tuple(sorted(w))`, would work too.
+
+In our run: three groups of anagrams, `['listen', 'silent', 'enlist']`, `['google', 'elgoog']` and `['cat', 'act', 'tac']`, with "dog" alone.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Two numbers that add up to a target
+
+Write `two_sum(numbers, target)` that returns the positions of two numbers in the list that add up to `target`, or `None`. A pair of nested loops works but checks every pair. Do it with one loop and a dictionary instead, then time both on 2,000 random numbers with a target that is never reached.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import random, time
+
+def two_sum(numbers, target):
+    seen = {}                       # value -> the position where we saw it
+    for i, x in enumerate(numbers):
+        need = target - x
+        if need in seen:            # one hash lookup, not a second loop
+            return seen[need], i
+        seen[x] = i
+    return None
+
+print(two_sum([8, 3, 11, 5, 2, 7], 9))
+print(two_sum([8, 3, 11, 5, 2, 7], 100))
+
+random.seed(1)
+big = random.sample(range(10_000_000), 2_000)
+target = -1
+t0 = time.perf_counter(); two_sum(big, target); t1 = time.perf_counter()
+pairs = 0
+for i in range(len(big)):
+    for j in range(i + 1, len(big)):
+        pairs += 1
+        if big[i] + big[j] == target:
+            break
+t2 = time.perf_counter()
+print(f"dict version: {t1 - t0:.4f} s   nested loops: {t2 - t1:.1f} s for {pairs:,} pairs")
+```
+
+For each number, the dictionary answers "have I already seen the number that would complete the pair?" in one lookup, so the whole job is one pass. The nested loops try every pair: 1,999,000 of them for 2,000 numbers, and four times as many each time the list doubles.
+
+In our run `(4, 5)`, because 2 + 7 = 9, then `None`. The dictionary version took well under a millisecond and the nested loops about 0.2 s on a laptop, several times longer in the browser.
+
+</details>
+</div>
+
+## Summary
+
+- A **tuple** is a fixed, immutable group of values. **Unpacking** assigns its items to names: `x, y = point`, `a, b = b, a`, `first, *rest = items`.
+- A **dict** maps keys to values. Use `d.get(k, default)` for keys that may be missing, and `items()` to loop over pairs. Dictionaries keep insertion order.
+- Dicts and sets find a key by its **hash**, so a lookup takes about the same time at any size. A list search checks every item.
+- Keys must be **hashable**, which in practice means immutable. Equal values must hash equally, which is why `1`, `1.0` and `True` are the same key.
+- A **set** holds unique values and supports `|`, `&`, `-` and `^`. Convert a list to a set before testing membership in a loop.
+- **Counter** counts and **defaultdict** groups; both save writing the same few lines again and again.
