@@ -1,0 +1,674 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Iterators and generators
+module: p11
+meta: About 60 minutes · Data that arrives one piece at a time · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'A for loop works on lists, files, dictionaries and ranges alike because they all follow one small protocol. This lesson takes that protocol apart, then shows generators: functions that pause at yield and produce values only when asked. With them you can process a file bigger than memory, chain steps into pipelines and work with endless streams. It finishes with itertools, functools and a log analyser that never holds more than a few lines at once.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>One value at a time
+
+<Fig name="p11-iteration" wide caption="<b>Left:</b> calling <code>iter()</code> on an iterable gives an iterator, which hands out one value per <code>next()</code> and raises <code>StopIteration</code> at the end. A generator function is the easy way to write one: it runs to a <code>yield</code>, hands back the value and pauses there with its variables intact until the next <code>next()</code>. <b>Right:</b> chained generators pass each item through every stage before reading the next, so memory stays small however big the input. Built from lists, every stage must store its whole result before the next stage starts." />
+
+Three ideas carry this lesson:
+
+1. **Every loop in Python runs on two calls.** `iter(obj)` gets an iterator, and `next(iterator)` gets values from it until it raises `StopIteration`. Anything that answers those two calls works with `for`, `sum`, `list`, `zip` and every other tool that loops.
+2. **A generator computes values only when they are asked for.** A function with `yield` pauses after each value and resumes on the next request. That makes memory use independent of the data's size, lets you stop early without paying for the rest, and makes endless sequences possible.
+3. **Generators chain into pipelines.** Each stage takes an iterable and yields results, so reading, parsing, filtering and summarising become small, separate, testable functions that together process one item at a time.
+
+## <span class="sec-tag">The theory</span>Iterables, iterators and generators
+
+### Iterables and iterators
+
+Two words sound alike and mean different things:
+
+| | What it is | Has | Examples |
+|---|---|---|---|
+| **Iterable** | anything you can loop over | `__iter__`, which returns a new iterator (or `__getitem__` from 0) | `list`, `str`, `dict`, `set`, `range`, a file |
+| **Iterator** | the object that does the looping and remembers the position | `__next__`, and `__iter__` that returns itself | `iter([1, 2])`, a generator, `zip(...)`, `map(...)`, `enumerate(...)`, an open file |
+
+A list is iterable but not an iterator: it does not know where any particular loop has got to, so it hands each loop a fresh iterator, and two loops over the same list never interfere. An iterator is the position itself. Once it has given its last value it is **exhausted** and stays that way. The most common surprise with iterators comes from this: a second loop over the same `zip`, `map`, generator or file object runs zero times without any error.
+
+A `for` loop does exactly this:
+
+```python
+iterator = iter(items)
+while True:
+    try:
+        x = next(iterator)
+    except StopIteration:
+        break
+    ...                        # the loop body, using x
+```
+
+### Generator functions
+
+Writing an iterator class means storing the position yourself and remembering to raise `StopIteration`. A **generator function** lets Python do that bookkeeping. Any function whose body contains `yield` is one:
+
+```python
+def countdown(n):
+    while n > 0:
+        yield n
+        n -= 1
+```
+
+Calling `countdown(3)` runs **none** of the body. It returns a generator object, which is an iterator. Each `next()` resumes the body from where it last paused, runs until the next `yield`, hands back that value and pauses again, keeping every local variable. When the body finishes, by reaching its end or a `return`, the generator raises `StopIteration`. A generator has four states, which `inspect.getgeneratorstate` reports: created, running, suspended and closed.
+
+A **generator expression**, `(x * x for x in data)`, is the same thing written inline, as lesson P8 showed. Use the expression for one simple transformation and a generator function when there is more logic, state or several `yield` points.
+
+### Lazy evaluation
+
+A generator is **lazy**: it does no work until a value is requested, and only enough work for that one value. Three consequences follow, and each is useful:
+
+- **Memory stays constant.** A pipeline over a 50 GB file holds one line at a time.
+- **Stopping early is free.** `next(x for x in candidates if good(x))` stops at the first match and never examines the rest.
+- **Infinite sequences are possible.** A generator can loop forever, because the consumer decides how many values to take, with `islice`, `zip` or a `break`.
+
+The cost is the flip side. A generator has no length, cannot be indexed, and can be used once. When you need any of those, call `list()` on it, which runs it to the end and stores everything.
+
+<Callout kind="warn" title="Watch out">
+Laziness changes **when** code runs, which can change what it sees. A generator that reads a variable, a file or a database reads it when it is consumed, not when it is created; a file opened in a `with` block is closed by the time a generator returned from inside it is read, and the loop then fails with "I/O operation on closed file". Errors inside a generator also appear at the point of consumption, often far from the code that caused them. If behaviour looks impossible, check where the generator is actually run.
+</Callout>
+
+### Pipelines and yield from
+
+Because a generator can take any iterable as input and is itself an iterable, generators connect like pipes:
+
+```python
+lines   = read_lines("server.log")        # yields text lines
+records = parse(lines)                    # yields dictionaries
+errors  = (r for r in records if r["level"] == "ERROR")
+report  = analyse(errors)                 # one pass, returns a summary
+```
+
+Nothing happens until `analyse` starts asking. Then a single line travels the whole pipe before the next is read. Each stage is a short function that can be tested alone on a small list, and stages can be swapped or added without touching the others.
+
+`yield from inner` hands over to another iterable until it is exhausted, yielding each of its values. It is the natural way to write recursive generators, such as flattening nested lists or walking a directory tree, and to split a long generator into smaller ones.
+
+A generator can also receive values: `g.send(x)` resumes it and makes the paused `yield` expression evaluate to `x`. Generators used this way are called **coroutines**. They are rarely needed in data code, but they are the idea that Python's `async` and `await` grew from, which lesson P14 covers.
+
+<Callout kind="core" title="Under the hood">
+A normal function call gets a **frame**, the record of its local variables and the line it is on, which is thrown away when it returns. A generator keeps its frame alive between calls: `yield` saves the current line and the values on Python's evaluation stack into the frame and returns to the caller, and `next` puts the frame back on the call stack and carries on. That is why a generator object is so small, about 200 bytes plus its local variables, and why resuming one costs about as much as a function call. Lesson P16 shows the bytecode for this.
+</Callout>
+
+### itertools and functools
+
+The standard library's `itertools` module provides fast, lazy building blocks:
+
+| Group | Functions | What they do |
+|---|---|---|
+| Endless | `count`, `cycle`, `repeat` | counters and repeats; pair with `islice` or `zip` |
+| Slicing and joining | `islice`, `chain`, `zip_longest`, `batched`, `pairwise`, `tee` | cut, join, group and duplicate streams |
+| Filtering | `takewhile`, `dropwhile`, `compress`, `filterfalse` | keep or drop items by a test |
+| Summarising | `accumulate`, `groupby` | running totals; runs of items with the same key |
+| Combinatorics | `product`, `permutations`, `combinations` | every arrangement, made on demand |
+
+`groupby` deserves its warning: it groups only **neighbouring** items with the same key, so sort by that key first.
+
+`functools` holds tools that work on functions. `reduce` folds a sequence into a single value with a two-argument function. `partial` fixes some of a function's arguments and returns a new function, which is handy for callbacks and for `map`. `cmp_to_key` adapts old comparison functions for `sorted`. The `operator` module complements both with ready-made functions for the operators, such as `operator.add`, and with `itemgetter` and `attrgetter` for sort keys.
+
+## <span class="sec-tag">The code</span>Iterators and generators in practice
+
+Run the cells in order; later cells use names from earlier ones. The last cell writes an 8.5 MB file and reads it three times, so it takes a few seconds in the browser.
+
+<Run title="1. The iteration protocol">
+
+```python
+marks = [88, 72, 95]
+it = iter(marks)                                  # ask the list for an iterator
+print(type(marks).__name__, "->", type(it).__name__)
+print(next(it), next(it), next(it))               # each next() gives one item
+try:
+    next(it)                                      # nothing left
+except StopIteration:
+    print("StopIteration: the iterator is used up")
+print("list again:", list(marks), "| that iterator again:", list(it))
+print("iter(it) is it?", iter(it) is it, "| iter(marks) is a new one?", iter(marks) is not iter(marks))
+
+# what a for loop does, written out by hand
+total = 0
+_it = iter(marks)
+while True:
+    try:
+        m = next(_it)
+    except StopIteration:
+        break
+    total += m                                    # the body of the loop
+print("total by hand:", total, "| total by for:", sum(m for m in marks))
+
+for thing in ["ab", {"x": 1, "y": 2}, range(3), enumerate("pq"), zip([1, 2], "ab")]:
+    i = iter(thing)
+    print(f"{type(thing).__name__:9} iterator: {type(i).__name__:20} first item: {next(i)!r}")
+
+z = zip([1, 2, 3], "abc")                         # zip, map, enumerate and files are their own iterators
+print(list(z), list(z))
+```
+
+</Run>
+
+`iter(marks)` asks the list for an **iterator**, a separate object of type `list_iterator` that keeps a position in the list. Each `next()` returns one item and moves the position on; when nothing is left, `next` raises `StopIteration`. The iterator is then used up for good, and `list(it)` gives `[]`, while the list itself is unchanged and can give out as many fresh iterators as you like. An iterator returns **itself** from `iter()`, which is how a `for` loop can be given either kind of object.
+
+The `while` loop is what every `for` loop does underneath: get an iterator, call `next` until `StopIteration`, and stop quietly. Strings, dictionaries (which iterate over their keys), `range`, `enumerate` and `zip` all follow the same protocol, each with its own iterator type. `zip`, `map`, `enumerate` and open files are iterators themselves, so a second `list(z)` is empty: they can be used once.
+
+<Run title="2. Writing an iterator class">
+
+```python
+class Countdown:
+    """An iterator: it remembers where it is, and can be used once."""
+    def __init__(self, start):
+        self.n = start
+    def __iter__(self):
+        return self                               # an iterator is its own iterator
+    def __next__(self):
+        if self.n <= 0:
+            raise StopIteration                   # the signal that there are no more items
+        self.n -= 1
+        return self.n + 1
+
+c = Countdown(3)
+print(list(c), "| again:", list(c))               # used up after one pass
+
+class Range2:
+    """An iterable: each for loop gets a fresh iterator, so it can be looped over many times."""
+    def __init__(self, start, stop, step=1):
+        self.start, self.stop, self.step = start, stop, step
+    def __iter__(self):
+        return Range2Iterator(self)
+    def __len__(self):
+        return max(0, (self.stop - self.start + self.step - 1) // self.step)
+
+class Range2Iterator:
+    def __init__(self, r):
+        self.r, self.cur = r, r.start
+    def __iter__(self):
+        return self
+    def __next__(self):
+        if self.cur >= self.r.stop:
+            raise StopIteration
+        value, self.cur = self.cur, self.cur + self.r.step
+        return value
+
+r = Range2(0, 10, 3)
+print(list(r), "| again:", list(r), "| len:", len(r))
+print("nested loops share nothing:", [(a, b) for a in Range2(0, 2) for b in Range2(0, 2)])
+c = Countdown(2)
+print("the same with an iterator:", [(a, b) for a in Countdown(2) for b in c])
+print("in uses iteration too:", 6 in r, 7 in r, "| sum:", sum(r), "| sorted:", sorted(Countdown(4)))
+```
+
+</Run>
+
+`Countdown` implements the two methods of the protocol. `__next__` returns the next value or raises `StopIteration`, and `__iter__` returns `self`, which makes the object an iterator. Like every iterator, it is used up after one pass.
+
+`Range2` shows the other half of the design, the one `list` and `range` use. It is an **iterable**: its `__iter__` creates a new `Range2Iterator` each time, so it can be looped over twice, and two nested loops over `Range2` objects each get their own position. The nested loop over a `Countdown` shows what goes wrong when the inner loop is a shared iterator: the first pass of the outer loop uses up `c`, so the outer value 1 is never paired with anything. Anything iterable works with `in`, `sum` and `sorted` for free, because they all just loop.
+
+<Run title="3. Generator functions and yield">
+
+```python
+import inspect
+
+def countdown(n):                                  # a generator function: it contains yield
+    print("  (starting)")
+    while n > 0:
+        yield n                                    # hand back a value and pause right here
+        n -= 1
+    print("  (finished)")
+
+g = countdown(3)
+print(type(g).__name__, "|", inspect.getgeneratorstate(g))   # nothing has run yet
+print(next(g), "|", inspect.getgeneratorstate(g))
+print(next(g))
+print(list(g), "|", inspect.getgeneratorstate(g))   # the rest, then the end
+print("a fresh call makes a fresh generator:", list(countdown(2)))
+
+def fibonacci():                                   # an infinite generator: fine, as long as you stop asking
+    a, b = 0, 1
+    while True:
+        yield a
+        a, b = b, a + b
+
+from itertools import islice
+print("first 12:", list(islice(fibonacci(), 12)))
+print("first above a million:", next(f for f in fibonacci() if f > 1_000_000))
+
+def averages():
+    """Running mean; the return value travels in StopIteration."""
+    total = count = 0
+    for x in [4, 8, 6]:
+        total += x; count += 1
+        yield total / count
+    return count
+
+g = averages()
+print(next(g), next(g), next(g))
+try:
+    next(g)
+except StopIteration as stop:
+    print("returned:", stop.value)
+```
+
+</Run>
+
+A function with `yield` anywhere in its body is a **generator function**. Calling it runs none of the body: it returns a generator object in the state `GEN_CREATED`, and "(starting)" has not printed. The first `next(g)` runs the body up to the first `yield`, which hands back 3 and pauses with `n` still in place. The next `next` resumes on the line after the `yield`. When the body ends, "(finished)" prints and the generator raises `StopIteration`, which `list` takes as the end. Each call of `countdown` makes an independent generator.
+
+A generator has to stop only when someone stops asking, so `fibonacci` can loop forever. `islice` takes the first 12 values, and `next` with a generator expression finds the first one above a million, 1,346,269, computing only the 32 numbers up to it. A `return value` inside a generator ends it and puts the value in the `StopIteration`; you rarely need this directly, but `yield from` in cell 5 uses it.
+
+<Run title="4. Lazy evaluation">
+
+```python
+import time
+
+def trace(name, items):
+    for x in items:
+        log.append(f"{name}({x})")
+        yield x
+
+log = []
+nums = trace("read", range(1, 1_000_001))           # a million numbers ...
+evens = (n for n in nums if n % 2 == 0)
+squares = trace("square", (n * n for n in evens))
+first_big = next(s for s in squares if s > 50)       # ... but we only want one result
+print("answer:", first_big, "| steps actually run:", len(log))
+print(log)
+
+def is_prime(n):
+    if n < 2:
+        return False
+    return all(n % d for d in range(2, int(n ** 0.5) + 1))
+
+t0 = time.perf_counter()
+first_lazy = next(n for n in range(1_000_000, 2_000_000) if is_prime(n))
+lazy_ms = (time.perf_counter() - t0) * 1000
+t0 = time.perf_counter()
+first_eager = [n for n in range(1_000_000, 1_020_000) if is_prime(n)][0]   # only 20,000 numbers, not a million
+eager_ms = (time.perf_counter() - t0) * 1000
+print(f"first prime after a million: {first_lazy} (lazy, {lazy_ms:.2f} ms) | {first_eager} (list, {eager_ms:.0f} ms)")
+
+import sys
+gen = (x * x for x in range(10_000_000))
+print("a generator over ten million values:", sys.getsizeof(gen), "bytes")
+print("sum of the first 5 squares from it:", sum(islice(gen, 5)), "| then the next one:", next(gen))
+```
+
+</Run>
+
+Three stages are chained: a million numbers, a filter for even ones and a squaring step, and we ask for the first square above 50. Nothing runs until `next` asks; then each value travels through the whole chain before the next value is read. The log shows exactly 8 numbers read and 4 squared, ending at 8² = 64. The other 999,992 numbers were never touched. With lists, each stage would have finished all one million items first.
+
+The prime search shows what that saves in time. The generator expression tests numbers from a million upward and stops at the first prime, 1,000,003, after four tests, in well under a millisecond. The list comprehension, even limited to 20,000 numbers, tests all of them and keeps every prime it finds before `[0]` picks one out, which took tens of milliseconds in our run and is slower again in the browser. A generator over ten million values is still about 200 bytes. `islice` takes the first five squares, 0 + 1 + 4 + 9 + 16 = 30, and the generator then carries on from where it stopped, with 25.
+
+<Run title="5. yield from, and patterns worth keeping">
+
+```python
+def flatten(items):
+    """Yield every non-list item from arbitrarily nested lists."""
+    for x in items:
+        if isinstance(x, list):
+            yield from flatten(x)                    # hand over to a sub-generator until it is done
+        else:
+            yield x
+
+nested = [1, [2, 3, [4, [5]]], [], 6, [[7]]]
+print(list(flatten(nested)))
+
+def chunks(iterable, size):
+    """Group any iterable into lists of `size`; the last may be shorter. Works on endless streams too."""
+    batch = []
+    for x in iterable:
+        batch.append(x)
+        if len(batch) == size:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
+
+print(list(chunks(range(10), 4)))
+print(list(chunks("abcdefg", 3)))
+print(next(chunks(fibonacci(), 5)), "<- the first batch of an endless stream")
+
+def window(iterable, n):
+    """Sliding windows: (1,2,3), (2,3,4), ..."""
+    it = iter(iterable)
+    win = tuple(islice(it, n))
+    if len(win) == n:
+        yield win
+    for x in it:
+        win = win[1:] + (x,)
+        yield win
+
+prices = [100, 102, 101, 105, 110, 108]
+print([round(sum(w) / 3, 2) for w in window(prices, 3)], "<- 3-day moving average")
+
+def running_total():
+    """A coroutine: values go IN with send(), and the current total comes back out."""
+    total = 0
+    while True:
+        x = yield total
+        total += x
+
+acc = running_total()
+next(acc)                                            # run to the first yield
+print([acc.send(x) for x in [5, 10, 20]])
+```
+
+</Run>
+
+`yield from flatten(x)` passes every value of the inner generator straight through, so `flatten` handles lists nested to any depth with one recursive call. It is shorthand for `for v in flatten(x): yield v`, and it also passes `send` calls and the return value along.
+
+`chunks` and `window` are two shapes you will write again. `chunks` groups a stream into batches, exactly what a training loop does with mini-batches; because it only ever holds one batch, it works on an endless stream such as `fibonacci()`. `window` keeps the last `n` items and gives a moving average of the prices: (100 + 102 + 101) / 3 = 101.0 first. The last generator is a **coroutine**: `send(x)` resumes it and makes the paused `yield` expression evaluate to `x`, so values flow in as well as out. The first `next` runs it to its first `yield`. This two-way form is what Python's `async` code was originally built on (lesson P14), but for ordinary data work, plain generators are what you need.
+
+<Run title="6. itertools">
+
+```python
+import itertools as it
+import operator
+
+print("count:", list(it.islice(it.count(10, 5), 4)), "| cycle:", "".join(it.islice(it.cycle("AB"), 5)),
+      "| repeat:", list(it.repeat(0, 3)))
+print("chain:", list(it.chain([1, 2], (3,), "ab")), "| from_iterable:", list(it.chain.from_iterable([[1, 2], [3]])))
+print("zip_longest:", list(it.zip_longest("abc", [1, 2], fillvalue="-")))
+print("accumulate:", list(it.accumulate([3, 1, 4, 1, 5])), "| max so far:", list(it.accumulate([3, 1, 4, 1, 5], max)))
+print("pairwise:", list(it.pairwise([10, 13, 11, 18])), "| changes:", [b - a for a, b in it.pairwise([10, 13, 11, 18])])
+print("batched:", list(it.batched(range(7), 3)))
+print("takewhile:", list(it.takewhile(lambda x: x < 5, [1, 3, 6, 2])),
+      "| dropwhile:", list(it.dropwhile(lambda x: x < 5, [1, 3, 6, 2])),
+      "| compress:", list(it.compress("abcde", [1, 0, 1, 0, 1])))
+
+print("product:", list(it.product("ab", [0, 1])))
+print("permutations of 3 taken 2:", len(list(it.permutations("abc", 2))),
+      "| combinations of 5 taken 2:", list(it.combinations(range(5), 2))[:4], "...",
+      len(list(it.combinations(range(5), 2))))
+grid = {"lr": [0.1, 0.01], "depth": [2, 4, 8]}
+configs = [dict(zip(grid, values)) for values in it.product(*grid.values())]
+print(len(configs), "grid-search configs, first:", configs[0], "last:", configs[-1])
+
+sales = [("Dhaka", 120), ("Sylhet", 40), ("Dhaka", 75), ("Khulna", 30), ("Sylhet", 55), ("Dhaka", 10)]
+print("groupby unsorted:", [(k, len(list(g))) for k, g in it.groupby(sales, key=operator.itemgetter(0))])
+sales.sort(key=operator.itemgetter(0))
+print("groupby sorted:  ", [(k, sum(v for _, v in g)) for k, g in it.groupby(sales, key=operator.itemgetter(0))])
+
+a, b = it.tee(iter([1, 2, 3]))
+print("tee:", list(a), list(b))
+```
+
+</Run>
+
+`itertools` is a toolbox of fast iterators written in C, and most of them are lazy. `count` and `cycle` never end, so they are always paired with something that stops, such as `islice`. `chain` joins iterables end to end without copying them; `zip_longest` pads the shorter inputs instead of stopping. `accumulate` gives running totals, or running anything: with `max` it gives the best value so far, the shape of a "best validation score" curve. `pairwise` gives neighbouring pairs, so day-to-day changes are one line. `batched` (Python 3.12 and later) is the built-in version of the `chunks` generator. `takewhile` and `dropwhile` cut a stream at the first item that fails a test.
+
+`product`, `permutations` and `combinations` enumerate possibilities lazily: `product` over the values of a parameter grid gives every combination, 2 × 3 = 6 configurations here, which is what scikit-learn's `GridSearchCV` iterates over. `groupby` groups **neighbouring** items with the same key, so unsorted input gives a group for every change of city; sort by the same key first and each city appears once, giving totals of 205, 30 and 95. `tee` splits one iterator into two independent ones, storing items in between as needed.
+
+<Run title="7. functools and operator">
+
+```python
+from functools import reduce, partial, cmp_to_key
+
+print("reduce +:", reduce(operator.add, [1, 2, 3, 4]), "| reduce *:", reduce(operator.mul, range(1, 6)),
+      "| with a start value:", reduce(operator.add, [], 0))
+print("steps of reduce(f, [1, 2, 3, 4]):", reduce(lambda acc, x: f"({acc}+{x})", [1, 2, 3, 4]))
+deep = {"model": {"optim": {"lr": 0.003}}}
+print("dig into a nested dict:", reduce(operator.getitem, ["model", "optim", "lr"], deep))
+
+def power(base, exponent):
+    return base ** exponent
+square = partial(power, exponent=2)                   # fix some arguments now, give the rest later
+cube = partial(power, exponent=3)
+print("partial:", square(7), cube(2), "| keeps:", square.func.__name__, square.keywords)
+parse_binary = partial(int, base=2)
+print("int with base 2 fixed:", [parse_binary(s) for s in ["101", "1111", "10000000"]])
+
+students = [("Rafi", 72), ("Ayesha", 88), ("Mitu", 95), ("Nabil", 72)]
+print("itemgetter:", sorted(students, key=operator.itemgetter(1, 0)))
+by_mark_desc = lambda a, b: (b[1] > a[1]) - (b[1] < a[1]) or (a[0] > b[0]) - (a[0] < b[0])
+print("cmp_to_key:", sorted(students, key=cmp_to_key(by_mark_desc)))
+print("all three ideas in one line:", reduce(operator.add, map(square, filter(lambda m: m > 80, (m for _, m in students)))))
+```
+
+</Run>
+
+`reduce(f, items)` folds a sequence into one value: it combines the first two items, then that result with the third, and so on, as the bracketed string shows. With an empty sequence it needs a start value. `sum`, `max` and `math.prod` cover the common cases more readably, but `reduce` handles any combining step, such as walking down a nested configuration with `operator.getitem`.
+
+`partial` fixes some arguments of a function now and returns a new function that takes the rest later. `square` and `cube` are `power` with the exponent filled in, and `int` with `base=2` fixed becomes a binary parser. The `operator` module provides the operators as functions, such as `add`, `mul` and `getitem`, and `itemgetter(1, 0)` builds a key function that sorts by mark and then by name. `cmp_to_key` adapts an old-style comparison function, one that returns negative, zero or positive, into a key, which is occasionally the clearest way to express an unusual order. The last line chains `filter`, `map` and `reduce`: 88² + 95² = 16,769. Lesson P12 covers the other famous `functools` tool, `lru_cache`.
+
+<Run title="8. Project: a streaming log analyser">
+
+```python
+import random, re, tracemalloc
+from collections import Counter
+from pathlib import Path
+
+LOG = Path("p11_server.log")
+random.seed(11)
+paths = ["/", "/login", "/api/predict", "/api/train", "/static/app.js", "/api/predict", "/api/predict"]
+
+def fake_log(n):                                     # writing is streamed too: one line at a time
+    for i in range(n):
+        level = random.choices(["INFO", "WARN", "ERROR"], [90, 7, 3])[0]
+        ms = round(random.lognormvariate(3.2, 0.6) * (4 if level == "ERROR" else 1), 1)
+        yield f"2025-03-{1 + i // 40000:02d} {i % 24:02d}:{i % 60:02d}:00 {level} {random.choice(paths)} {ms}ms\n"
+    yield "this line is garbage\n"
+
+with open(LOG, "w", encoding="utf-8") as f:
+    f.writelines(fake_log(200_000))
+print(f"{LOG.name}: {LOG.stat().st_size / 1e6:.1f} MB")
+
+PATTERN = re.compile(r"(\S+) (\S+) (INFO|WARN|ERROR) (\S+) ([\d.]+)ms")
+
+def read_lines(path):
+    with open(path, encoding="utf-8") as f:
+        yield from f                                 # one line at a time; the file closes at the end
+
+def parse(lines, bad):
+    for line in lines:
+        m = PATTERN.match(line)
+        if m is None:
+            bad.append(line.strip())
+            continue
+        day, clock, level, path, ms = m.groups()
+        yield {"day": day, "level": level, "path": path, "ms": float(ms)}
+
+def analyse(records):
+    levels, slow_paths, hist = Counter(), Counter(), Counter()
+    n = total_ms = 0
+    worst = None
+    for r in records:                                # one pass, fixed memory: only counters are kept
+        n += 1
+        total_ms += r["ms"]
+        levels[r["level"]] += 1
+        hist[min(int(r["ms"] // 25), 40)] += 1       # 25 ms buckets, enough for a percentile
+        if r["ms"] > 200:
+            slow_paths[r["path"]] += 1
+        if worst is None or r["ms"] > worst["ms"]:
+            worst = r
+    seen, p95 = 0, None
+    for bucket in sorted(hist):
+        seen += hist[bucket]
+        if seen >= 0.95 * n:
+            p95 = (bucket + 1) * 25
+            break
+    return {"requests": n, "mean_ms": round(total_ms / n, 1), "p95_under_ms": p95, "levels": dict(levels),
+            "slow_paths": slow_paths.most_common(3), "worst": worst}
+
+tracemalloc.start()
+bad = []
+report = analyse(parse(read_lines(LOG), bad))
+_, peak_stream = tracemalloc.get_traced_memory()
+tracemalloc.stop()
+
+tracemalloc.start()
+all_lines = LOG.read_text(encoding="utf-8").splitlines()          # the eager way, for comparison
+records = [r for r in parse(all_lines, []) ]
+_, peak_list = tracemalloc.get_traced_memory()
+tracemalloc.stop()
+del all_lines, records
+
+for key, value in report.items():
+    print(f"{key:12} {value}")
+print("skipped lines:", bad)
+print(f"peak memory: streaming {peak_stream / 1e3:,.0f} kB | lists {peak_list / 1e6:,.1f} MB "
+      f"| about {peak_list / peak_stream:,.0f} times more")
+
+errors_by_day = Counter(r["day"] for r in parse(read_lines(LOG), []) if r["level"] == "ERROR")
+print("errors per day:", sorted(errors_by_day.items()))
+```
+
+</Run>
+
+The cell first writes a fake web-server log of 200,000 lines, about 8.5 MB, one line at a time from a generator, with one deliberately garbled line at the end. The analyser is a pipeline of three stages. `read_lines` yields lines from the open file and closes it when it finishes. `parse` matches each line with a regular expression and yields a small dictionary, or records the line as bad and moves on. `analyse` makes one pass and keeps only counters: the number of requests, the total time, counts by level, slow requests by path, the worst request, and a histogram of times in 25 ms buckets. The histogram is how it gets a 95th percentile without storing 200,000 numbers: it walks up the buckets until 95% of requests are counted.
+
+`tracemalloc` measures the most memory Python held at once. In our run, the streaming pipeline peaked at about 25 kB, while reading the file into a list of lines and then a list of records peaked at about 90 MB, more than three thousand times as much, and that ratio grows with the file. The browser runs a 32-bit Python, so its figures are smaller but the gap is just as large. The same generators can be reused for a new question: the last line streams the file again and counts errors per day, about 1,200 a day, with 3% of all requests failing. This design is how tools process logs and datasets far bigger than memory, and it is how PyTorch's `DataLoader` feeds training data to a model in lesson D3.
+## Check yourself
+
+<div class="quiz" data-q="iteratorsGenerators"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Predict the output
+
+Without running anything, write down every line this prints, in order.
+
+```python
+def gen():
+    print("A")
+    yield 1
+    print("B")
+    yield 2
+    print("C")
+
+g = gen()
+print("start")
+print(next(g))
+print(list(g))
+
+nums = iter([1, 2, 3, 4, 5])
+print(list(zip(nums, nums)))
+
+squares = (x * x for x in range(4))
+print(4 in squares, list(squares))
+```
+
+<details>
+<summary>Show the answer</summary>
+
+`start` comes first: calling `gen()` runs nothing. `next(g)` prints `A` and then `1`. `list(g)` resumes after the first `yield`, prints `B`, collects 2, prints `C` as the body ends, and then prints `[2]`.
+
+`zip(nums, nums)` takes its two values from **the same** iterator, so it pairs neighbours: `[(1, 2), (3, 4)]`, and the 5 is dropped because there is no partner for it. This is a known idiom for grouping a stream into pairs.
+
+`4 in squares` consumes 0, 1 and 4 to find the answer, `True`, so `list(squares)` gets only what is left: `[9]`. In our run every line matched.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Rebuild the built-ins
+
+Write generator functions `my_enumerate(iterable, start=0)`, `my_zip(*iterables)`, `my_islice(iterable, stop)` and `my_chain(*iterables)` that behave like `enumerate`, `zip`, `islice` with one argument, and `chain`. `my_zip` must stop at the shortest input and must work when one input is endless, such as `itertools.count()`. Compare each with the real one.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from itertools import count
+
+def my_enumerate(iterable, start=0):
+    n = start
+    for x in iterable:
+        yield n, x
+        n += 1
+
+def my_zip(*iterables):
+    iterators = [iter(x) for x in iterables]
+    if not iterators:
+        return
+    while True:
+        row = []
+        for it in iterators:
+            try:
+                row.append(next(it))
+            except StopIteration:
+                return                 # the shortest input has run out
+        yield tuple(row)
+
+def my_islice(iterable, stop):
+    it = iter(iterable)
+    for _ in range(stop):
+        try:
+            yield next(it)
+        except StopIteration:
+            return
+
+def my_chain(*iterables):
+    for x in iterables:
+        yield from x
+
+print(list(my_enumerate("abc", start=1)), list(enumerate("abc", start=1)))
+print(list(my_zip([1, 2, 3], "ab", count())), list(zip([1, 2, 3], "ab", count())))
+print(list(my_islice(count(5), 4)), list(my_islice([1, 2], 10)))
+print(list(my_chain([1, 2], "xy", range(2))))
+```
+
+`my_zip` calls `iter` on each input once, at the start, and then `next` on each in turn, so it never tries to build a list of the endless `count()`. When any input runs out, it returns, which ends the generator. Catching `StopIteration` explicitly matters: since Python 3.7, a `StopIteration` that escapes from inside a generator's body is turned into a `RuntimeError`, so you cannot rely on it to end the generator for you. In our run every pair of lines matched, including `[(1, 'a', 0), (2, 'b', 1)]` for the three-way zip.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Lazy deduplication
+
+Write `dedupe(iterable, key=None)`, a generator that yields each item the first time its key is seen and skips later repeats, keeping the original order. Test it on `[3, 1, 3, 2, 1, 5]`, on city names that differ only in case and spaces, and on an endless stream of dice rolls: take the first six distinct faces with `islice`. Why does that last test finish, though the stream never ends?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import random
+from itertools import islice
+
+def dedupe(iterable, key=None):
+    """Yield each item the first time its key is seen, in order, lazily."""
+    seen = set()
+    for x in iterable:
+        k = x if key is None else key(x)
+        if k not in seen:
+            seen.add(k)
+            yield x
+
+print(list(dedupe([3, 1, 3, 2, 1, 5])))
+print(list(dedupe(["Dhaka", "dhaka", "Sylhet", "DHAKA", "sylhet "], key=lambda s: s.strip().lower())))
+
+def endless_rolls(seed):
+    rng = random.Random(seed)
+    while True:
+        yield rng.randint(1, 6)
+
+firsts = list(islice(dedupe(endless_rolls(7)), 6))     # stops once all six faces have appeared
+print("order the faces first appeared:", firsts)
+
+rolls = endless_rolls(7)
+n = 0
+seen = set()
+while len(seen) < 6:
+    seen.add(next(rolls)); n += 1
+print("rolls needed to see every face:", n)
+```
+
+The set makes each check fast, and the generator keeps the order because it yields items as it meets them. In our run the results were `[3, 1, 2, 5]`, `['Dhaka', 'Sylhet']` and the faces in the order `[3, 2, 4, 6, 1, 5]`, after 7 rolls. The last test finishes because `islice` asks for six values and then stops asking; `dedupe` and the roll generator are simply never resumed again. A list would have tried to store every roll first and never finished. Seven rolls was lucky: on average it takes about 14.7 rolls to see all six faces.
+
+</details>
+</div>
+
+## Summary
+
+- An **iterable** gives out iterators through `iter()`; an **iterator** gives values through `next()` and raises `StopIteration` when it is done. Every `for` loop is these two calls.
+- Iterators can be used once. A list can be looped over again and again; a generator, `zip`, `map` or open file cannot.
+- A function containing **`yield`** is a generator function. Calling it returns a generator and runs nothing; each `next()` runs to the next `yield` and pauses there with its local variables kept.
+- Generators are **lazy**: memory stays small whatever the size of the data, stopping early costs nothing, and endless sequences are possible. The price is no `len`, no indexing and one pass only.
+- Chained generators form **pipelines** that move one item at a time through small, separate stages. `yield from` hands over to an inner iterable.
+- **`itertools`** gives fast lazy building blocks: `islice`, `chain`, `batched`, `pairwise`, `accumulate`, `groupby` (sort first), `product` and `combinations`. **`functools`** gives `reduce` and `partial`, and **`operator`** gives the operators as functions.
+- Streaming is how programs handle files and datasets larger than memory, and it is the design behind PyTorch's `DataLoader`.
