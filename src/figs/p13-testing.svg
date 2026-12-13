@@ -1,0 +1,480 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"  viewBox="0 0 963 349.930359" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-13T13:28:32.931203</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 349.930359 
+L 963 349.930359 
+L 963 0 
+L 0 0 
+L 0 349.930359 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 52.677 66.838743 
+L 240.723 66.838743 
+Q 244.908 66.838743 244.908 62.015463 
+L 244.908 44.651655 
+Q 244.908 39.828375 240.723 39.828375 
+L 52.677 39.828375 
+Q 48.492 39.828375 48.492 44.651655 
+L 48.492 62.015463 
+Q 48.492 66.838743 52.677 66.838743 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #94a3b8; opacity: 0.14; stroke: #94a3b8; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 52.677 120.698703 
+L 240.723 120.698703 
+Q 244.908 120.698703 244.908 115.875423 
+L 244.908 90.472815 
+Q 244.908 85.649535 240.723 85.649535 
+L 52.677 85.649535 
+Q 48.492 85.649535 48.492 90.472815 
+L 48.492 115.875423 
+Q 48.492 120.698703 52.677 120.698703 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #3b82f6; opacity: 0.14; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 52.677 173.754783 
+L 240.723 173.754783 
+Q 244.908 173.754783 244.908 168.931503 
+L 244.908 143.528895 
+Q 244.908 138.705615 240.723 138.705615 
+L 52.677 138.705615 
+Q 48.492 138.705615 48.492 143.528895 
+L 48.492 168.931503 
+Q 48.492 173.754783 52.677 173.754783 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #14b8a6; opacity: 0.14; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 52.677 217.968183 
+L 240.723 217.968183 
+Q 244.908 217.968183 244.908 213.144903 
+L 244.908 195.781095 
+Q 244.908 190.957815 240.723 190.957815 
+L 52.677 190.957815 
+Q 48.492 190.957815 48.492 195.781095 
+L 48.492 213.144903 
+Q 48.492 217.968183 52.677 217.968183 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #f97316; opacity: 0.14; stroke: #f97316; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 146.7 68.83761 
+Q 146.7 76.165173 146.7 82.039291 
+" clip-path="url(#p2f167d0fe0)" style="fill: none; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 148.9 77.639291 
+L 146.7 82.039291 
+L 144.5 77.639291 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 146.7 122.858581 
+Q 146.7 129.700256 146.7 135.088487 
+" clip-path="url(#p2f167d0fe0)" style="fill: none; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 148.9 130.688487 
+L 146.7 135.088487 
+L 144.5 130.688487 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 146.7 175.916859 
+Q 146.7 182.436688 146.7 187.503072 
+" clip-path="url(#p2f167d0fe0)" style="fill: none; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 148.9 183.103072 
+L 146.7 187.503072 
+L 144.5 183.103072 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 31.752 277.455303 
+L 77.508 277.455303 
+Q 81.693 277.455303 81.693 272.632023 
+L 81.693 248.837175 
+Q 81.693 244.013895 77.508 244.013895 
+L 31.752 244.013895 
+Q 27.567 244.013895 27.567 248.837175 
+L 27.567 272.632023 
+Q 27.567 277.455303 31.752 277.455303 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #14b8a6; opacity: 0.14; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 112.638202 218.757933 
+Q 84.552871 230.830211 57.802851 242.328516 
+" clip-path="url(#p2f167d0fe0)" style="fill: none; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 62.714019 242.612118 
+L 57.802851 242.328516 
+L 60.976433 238.569743 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 93.132 277.455303 
+L 138.888 277.455303 
+Q 143.073 277.455303 143.073 272.632023 
+L 143.073 248.837175 
+Q 143.073 244.013895 138.888 244.013895 
+L 93.132 244.013895 
+Q 88.947 244.013895 88.947 248.837175 
+L 88.947 272.632023 
+Q 88.947 277.455303 93.132 277.455303 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #ec4899; opacity: 0.14; stroke: #ec4899; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 134.733635 219.547682 
+Q 125.985501 230.82865 118.128048 240.96106 
+" clip-path="url(#p2f167d0fe0)" style="fill: none; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 122.562911 238.832213 
+L 118.128048 240.96106 
+L 119.085889 236.135861 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_13">
+    <path d="M 154.512 277.455303 
+L 200.268 277.455303 
+Q 204.453 277.455303 204.453 272.632023 
+L 204.453 248.837175 
+Q 204.453 244.013895 200.268 244.013895 
+L 154.512 244.013895 
+Q 150.327 244.013895 150.327 248.837175 
+L 150.327 272.632023 
+Q 150.327 277.455303 154.512 277.455303 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #94a3b8; opacity: 0.14; stroke: #94a3b8; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_14">
+    <path d="M 158.666365 219.547682 
+Q 167.414499 230.82865 175.271952 240.96106 
+" clip-path="url(#p2f167d0fe0)" style="fill: none; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 174.314111 236.135861 
+L 175.271952 240.96106 
+L 170.837089 238.832213 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_15">
+    <path d="M 215.892 277.455303 
+L 261.648 277.455303 
+Q 265.833 277.455303 265.833 272.632023 
+L 265.833 248.837175 
+Q 265.833 244.013895 261.648 244.013895 
+L 215.892 244.013895 
+Q 211.707 244.013895 211.707 248.837175 
+L 211.707 272.632023 
+Q 211.707 277.455303 215.892 277.455303 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #8b5cf6; opacity: 0.14; stroke: #8b5cf6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_16">
+    <path d="M 180.761798 218.757933 
+Q 208.847129 230.830211 235.597149 242.328516 
+" clip-path="url(#p2f167d0fe0)" style="fill: none; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 232.423567 238.569743 
+L 235.597149 242.328516 
+L 230.685981 242.612118 
+z
+" clip-path="url(#p2f167d0fe0)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="146.7" y="55.639434" transform="rotate(-0 146.7 55.639434)">finds files named test_*.py</text>
+   </g>
+   <g id="text_2">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(85.172187 100.552957)">collects each test_ function,</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(78.792187 110.651782)">one item per parametrize case</text>
+   </g>
+   <g id="text_3">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(86.457812 153.609037)">builds the fixtures it names</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(90.127687 163.463112)">(marks, tmp_path, rng ...)</text>
+   </g>
+   <g id="text_4">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="146.7" y="206.891249" transform="rotate(-0 146.7 206.891249)">calls it: arrange, act, assert</text>
+   </g>
+   <g id="text_5">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(53.231625 258.235812)">.</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(39.055375 268.089887)">passed</text>
+   </g>
+   <g id="text_6">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(113.479312 258.235812)">F</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(103.81925 268.089887)">failed</text>
+   </g>
+   <g id="text_7">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(175.097875 258.235812)">s</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(160.240312 268.089887)">skipped</text>
+   </g>
+   <g id="text_8">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(236.16575 258.235812)">x</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(229.475687 268.089887)">xfail</text>
+   </g>
+   <g id="text_9">
+    <text style="fill: currentColor; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(35.847344 306.525402)">A failed assert shows both sides of the comparison,</text>
+    <text style="fill: currentColor; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(53.389328 316.155521)">because pytest rewrites assert statements.</text>
+   </g>
+   <g id="text_10">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="146.7" y="15.178359" transform="rotate(-0 146.7 15.178359)">what happens when you type pytest</text>
+   </g>
+  </g>
+  <g id="axes_2">
+   <g id="patch_17">
+    <path d="M 347.58 310.575159 
+L 615.42 310.575159 
+L 591.705 253.660455 
+L 371.295 253.660455 
+z
+" clip-path="url(#p1737606ab4)" style="fill: #d4a017; opacity: 0.16; stroke: #d4a017; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_18">
+    <path d="M 371.295 251.088039 
+L 591.705 251.088039 
+L 567.99 194.173335 
+L 395.01 194.173335 
+z
+" clip-path="url(#p1737606ab4)" style="fill: #3b82f6; opacity: 0.16; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_19">
+    <path d="M 395.01 191.600919 
+L 567.99 191.600919 
+L 544.275 134.686215 
+L 418.725 134.686215 
+z
+" clip-path="url(#p1737606ab4)" style="fill: #14b8a6; opacity: 0.16; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_20">
+    <path d="M 418.725 132.113799 
+L 544.275 132.113799 
+L 520.56 75.199095 
+L 442.44 75.199095 
+z
+" clip-path="url(#p1737606ab4)" style="fill: #f97316; opacity: 0.16; stroke: #f97316; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_11">
+    <text style="fill: currentColor; font: 700 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="481.5" y="276.205737" transform="rotate(-0 481.5 276.205737)">static checks: ruff, mypy</text>
+   </g>
+   <g id="text_12">
+    <text style="fill: currentColor; font: 7.9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="481.5" y="292.014962" transform="rotate(-0 481.5 292.014962)">every save, in seconds, no code runs</text>
+   </g>
+   <g id="text_13">
+    <text style="fill: currentColor; font: 700 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="481.5" y="216.753773" transform="rotate(-0 481.5 216.753773)">unit tests</text>
+   </g>
+   <g id="text_14">
+    <text style="fill: currentColor; font: 7.9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="481.5" y="232.527842" transform="rotate(-0 481.5 232.527842)">one function each; hundreds, milliseconds</text>
+   </g>
+   <g id="text_15">
+    <text style="fill: currentColor; font: 700 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="481.5" y="157.231497" transform="rotate(-0 481.5 157.231497)">integration tests</text>
+   </g>
+   <g id="text_16">
+    <text style="fill: currentColor; font: 7.9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="481.5" y="173.040722" transform="rotate(-0 481.5 173.040722)">parts together; tens, seconds</text>
+   </g>
+   <g id="text_17">
+    <text style="fill: currentColor; font: 700 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="481.5" y="97.779533" transform="rotate(-0 481.5 97.779533)">end to end</text>
+   </g>
+   <g id="text_18">
+    <text style="fill: currentColor; font: 7.9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="481.5" y="113.553602" transform="rotate(-0 481.5 113.553602)">whole pipeline; a few, minutes</text>
+   </g>
+   <g id="text_19">
+    <text style="fill: currentColor; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="481.5" y="333.849102" transform="rotate(-0 481.5 333.849102)">Many fast, cheap checks at the bottom; few slow, broad ones at the top.</text>
+   </g>
+   <g id="text_20">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="481.5" y="15.178359" transform="rotate(-0 481.5 15.178359)">the testing pyramid</text>
+   </g>
+  </g>
+  <g id="axes_3">
+   <g id="patch_21">
+    <path d="M 692.982 70.858143 
+L 747.108 70.858143 
+Q 751.293 70.858143 751.293 66.034863 
+L 751.293 47.063295 
+Q 751.293 42.240015 747.108 42.240015 
+L 692.982 42.240015 
+Q 688.797 42.240015 688.797 47.063295 
+L 688.797 66.034863 
+Q 688.797 70.858143 692.982 70.858143 
+z
+" clip-path="url(#pee6da2bd99)" style="fill: #d4a017; opacity: 0.14; stroke: #d4a017; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_22">
+    <path d="M 720.045 73.017433 
+Q 720.045 84.683726 720.045 94.896576 
+" clip-path="url(#pee6da2bd99)" style="fill: none; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 722.245 90.496576 
+L 720.045 94.896576 
+L 717.845 90.496576 
+z
+" clip-path="url(#pee6da2bd99)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_23">
+    <path d="M 692.982 127.129743 
+L 747.108 127.129743 
+Q 751.293 127.129743 751.293 122.306463 
+L 751.293 103.334895 
+Q 751.293 98.511615 747.108 98.511615 
+L 692.982 98.511615 
+Q 688.797 98.511615 688.797 103.334895 
+L 688.797 122.306463 
+Q 688.797 127.129743 692.982 127.129743 
+z
+" clip-path="url(#pee6da2bd99)" style="fill: #8b5cf6; opacity: 0.14; stroke: #8b5cf6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_24">
+    <path d="M 720.045 129.289033 
+Q 720.045 140.955326 720.045 151.168176 
+" clip-path="url(#pee6da2bd99)" style="fill: none; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 722.245 146.768176 
+L 720.045 151.168176 
+L 717.845 146.768176 
+z
+" clip-path="url(#pee6da2bd99)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_25">
+    <path d="M 692.982 183.401343 
+L 747.108 183.401343 
+Q 751.293 183.401343 751.293 178.578063 
+L 751.293 159.606495 
+Q 751.293 154.783215 747.108 154.783215 
+L 692.982 154.783215 
+Q 688.797 154.783215 688.797 159.606495 
+L 688.797 178.578063 
+Q 688.797 183.401343 692.982 183.401343 
+z
+" clip-path="url(#pee6da2bd99)" style="fill: #3b82f6; opacity: 0.14; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_26">
+    <path d="M 720.045 185.560633 
+Q 720.045 197.226926 720.045 207.439776 
+" clip-path="url(#pee6da2bd99)" style="fill: none; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 722.245 203.039776 
+L 720.045 207.439776 
+L 717.845 203.039776 
+z
+" clip-path="url(#pee6da2bd99)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_27">
+    <path d="M 692.982 239.672943 
+L 747.108 239.672943 
+Q 751.293 239.672943 751.293 234.849663 
+L 751.293 215.878095 
+Q 751.293 211.054815 747.108 211.054815 
+L 692.982 211.054815 
+Q 688.797 211.054815 688.797 215.878095 
+L 688.797 234.849663 
+Q 688.797 239.672943 692.982 239.672943 
+z
+" clip-path="url(#pee6da2bd99)" style="fill: #14b8a6; opacity: 0.14; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_28">
+    <path d="M 720.045 241.832233 
+Q 720.045 253.498526 720.045 263.711376 
+" clip-path="url(#pee6da2bd99)" style="fill: none; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 722.245 259.311376 
+L 720.045 263.711376 
+L 717.845 259.311376 
+z
+" clip-path="url(#pee6da2bd99)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_29">
+    <path d="M 692.982 295.944543 
+L 747.108 295.944543 
+Q 751.293 295.944543 751.293 291.121263 
+L 751.293 272.149695 
+Q 751.293 267.326415 747.108 267.326415 
+L 692.982 267.326415 
+Q 688.797 267.326415 688.797 272.149695 
+L 688.797 291.121263 
+Q 688.797 295.944543 692.982 295.944543 
+z
+" clip-path="url(#pee6da2bd99)" style="fill: #f97316; opacity: 0.14; stroke: #f97316; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_21">
+    <text style="fill: currentColor; font: 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: middle" x="720.045" y="59.223579" transform="rotate(-0 720.045 59.223579)">ruff</text>
+   </g>
+   <g id="text_22">
+    <text style="fill: #d4a017; font: 700 8.7px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="759.105" y="50.876951" transform="rotate(-0 759.105 50.876951)">while you type</text>
+   </g>
+   <g id="text_23">
+    <text style="fill: currentColor; font: 8.1px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(759.105 63.895619)">unused imports, bare except,</text>
+    <text style="fill: currentColor; font: 8.1px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(759.105 72.965847)">mutable defaults, style</text>
+   </g>
+   <g id="text_24">
+    <text style="fill: currentColor; font: 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: middle" x="720.045" y="115.495179" transform="rotate(-0 720.045 115.495179)">mypy</text>
+   </g>
+   <g id="text_25">
+    <text style="fill: #8b5cf6; font: 700 8.7px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="759.105" y="107.148551" transform="rotate(-0 759.105 107.148551)">before running</text>
+   </g>
+   <g id="text_26">
+    <text style="fill: currentColor; font: 8.1px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="759.105" y="124.702333" transform="rotate(-0 759.105 124.702333)">wrong types, a None you forgot</text>
+   </g>
+   <g id="text_27">
+    <text style="fill: currentColor; font: 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: middle" x="720.045" y="171.766779" transform="rotate(-0 720.045 171.766779)">pytest</text>
+   </g>
+   <g id="text_28">
+    <text style="fill: #3b82f6; font: 700 8.7px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="759.105" y="163.420151" transform="rotate(-0 759.105 163.420151)">before merging</text>
+   </g>
+   <g id="text_29">
+    <text style="fill: currentColor; font: 8.1px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="759.105" y="180.973933" transform="rotate(-0 759.105 180.973933)">wrong answers, broken edge cases</text>
+   </g>
+   <g id="text_30">
+    <text style="fill: currentColor; font: 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: middle" x="720.045" y="228.038379" transform="rotate(-0 720.045 228.038379)">pdb</text>
+   </g>
+   <g id="text_31">
+    <text style="fill: #14b8a6; font: 700 8.7px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="759.105" y="219.725736" transform="rotate(-0 759.105 219.725736)">when a test fails</text>
+   </g>
+   <g id="text_32">
+    <text style="fill: currentColor; font: 8.1px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="759.105" y="237.245533" transform="rotate(-0 759.105 237.245533)">step through and inspect values</text>
+   </g>
+   <g id="text_33">
+    <text style="fill: currentColor; font: 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: middle" x="720.045" y="284.276979" transform="rotate(-0 720.045 284.276979)">logging</text>
+   </g>
+   <g id="text_34">
+    <text style="fill: #f97316; font: 700 8.7px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="759.105" y="275.997336" transform="rotate(-0 759.105 275.997336)">while it runs for real</text>
+   </g>
+   <g id="text_35">
+    <text style="fill: currentColor; font: 8.1px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="759.105" y="293.517133" transform="rotate(-0 759.105 293.517133)">what happened, when, at what level</text>
+   </g>
+   <g id="text_36">
+    <text style="fill: currentColor; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="816.3" y="331.476039" transform="rotate(-0 816.3 331.476039)">The earlier a bug is caught, the cheaper it is to fix.</text>
+   </g>
+   <g id="text_37">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="816.3" y="15.178359" transform="rotate(-0 816.3 15.178359)">each tool catches a bug at a different time</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p2f167d0fe0">
+   <rect x="7.2" y="21.178359" width="279" height="321.552"/>
+  </clipPath>
+  <clipPath id="p1737606ab4">
+   <rect x="342" y="21.178359" width="279" height="321.552"/>
+  </clipPath>
+  <clipPath id="pee6da2bd99">
+   <rect x="676.8" y="21.178359" width="279" height="321.552"/>
+  </clipPath>
+ </defs>
+</svg>

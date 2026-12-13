@@ -1,0 +1,1163 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Testing and code quality
+module: p13
+meta: About 70 minutes · Tests, types, linters, the debugger and logs · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Code that runs is not the same as code that is right, and ML code is especially good at being quietly wrong: a softmax that turns into nan, a variance divided by the wrong count, a split that leaks test rows into training. This lesson is about catching those bugs early and cheaply: writing tests with pytest, checking types with mypy, linting with ruff, stepping through code with pdb and recording what a program did with logging. It ends with a full test suite for the statistics library from lesson P9, measured with coverage and mutation testing.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A net of checks, each at its own moment
+
+<Fig name="p13-testing" wide caption="<b>Left:</b> what <code>pytest</code> does: it finds files named <code>test_*.py</code>, collects every <code>test_</code> function, builds the fixtures each one asks for, calls it and records one of four outcomes. <b>Middle:</b> the testing pyramid. Static checks and small unit tests are cheap and fast, so you have many; tests of the whole pipeline are slow, so you have few. <b>Right:</b> the tools in this lesson catch bugs at different times, from the moment you type to the moment the program runs for real." />
+
+Three ideas carry this lesson:
+
+1. **A test is code that checks other code.** It calls a function with inputs whose answer you know and asserts that the answer comes back. Once written, it runs in milliseconds, every time you change anything, for as long as the project lives.
+2. **Different tools catch different bugs.** A linter spots suspicious patterns without running anything, a type checker finds values of the wrong kind, tests find wrong answers, a debugger shows why an answer is wrong, and logs record what happened when nobody was watching.
+3. **Good tests are about behaviour, not lines.** A useful test pins down something that must stay true, such as "the median of an even-length list is the mean of the two middle values" or "softmax rows sum to 1". Coverage tells you which lines ran; only good assertions tell you that they did the right thing.
+
+## <span class="sec-tag">The theory</span>Tests, tools and habits
+
+### Why write tests at all
+
+Every program gets checked somehow. Without tests, the checking is done by hand: you run the script, look at the output and decide it seems fine. That works once. It does not work after the fortieth change, when you can no longer remember everything that used to work, and it does not work for someone else who changes your code next year. A test turns one of those manual checks into code that runs on demand. A collection of tests, a **test suite**, gives three things:
+
+- **Bugs found early.** A test written next to the code finds a mistake while the code is fresh in your mind, not three weeks later inside a training run.
+- **Freedom to change code.** With a good suite you can rewrite a function to be faster or clearer and know within seconds whether anything broke. A bug that comes back after being fixed is called a **regression**, and a test written for it stops it coming back.
+- **Documentation that cannot go stale.** A test shows exactly how a function is meant to be called and what it returns, and unlike a comment it fails when it stops being true.
+
+ML code needs this more than most. A web page with a bug usually breaks visibly. A model with a bug usually still trains, still produces numbers and simply gets worse results, so the bug can hide for months. Tests catch the wrong numbers that nothing else will.
+
+### What makes a good test
+
+A good **unit test** checks one behaviour of one small piece of code. Most follow the same three steps, often called **arrange, act, assert**: set up the inputs, call the code, check the result. Beyond that, good tests are:
+
+| Property | What it means |
+|---|---|
+| **Fast** | Milliseconds each, so the whole suite runs every time you save |
+| **Independent** | No test depends on another having run first, or on the order |
+| **Repeatable** | Same result every run: fixed seeds, no clocks, no network |
+| **Specific** | One behaviour per test, with a name that says which |
+| **Clear on failure** | When it fails, the message shows what was expected and what came back |
+
+The inputs matter as much as the assertions. Bugs gather at the edges, so test the **edge cases** as well as a typical value: an empty list, one element, two elements, odd and even lengths, zeros, negative numbers, very large or very small values, repeated values, `nan` and the wrong type. For each one, decide what *should* happen. Often writing the test is what forces that decision, as with the mean of an empty list in cell 1.
+
+When the answer is a float, compare it with a **tolerance**. `0.1 + 0.2` is not exactly `0.3` in binary floating point, so `==` on computed floats makes tests fail for no real reason. `math.isclose`, `pytest.approx` and `np.allclose` accept answers within a small relative or absolute error.
+
+### pytest
+
+**pytest** is the standard test runner for Python, and it is what most ML libraries, including NumPy, scikit-learn and PyTorch, use for their own tests. You install it with `pip install pytest` and run `pytest` in the project folder. Its conventions are simple:
+
+- It looks in files named `test_*.py` or `*_test.py`, and inside them runs every function whose name starts with `test_` (and every method starting with `test_` of a class whose name starts with `Test`).
+- A test passes if it returns without an exception and fails if anything is raised.
+- Checks are plain `assert` statements. When one fails, pytest shows the values on both sides and the calls that produced them, because it rewrites the `assert` statements in test files when it imports them.
+
+Its main features:
+
+| Feature | Written as | Use it for |
+|---|---|---|
+| Approximate equality | `x == pytest.approx(0.3)` | floats, lists and arrays of floats |
+| Expected exceptions | `with pytest.raises(ValueError, match="empty"):` | checking that bad input is refused |
+| Fixtures | `@pytest.fixture` and a parameter of the same name | shared setup: data, temporary files, models |
+| Parametrisation | `@pytest.mark.parametrize("x, y", [...])` | one test, many input cases |
+| Marks | `@pytest.mark.skip`, `skipif`, `xfail` | tests that should not run, or are known to fail |
+
+A **fixture** is a function that prepares something a test needs. A test asks for it simply by naming it as a parameter, and pytest calls the fixture and passes in the result, a pattern called **dependency injection**. Each test gets a fresh value, so tests cannot interfere with each other through shared data. A fixture can `yield` its value instead of returning it; the code after the `yield` then runs as cleanup after the test, like a context manager from lesson P12. Fixtures placed in a file called `conftest.py` are available to every test in that folder. pytest also brings useful fixtures of its own: `tmp_path` (a fresh temporary folder), `monkeypatch` (temporarily replace an attribute, a dictionary entry or an environment variable), `capsys` (capture printed output) and `caplog` (capture log records).
+
+From the command line, `pytest -q` prints one character per test, `-v` prints one line per test, `-x` stops at the first failure, `-k median` runs only tests whose names contain "median", `--lf` reruns only the tests that failed last time and `-s` shows `print` output instead of capturing it. The exit code is 0 when everything passed and 1 when something failed, which is what continuous integration services check.
+
+<Callout kind="core" title="Under the hood">
+A plain `assert a == b` only knows that the comparison was false. pytest gets more by rewriting test files as it imports them. It parses each one into a syntax tree with the `ast` module, replaces every `assert` with code that saves each sub-expression in a temporary variable, and then compiles the new tree. When the assertion fails, those saved values are used to build the message, such as `assert 3 == 2.5` and `where 3 = median([4, 1, 3, 2])`. This is why the rewriting only applies to test files and `conftest.py`, and why a plain `assert` in your library code gives the short message you saw in cell 1.
+</Callout>
+
+### unittest and doctest
+
+Python's standard library has its own test framework, **`unittest`**, modelled on Java's JUnit. Tests are methods of a class that inherits from `unittest.TestCase`, setup goes in a `setUp` method, and checks use methods such as `assertEqual`, `assertAlmostEqual` and `assertRaises`. You will meet it in older projects and in CPython itself. pytest runs `unittest` tests too, so a project can switch gradually.
+
+**`doctest`** checks the examples written in docstrings. It finds lines starting with `>>>`, runs them and compares what they print with the lines below. It keeps documentation honest but is awkward for anything complicated, so it is best for small examples.
+
+### Testing ML code
+
+ML code is harder to test because the "right answer" is often unknown: nobody knows the perfect weights for a real dataset. But a lot can still be checked:
+
+| Test | Example |
+|---|---|
+| **Shapes and types** | the model maps a batch of shape (32, 784) to (32, 10) |
+| **Invariants** | probabilities are between 0 and 1 and each row sums to 1; standardised columns have mean 0 and standard deviation 1 |
+| **Known answers on tiny data** | linear regression on points from y = 3x + 2 with no noise must recover 3 and 2 |
+| **Gradient checks** | the analytic gradient agrees with a finite-difference estimate, as in lesson D2 |
+| **Overfitting one small batch** | a working network must drive the loss on 10 examples close to zero; if it cannot, something is broken |
+| **Determinism** | the same seed gives the same split, the same initial weights and the same result |
+| **Numerical stability** | very large or very small inputs do not produce `nan` or `inf` |
+| **No data leakage** | training and test indices do not overlap |
+| **Baselines** | the trained model beats predicting the mean or the most common class |
+
+Keep test data tiny and seeded so the suite stays fast and repeatable. Slow tests that train real models have their place, but mark them, for example with a custom `@pytest.mark.slow`, so they can be skipped during everyday work.
+
+### Coverage and mutation testing
+
+**Coverage** measures which lines of your code ran while the tests ran. The `coverage.py` tool, usually through the `pytest-cov` plugin, works by asking Python to call a tracing function on every line executed, exactly as cell 8 does with `sys.settrace`. A line no test ran is a line no test checked, so low coverage points straight to gaps. High coverage, however, is not proof of good tests: a test can run every line and assert nothing.
+
+**Mutation testing** checks the tests themselves. It makes small deliberate changes to the code, such as `<` to `<=` or `n - 1` to `n`, each one a **mutant**, and runs the suite against each. A good suite fails, which "kills" the mutant. A mutant that survives means either the tests miss a behaviour or the change made no difference, an **equivalent mutant**. Tools such as `mutmut` automate this.
+
+### Type hints and mypy
+
+Since Python 3.5 you can write the types a function expects and returns: `def scale(xs: list[float], k: float) -> list[float]`. These **type hints** are stored in `__annotations__` and otherwise ignored when the program runs: Python will happily call `scale("ab", 3)`. They are read by tools. A **static type checker** such as **mypy** or **pyright** reads the whole program without running it and reports calls that cannot be right:
+
+```text
+$ mypy scale.py
+scale.py:7: error: Argument 1 to "scale" has incompatible type "str"; expected "list[float]"  [arg-type]
+Found 1 error in 1 file (checked 1 source file)
+```
+
+The most valuable catch is usually `None`. A function annotated `-> float | None` warns you, at every call site, that the result might be missing, which prevents the classic `TypeError: unsupported operand type(s) for +: 'NoneType' and 'float'`. Typing is **gradual**: unannotated code is not checked, so you can add hints one module at a time. Editors use the same hints for autocompletion. For arrays, `numpy.typing.NDArray[np.float64]` describes an array's element type, though not its shape.
+
+### Linting and formatting with ruff
+
+A **linter** reads source code and flags patterns that are probably mistakes or that break agreed style. **ruff** is the fast modern choice and includes the rules of older tools such as flake8, pyflakes, isort and pylint. A few rules it applies, which cell 6 imitates:
+
+| Code | What it catches |
+|---|---|
+| F401 | an import that is never used |
+| F841 | a local variable assigned but never used |
+| B006 | a mutable default argument such as `bucket=[]`, shared by every call |
+| E711 | `== None` instead of `is None` |
+| E722 | a bare `except:`, which also catches Ctrl-C and typos you meant to see |
+
+`ruff check .` lists problems and `ruff check --fix .` repairs the safe ones. `ruff format .` (like the older **black**) rewrites code into one consistent layout, so nobody spends review time on spacing. Teams usually run all of these automatically before every commit, using the `pre-commit` tool, and again on every pull request.
+
+### Debugging with pdb
+
+When a test fails, the traceback is the first clue. Read it **from the bottom up**: the last line is the exception and its message, and the lines above show the chain of calls that led there, with the most recent call last.
+
+Print statements are the simplest way to look inside, but a **debugger** is often faster. Python's built-in one is **pdb**. Put `breakpoint()` on a line, and when execution reaches it the program pauses and gives you a `(Pdb)` prompt in the current frame, where you can inspect and even change variables:
+
+| Command | Does |
+|---|---|
+| `p expr`, `pp expr` | print (pretty-print) the value of any expression |
+| `n` | next: run the current line, stepping over calls |
+| `s` | step: run the current line, stepping into a call |
+| `c` | continue until the next breakpoint |
+| `l`, `ll` | list the source around the current line, or the whole function |
+| `w`, `u`, `d` | where am I in the call stack; move up or down it |
+| `b 12`, `b func` | set a breakpoint at a line or function |
+| `q` | quit |
+
+`python -m pdb script.py` starts a whole script under the debugger, and after a crash `pdb.pm()` opens a **post-mortem** session in the frame where the exception happened. `pytest --pdb` does the same for a failing test, and in Jupyter the `%debug` magic does it for the last error. Editors such as VS Code and PyCharm put a graphical interface on the same machinery.
+
+### Logging
+
+`print` is fine while you develop, but a program that runs for hours, on a server or in a training job, needs a record that you can filter, timestamp and send to a file. That is the **`logging`** module. Every message has a **level**:
+
+| Level | Number | For |
+|---|---|---|
+| DEBUG | 10 | detail for diagnosing problems |
+| INFO | 20 | confirmation that things are working: epoch finished, model saved |
+| WARNING | 30 | something unexpected, but the program carries on |
+| ERROR | 40 | something failed |
+| CRITICAL | 50 | the program cannot continue |
+
+Three kinds of object do the work. A **logger**, obtained with `logging.getLogger(__name__)`, is what your code calls. Loggers form a tree by their dotted names, and records from `descent.train` flow up to `descent` and then to the root. A **handler** decides where records go: the console, a file, a network service. A **formatter** decides how each line looks. Each logger and handler has a level and drops records below it, so one setting switches the detail on or off without touching the code. A script usually configures logging once with `logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")`, and library code only ever calls `getLogger`.
+
+Pass values as arguments, `log.info("epoch %d loss %.3f", epoch, loss)`, rather than building an f-string: the string is only formatted if the record is actually going to be shown, and tools can group messages by their template.
+
+<Callout kind="warn" title="Watch out">
+Never use `assert` to check input in library code. Running Python with `-O` (optimise) removes every `assert` statement, so the check silently disappears. Raise an exception instead, such as `if not xs: raise ValueError("empty input")`, and keep `assert` for tests and for internal facts that can only be false if your own code has a bug. And seed every random number generator a test uses: a test that fails one run in fifty is worse than no test, because people learn to ignore it.
+</Callout>
+
+## <span class="sec-tag">The code</span>Tests, types, a linter, the debugger and logs
+
+Run the cells in order; later cells use names and files from earlier ones. pytest itself runs in the browser here, so every report below is real. Times are left out of the reports.
+
+<Run title="1. Assertions: the idea of a test">
+
+```python
+def mean(xs):
+    return sum(xs) / len(xs)
+
+assert mean([2, 4, 6]) == 4                   # true, so nothing happens
+try:
+    assert mean([1, 2]) == 1, "the mean of [1, 2] is 1.5, not 1"
+except AssertionError as err:
+    print("AssertionError:", err)
+
+# floats are rounded, so compare them with a tolerance
+import math
+print(0.1 + 0.2 == 0.3, "| 0.1 + 0.2 =", 0.1 + 0.2)
+print(math.isclose(0.1 + 0.2, 0.3), "|", math.isclose(1e-12, 0.0, abs_tol=1e-9))
+
+# a test is a function that checks one behaviour and stays silent when it holds
+def test_mean_of_equal_values():
+    assert mean([5, 5, 5]) == 5
+
+def test_mean_lies_between_min_and_max():
+    data = [3, 9, 4, 1]
+    assert min(data) <= mean(data) <= max(data)
+
+def test_mean_does_not_change_the_input():
+    data = [3, 1, 2]
+    mean(data)
+    assert data == [3, 1, 2]
+
+def test_mean_of_an_empty_list():
+    assert mean([]) == 0                      # is 0 the right answer? the test forces the question
+
+def run_tests(namespace):
+    """A test runner in ten lines: find every test_ function, call it, count the results."""
+    passed = failed = 0
+    for name, func in list(namespace.items()):
+        if name.startswith("test_") and callable(func):
+            try:
+                func()
+                passed += 1
+                print("PASS", name)
+            except Exception as err:
+                failed += 1
+                print("FAIL", name, "->", type(err).__name__ + ":", err)
+    print(f"{passed} passed, {failed} failed")
+
+run_tests(dict(globals()))
+```
+
+</Run>
+
+An `assert` does nothing when its condition is true and raises `AssertionError` when it is false, with the message after the comma if there is one. That is the whole mechanism of a test. Floats are why tests need tolerances: `0.1 + 0.2` comes out as 0.30000000000000004, so `==` says `False`, while `math.isclose` accepts it. Near zero a relative tolerance is useless, which is why the second check needs `abs_tol`.
+
+The four `test_` functions each check one behaviour of `mean`, and `run_tests` is a test runner in miniature: it finds every function whose name starts with `test_`, calls it, and counts a test as failed if anything is raised. Three pass. The fourth fails with `ZeroDivisionError`, and that is useful: the test asked a question the code never answered, namely what the mean of nothing should be. Returning 0 would hide mistakes, so the version in the next cell raises a clear `ValueError` instead.
+
+<Run title="2. pytest finds a bug">
+
+```python
+import io, os, re, sys, contextlib, tempfile, textwrap
+from pathlib import Path
+import pytest
+
+work = Path(tempfile.mkdtemp(prefix="p13_"))     # a scratch folder for our files
+sys.dont_write_bytecode = True                    # no __pycache__ folders in it
+os.environ["COLUMNS"] = "76"                      # pytest draws its lines this wide
+
+def write(name, code):
+    (work / name).write_text(textwrap.dedent(code).lstrip(), encoding="utf-8")
+
+def run_pytest(*args):
+    """Run pytest in the work folder, as `pytest ARGS` in a terminal would, and print its report."""
+    for name, module in list(sys.modules.items()):     # forget modules imported by an earlier run,
+        if str(getattr(module, "__file__", "") or "").startswith(str(work)):   # so edits are seen
+            del sys.modules[name]
+    out, here = io.StringIO(), os.getcwd()
+    os.chdir(work)
+    try:
+        with contextlib.redirect_stdout(out):
+            code = pytest.main(["-p", "no:cacheprovider", *args])
+    finally:
+        os.chdir(here)
+    print(re.sub(r" in \d+\.\d+s", "", out.getvalue()).rstrip())   # drop the timing
+    return int(code)
+
+print("pytest", pytest.__version__)
+
+write("stats_tools.py", '''
+    """Small statistics helpers, to be tested."""
+
+    def mean(xs):
+        if not xs:
+            raise ValueError("mean of an empty sequence")
+        return sum(xs) / len(xs)
+
+    def median(xs):
+        s = sorted(xs)
+        return s[len(s) // 2]
+
+    def variance(xs):
+        m = mean(xs)
+        return sum((x - m) ** 2 for x in xs) / len(xs)
+''')
+
+write("test_stats.py", '''
+    from stats_tools import mean, median, variance
+
+    def test_mean():
+        assert mean([1, 2, 3, 4]) == 2.5
+
+    def test_median_odd_length():
+        assert median([3, 1, 2]) == 2
+
+    def test_median_even_length():
+        assert median([4, 1, 3, 2]) == 2.5
+
+    def test_variance():
+        assert variance([2, 4, 4, 4, 5, 5, 7, 9]) == 4
+''')
+
+print("exit code", run_pytest("-q"))
+```
+
+</Run>
+
+`run_pytest` runs pytest exactly as typing `pytest -q` in the folder would, and prints the report. pytest found `test_stats.py`, collected its four functions, and printed one character per test: `.` for a pass and `F` for a failure. The failure report is the reason to use pytest. From a plain `assert median([4, 1, 3, 2]) == 2.5` it shows the value that came back, 3, and the call that produced it.
+
+The bug is real. For an even number of values the median is the mean of the two middle ones, here (2 + 3) / 2 = 2.5, but the code returns the upper middle value. The test with an odd-length list passed, which is why a single typical case is never enough. The exit code is 1 because something failed; a continuous integration service would mark this change as broken.
+
+<Run title="3. Fixtures, parametrize, raises and marks">
+
+```python
+write("stats_tools.py", '''
+    """Small statistics helpers, to be tested."""
+    import math
+
+    def mean(xs):
+        if not xs:
+            raise ValueError("mean of an empty sequence")
+        return sum(xs) / len(xs)
+
+    def median(xs):
+        s = sorted(xs)
+        mid = len(s) // 2
+        if len(s) % 2:
+            return s[mid]
+        return (s[mid - 1] + s[mid]) / 2         # even length: the mean of the two middle values
+
+    def variance(xs):
+        m = mean(xs)
+        return sum((x - m) ** 2 for x in xs) / len(xs)
+
+    def std(xs):
+        return math.sqrt(variance(xs))
+
+    def zscores(xs):
+        m, s = mean(xs), std(xs)
+        return [(x - m) / s for x in xs]
+
+    def load_numbers(path):
+        """Read one number per line, skipping blank lines."""
+        with open(path, encoding="utf-8") as f:
+            return [float(line) for line in f if line.strip()]
+''')
+
+write("conftest.py", '''
+    import pytest
+
+    @pytest.fixture
+    def marks():
+        """Every test that names `marks` as a parameter gets a fresh copy of this list."""
+        return [72, 88, 95, 61, 88]
+''')
+
+write("test_more.py", '''
+    import pytest
+    from stats_tools import mean, median, std, zscores, load_numbers
+
+    def test_mean_of_marks(marks):
+        assert mean(marks) == pytest.approx(80.8)
+
+    def test_zscores_have_mean_0_and_std_1(marks):
+        z = zscores(marks)
+        assert mean(z) == pytest.approx(0, abs=1e-12)
+        assert std(z) == pytest.approx(1)
+
+    @pytest.mark.parametrize("data, expected", [
+        ([5], 5),
+        ([1, 2], 1.5),
+        ([3, 1, 2], 2),
+        ([10, -10, 0, 0], 0),
+    ])
+    def test_median(data, expected):
+        assert median(data) == expected
+
+    def test_mean_of_empty_raises():
+        with pytest.raises(ValueError, match="empty"):
+            mean([])
+
+    def test_load_numbers(tmp_path):
+        path = tmp_path / "numbers.txt"
+        path.write_text("1.5\\n\\n2.5\\n  3\\n")
+        assert load_numbers(path) == [1.5, 2.5, 3.0]
+
+    @pytest.mark.skip(reason="slow training run")
+    def test_full_training_run():
+        ...
+
+    @pytest.mark.xfail(reason="not decided yet")
+    def test_median_of_empty():
+        assert median([]) is None
+''')
+
+print("exit code", run_pytest("-v", "--no-header"))
+```
+
+</Run>
+
+`median` now handles even lengths, and the module gained `std`, `zscores` and `load_numbers`. The new test file uses each main feature of pytest. `marks` is a **fixture** defined in `conftest.py`, so any test in the folder can ask for it by name. `pytest.approx` compares floats with a tolerance, which matters because the mean of the marks is 80.8 only up to rounding. The z-scores of any data should have mean 0 and standard deviation 1, which is a property rather than a single value, and a strong thing to test.
+
+`parametrize` turned one test function into four test items, which `-v` lists with ids built from the inputs, such as `data1-1.5`. `pytest.raises` passes only if the block raises a `ValueError` whose message matches "empty". `tmp_path` is a built-in fixture that gives each test a fresh empty folder, so the file test cannot clash with anything. The skipped test is reported but not run, and the `xfail` test is expected to fail: `median([])` still raises `IndexError`, and the mark records that the behaviour has not been decided. If it ever starts passing, pytest reports it as XPASS. With the earlier file, 14 items ran: 12 passed, 1 skipped and 1 xfailed, and the exit code is 0.
+
+<Run title="4. Testing ML code">
+
+```python
+write("ml_lib.py", '''
+    import numpy as np
+
+    def standardize(X):
+        """Scale every column to mean 0 and standard deviation 1."""
+        return (X - X.mean(axis=0)) / X.std(axis=0)
+
+    def softmax(z):
+        e = np.exp(z)                                  # first version: the textbook formula
+        return e / e.sum(axis=1, keepdims=True)
+
+    def split_indices(n, test_frac, seed):
+        rng = np.random.default_rng(seed)
+        idx = rng.permutation(n)
+        n_test = int(round(n * test_frac))
+        return idx[n_test:], idx[:n_test]
+
+    def mse_and_grad(w, X, y):
+        err = X @ w - y
+        return (err ** 2).mean(), 2 * X.T @ err / len(y)
+
+    def fit_linear(X, y, lr=0.1, epochs=500):
+        w = np.zeros(X.shape[1])
+        for _ in range(epochs):
+            w -= lr * mse_and_grad(w, X, y)[1]
+        return w
+''')
+
+write("test_ml.py", '''
+    import numpy as np
+    import pytest
+    from ml_lib import standardize, softmax, split_indices, mse_and_grad, fit_linear
+
+    @pytest.fixture
+    def rng():
+        return np.random.default_rng(0)                # fixed seed: the same data every run
+
+    def test_standardize_shape_and_moments(rng):
+        X = rng.normal(5, 3, size=(100, 4))
+        Z = standardize(X)
+        assert Z.shape == X.shape
+        assert np.allclose(Z.mean(axis=0), 0) and np.allclose(Z.std(axis=0), 1)
+
+    def test_softmax_rows_are_probabilities(rng):
+        p = softmax(rng.normal(size=(5, 3)))
+        assert np.all(p > 0) and np.allclose(p.sum(axis=1), 1)
+
+    def test_softmax_ignores_a_constant_shift():
+        z = np.array([[1.0, 2.0, 3.0]])
+        assert np.allclose(softmax(z), softmax(z + 100))
+
+    def test_softmax_handles_large_logits():
+        p = softmax(np.array([[1000.0, 0.0]]))
+        finite = bool(np.isfinite(p).all())
+        assert finite, f"softmax gave {p}"
+
+    def test_split_is_a_partition_and_repeatable():
+        train, test = split_indices(50, 0.2, seed=1)
+        assert len(test) == 10 and len(train) == 40
+        assert sorted(np.concatenate([train, test])) == list(range(50))
+        again = split_indices(50, 0.2, seed=1)
+        assert np.array_equal(train, again[0])
+
+    def test_gradient_matches_finite_differences(rng):
+        X, y, w = rng.normal(size=(20, 3)), rng.normal(size=20), rng.normal(size=3)
+        _, grad = mse_and_grad(w, X, y)
+        h, numeric = 1e-6, np.zeros(3)
+        for j in range(3):
+            step = np.zeros(3); step[j] = h
+            numeric[j] = (mse_and_grad(w + step, X, y)[0] - mse_and_grad(w - step, X, y)[0]) / (2 * h)
+        assert np.allclose(grad, numeric, rtol=1e-6, atol=1e-8)
+
+    def test_fit_recovers_known_weights(rng):
+        X = np.column_stack([rng.uniform(-1, 1, 30), np.ones(30)])
+        y = X @ np.array([3.0, 2.0])                   # y = 3x + 2 exactly, so the fit must find it
+        assert np.allclose(fit_linear(X, y), [3.0, 2.0], atol=1e-3)
+''')
+
+print("exit code", run_pytest("-q", "--tb=short", "-W", "ignore::RuntimeWarning", "test_ml.py"))
+
+# the fix: subtract each row's largest value before exp, which leaves softmax unchanged
+text = (work / "ml_lib.py").read_text()
+(work / "ml_lib.py").write_text(text.replace(
+    "e = np.exp(z)                                  # first version: the textbook formula",
+    "e = np.exp(z - z.max(axis=1, keepdims=True))   # stable: the largest exponent is now 0"))
+print("\nafter the fix:")
+print("exit code", run_pytest("-q", "test_ml.py"))
+```
+
+</Run>
+
+These seven tests check ML code without knowing any "true" model. Standardised columns must have mean 0 and standard deviation 1 and keep their shape. Softmax rows must be positive and sum to 1, and adding the same constant to every logit must not change the result. The split must use every index exactly once and give the same split for the same seed. The gradient from `mse_and_grad` must match a **finite-difference** estimate, each partial derivative computed as (L(w + h) − L(w − h)) / 2h, which is the gradient check from lesson D2. And gradient descent on points that lie exactly on y = 3x + 2 must find 3 and 2.
+
+One test failed, and it is the bug ML code is most famous for. The textbook softmax computes `exp(1000)`, which overflows to infinity, and infinity divided by infinity is `nan`. Every other test passed, because they all used ordinary-sized numbers. The fix uses the fact that softmax is unchanged by subtracting a constant from every logit: subtract each row's largest value first, so the biggest exponent is exp(0) = 1 and nothing can overflow. After the fix all seven pass. Without the test, this bug would have shown up only as a loss of `nan` somewhere in the middle of a training run.
+
+<Run title="5. unittest and doctest">
+
+```python
+import unittest, doctest
+sys.path.insert(0, str(work))
+import stats_tools
+
+class TestStats(unittest.TestCase):
+    def setUp(self):                                   # runs before every test, like a fixture
+        self.data = [2, 4, 4, 4, 5, 5, 7, 9]
+
+    def test_mean(self):
+        self.assertEqual(stats_tools.mean(self.data), 5)
+
+    def test_std(self):
+        self.assertAlmostEqual(stats_tools.std(self.data), 2.0)
+
+    def test_empty_raises(self):
+        with self.assertRaises(ValueError):
+            stats_tools.mean([])
+
+    def test_median_wrong_on_purpose(self):
+        self.assertEqual(stats_tools.median([1, 2, 3, 100]), 3)
+
+out = io.StringIO()
+suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestStats)
+result = unittest.TextTestRunner(stream=out, verbosity=2).run(suite)
+report = re.sub(r" in \d+\.\d+s", "", out.getvalue())
+report = re.sub(r" \([\w.]+\)", "", report)                  # drop the module path after each name
+print(re.sub(r'File "[^"]*"', 'File "<cell>"', report).strip())
+print("ran", result.testsRun, "| failures", len(result.failures), "| errors", len(result.errors))
+
+def clip(x, lo, hi):
+    """Limit x to the range [lo, hi].
+
+    >>> clip(5, 0, 10)
+    5
+    >>> clip(-3, 0, 10)
+    0
+    >>> [clip(v, 0, 1) for v in (-1, 0.5, 2)]
+    [0, 0.5, 1]
+    >>> clip(1, 5, 0)
+    Traceback (most recent call last):
+        ...
+    ValueError: lo must not be greater than hi
+    """
+    if lo > hi:
+        raise ValueError("lo must not be greater than hi")
+    return max(lo, min(x, hi))
+
+def percent(x):
+    """Format a fraction as a percentage.
+
+    >>> percent(0.25)
+    '25%'
+    >>> percent(1/3)
+    '33.3%'
+    """
+    return f"{x * 100:g}%"
+
+def run_doctests(func):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        doctest.run_docstring_examples(func, {func.__name__: func}, name=func.__name__)
+    report = re.sub(r'\*+\n|File ".*", line \d+, in \w+\n', "", out.getvalue()).strip()
+    print(f"doctest {func.__name__}:" + (("\n" + report) if report else " every example passed"))
+
+run_doctests(clip)
+run_doctests(percent)
+```
+
+</Run>
+
+The same kind of checks written with the standard library. A `unittest` test is a method of a `TestCase` class, `setUp` runs before each one like a fixture, and the checks are methods such as `assertEqual` and `assertAlmostEqual`. The runner prints each test with `ok` or `FAIL`. The deliberately wrong test failed because the median of [1, 2, 3, 100] is (2 + 3) / 2 = 2.5, and the report shows both values: `2.5 != 3`. Note that the median, unlike the mean, is not pulled up by the outlier 100.
+
+`doctest` ran the examples in each docstring. Every example for `clip`, including the one that expects a `ValueError` and its traceback, printed exactly what the docstring says, so there is no report. For `percent`, the docstring claims `'33.3%'` but the `g` format keeps six significant digits and gives `'33.3333%'`. Either the code or the documentation is wrong, and doctest makes sure someone has to decide which.
+
+<Run title="6. Type hints and a linter in miniature">
+
+```python
+import ast, functools, typing
+
+def scale(xs: list[float], k: float) -> list[float]:
+    """Multiply every value by k."""
+    return [x * k for x in xs]
+
+print(scale([1.5, 2.0], 3), "| hints:", typing.get_type_hints(scale))
+print("Python does not enforce them:", scale("ab", 3))   # mypy would reject this call
+
+messy = '''import os
+import numpy as np
+
+def add_item(item, bucket=[]):
+    bucket.append(item)
+    return bucket
+
+def load(path):
+    try:
+        return np.loadtxt(path)
+    except:
+        return None
+
+def is_missing(x):
+    return x == None
+'''
+
+class Linter(ast.NodeVisitor):
+    """A tiny linter: walks the syntax tree and reports four of the rules ruff checks."""
+    def __init__(self):
+        self.problems, self.imported, self.used = [], {}, set()
+
+    def report(self, node, code, message):
+        self.problems.append((node.lineno, node.col_offset + 1, code, message))
+
+    def visit_Import(self, node):
+        for alias in node.names:
+            self.imported[alias.asname or alias.name] = node
+
+    def visit_Name(self, node):
+        self.used.add(node.id)
+
+    def visit_FunctionDef(self, node):
+        for default in node.args.defaults:
+            if isinstance(default, (ast.List, ast.Dict, ast.Set)):
+                self.report(default, "B006", "mutable default argument")
+        self.generic_visit(node)
+
+    def visit_ExceptHandler(self, node):
+        if node.type is None:
+            self.report(node, "E722", "bare `except`")
+        self.generic_visit(node)
+
+    def visit_Compare(self, node):
+        for op, right in zip(node.ops, node.comparators):
+            if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(right, ast.Constant) and right.value is None:
+                self.report(node, "E711", "comparison to `None`, use `is None`")
+        self.generic_visit(node)
+
+def lint(source, filename):
+    linter = Linter()
+    linter.visit(ast.parse(source))
+    for name, node in linter.imported.items():
+        if name not in linter.used:
+            linter.report(node, "F401", f"`{name}` imported but unused")
+    for line, col, code, message in sorted(linter.problems):
+        print(f"{filename}:{line}:{col}: {code} {message}")
+    print(f"Found {len(linter.problems)} errors.")
+
+lint(messy, "messy.py")
+
+namespace = {}
+exec(messy, namespace)                            # and why B006 matters
+print(namespace["add_item"]("a"), namespace["add_item"]("b"), "<- the same list both times")
+```
+
+</Run>
+
+`scale` is annotated, and `typing.get_type_hints` reads the annotations back. But Python does not check them when the code runs: `scale("ab", 3)` happily repeats each character, because a string is a sequence and `"a" * 3` is `"aaa"`. That call is exactly what mypy would reject, before the code ever ran, with the message shown in the theory section.
+
+`Linter` shows how ruff works, on a small scale: parse the source into a syntax tree with `ast`, walk the tree, and report patterns. It records every imported name and every name used, so `os` is reported as unused (F401) while `np` is not, because `np.loadtxt` uses it. It flags the list used as a default argument (B006), the bare `except:` (E722) and the `== None` comparison (E711), each with its line and column, in ruff's own format. The last line shows why B006 exists: the default list is created once, when the `def` runs, so every call that uses the default appends to the same list, and the second call returns `['a', 'b']`. Real ruff checks hundreds of rules this way, and is written in Rust so it can check a large project in well under a second.
+
+<Run title="7. Debugging with pdb, and logging">
+
+```python
+import pdb, importlib, logging
+
+write("prices.py", '''
+    def average_change(prices):
+        changes = []
+        for a, b in zip(prices, prices[1:]):
+            changes.append(b - a / a)
+        return sum(changes) / len(changes)
+''')
+importlib.invalidate_caches()
+sys.modules.pop("prices", None)
+import prices
+
+print("average change:", prices.average_change([100, 110, 99]), "(expected about 0)")
+
+# a pdb session, with the commands typed in advance instead of at the keyboard
+typed = ["n", "n", "p a, b", "p b - a / a", "p (b - a) / a", "c"]
+session = io.StringIO()
+debugger = pdb.Pdb(stdin=io.StringIO("\n".join(typed) + "\n"), stdout=session)
+debugger.runcall(prices.average_change, [100, 110, 99])
+pieces = session.getvalue().replace(str(work) + os.sep, "").split("(Pdb) ")
+print((pieces[0] + "".join(f"(Pdb) {cmd}\n{text}" for cmd, text in zip(typed, pieces[1:]))).rstrip())
+
+# logging: messages with a level and a source, sent wherever the handlers say
+log_output = io.StringIO()
+handler = logging.StreamHandler(log_output)
+handler.setFormatter(logging.Formatter("%(levelname)-8s %(name)s: %(message)s"))
+app = logging.getLogger("descent")
+app.handlers.clear()
+app.addHandler(handler)
+app.setLevel(logging.INFO)
+app.propagate = False
+log = logging.getLogger("descent.train")          # a child: its records go up to "descent"
+
+def train(epochs, lr):
+    log.info("training for %d epochs at lr=%g", epochs, lr)
+    loss = 1.0
+    for epoch in range(1, epochs + 1):
+        loss *= 0.5 if lr < 1 else 3.0
+        log.debug("epoch %d: loss %.4f", epoch, loss)
+        if loss > 1:
+            log.warning("epoch %d: loss rose to %.1f, the learning rate may be too high", epoch, loss)
+    if loss > 50:
+        log.error("training diverged, final loss %.0f", loss)
+    return loss
+
+train(3, 0.1)
+train(4, 2.0)
+app.setLevel(logging.DEBUG)                       # now show the detail too
+train(2, 0.1)
+print(log_output.getvalue().strip())
+```
+
+</Run>
+
+`average_change` should return the average relative change, about 0 for prices that go up 10% and then down 10%, but it returns 103.5. The pdb session, with its commands typed in advance, finds out why. `runcall` stops at the first line of the function. Two `n` commands move to the line that computes the change, and `p` prints values in the paused frame: `a` and `b` are 100 and 110, as expected, but `b - a / a` is 109.0. Division happens before subtraction, so the code computes b − (a / a) = b − 1. Trying the corrected expression at the prompt gives 0.1, and `c` lets the function finish. In a real session you would type the same commands at the prompt after a `breakpoint()`.
+
+The logging part sends records from the logger `descent.train` up to its parent `descent`, whose handler writes them into a string with the level, the logger's name and the message. The first run at a small learning rate logs one INFO line; its DEBUG lines are dropped because the level is INFO. The second run's loss triples each epoch, so it logs a WARNING per epoch and an ERROR at the end. After `setLevel(logging.DEBUG)`, the third run shows the per-epoch DEBUG detail too. Nothing in `train` changed: only the configuration decided what was shown.
+
+<Run title="8. Project: a test suite for the statistics library">
+
+```python
+write("stats_tools.py", '''
+    """Small statistics helpers: the library from lesson P9, grown up."""
+    import math
+
+    def mean(xs):
+        if not xs:
+            raise ValueError("mean of an empty sequence")
+        return sum(xs) / len(xs)
+
+    def median(xs):
+        if not xs:
+            raise ValueError("median of an empty sequence")
+        s = sorted(xs)
+        mid = len(s) // 2
+        if len(s) % 2:
+            return s[mid]
+        return (s[mid - 1] + s[mid]) / 2
+
+    def variance(xs, ddof=0):
+        """Population variance with ddof=0, sample variance with ddof=1."""
+        n = len(xs)
+        if n - ddof <= 0:
+            raise ValueError("not enough data")
+        m = mean(xs)
+        return sum((x - m) ** 2 for x in xs) / (n - ddof)
+
+    def std(xs, ddof=0):
+        return math.sqrt(variance(xs, ddof))
+
+    def zscores(xs):
+        s = std(xs)
+        if s == 0:
+            raise ValueError("all values are equal")
+        m = mean(xs)
+        return [(x - m) / s for x in xs]
+
+    def quantile(xs, q):
+        """Interpolate between the two nearest ranks, as numpy does by default."""
+        if not 0 <= q <= 1:
+            raise ValueError("q must be between 0 and 1")
+        s = sorted(xs)
+        pos = q * (len(s) - 1)
+        lo = math.floor(pos)
+        hi = min(lo + 1, len(s) - 1)
+        return s[lo] + (s[hi] - s[lo]) * (pos - lo)
+''')
+
+write("test_suite.py", '''
+    import random, statistics
+    import numpy as np
+    import pytest
+    import stats_tools as st
+
+    @pytest.fixture
+    def data():
+        return [2, 4, 4, 4, 5, 5, 7, 9]
+
+    def test_known_values(data):
+        assert st.mean(data) == 5
+        assert st.median(data) == 4.5
+        assert st.variance(data) == 4 and st.std(data) == 2
+        assert st.variance(data, ddof=1) == pytest.approx(32 / 7)
+
+    @pytest.mark.parametrize("func", [st.mean, st.median])
+    def test_empty_input_raises(func):
+        with pytest.raises(ValueError):
+            func([])
+
+    def test_sample_variance_needs_two_values():
+        with pytest.raises(ValueError):
+            st.variance([3], ddof=1)
+
+    def test_zscores(data):
+        z = st.zscores(data)
+        assert st.mean(z) == pytest.approx(0, abs=1e-12) and st.std(z) == pytest.approx(1)
+        with pytest.raises(ValueError, match="equal"):
+            st.zscores([3, 3, 3])
+
+    @pytest.mark.parametrize("q", [0, 0.1, 0.25, 0.5, 0.9, 1])
+    def test_quantile_matches_numpy(data, q):
+        assert st.quantile(data, q) == pytest.approx(np.quantile(data, q))
+
+    def test_quantile_rejects_bad_q():
+        with pytest.raises(ValueError):
+            st.quantile([1, 2], 1.5)
+
+    def test_agrees_with_the_statistics_module():
+        rng = random.Random(13)
+        for _ in range(200):
+            xs = [rng.uniform(-50, 50) for _ in range(rng.randint(2, 30))]
+            assert st.mean(xs) == pytest.approx(statistics.fmean(xs))
+            assert st.median(xs) == pytest.approx(statistics.median(xs))
+            assert st.variance(xs) == pytest.approx(statistics.pvariance(xs))
+            assert st.variance(xs, ddof=1) == pytest.approx(statistics.variance(xs))
+''')
+
+print("exit code", run_pytest("-q", "test_suite.py"))
+
+def quietly(*args):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return run_pytest(*args)
+
+def executable_lines(code):
+    lines = {line for _, _, line in code.co_lines() if line}
+    for const in code.co_consts:
+        if hasattr(const, "co_lines"):
+            lines |= executable_lines(const)
+    return lines
+
+def coverage(*args):
+    """Which lines of stats_tools.py run during the tests? This is what coverage.py measures."""
+    path = str(work / "stats_tools.py")
+    hit = set()
+    def tracer(frame, event, arg):
+        if frame.f_code.co_filename != path:
+            return None                            # not our file: don't trace inside it
+        if event == "line":
+            hit.add(frame.f_lineno)
+        return tracer
+    sys.settrace(tracer)
+    try:
+        quietly(*args)
+    finally:
+        sys.settrace(None)
+    lines = executable_lines(compile(Path(path).read_text(), path, "exec"))
+    missed = sorted(lines - hit)
+    print(f"coverage {len(lines & hit)}/{len(lines)} lines = {len(lines & hit) / len(lines):.0%}",
+          "| never run:", missed or "none")
+
+print("\nonly test_known_values:", end=" ")
+coverage("-q", "test_suite.py", "-k", "known")
+print("the whole suite:        ", end=" ")
+coverage("-q", "test_suite.py")
+
+# mutation testing: plant one bug at a time and check that the suite notices
+original = (work / "stats_tools.py").read_text()
+mutants = [
+    ("/ (n - ddof)", "/ n", "variance ignores ddof"),
+    ("if len(s) % 2:", "if len(s) % 2 == 0:", "median swaps odd and even"),
+    ("if s == 0:", "if s < 0:", "zscores stops checking for zero spread"),
+    ("hi = min(lo + 1, len(s) - 1)", "hi = lo + 1", "quantile reads past the end at q = 1"),
+    ("if not 0 <= q <= 1:", "if not 0 <= q:", "quantile accepts q above 1"),
+    ("lo = math.floor(pos)", "lo = int(pos)", "floor replaced by int"),
+]
+print("\nmutation testing:")
+for old, new, what in mutants:
+    assert old in original, old
+    (work / "stats_tools.py").write_text(original.replace(old, new))
+    caught = quietly("-q", "-x", "test_suite.py") != 0
+    print(f"  {'caught  ' if caught else 'SURVIVED'} {what}")
+(work / "stats_tools.py").write_text(original)
+```
+
+</Run>
+
+`stats_tools.py` is the library from lesson P9, grown up: empty input raises `ValueError`, `variance` takes `ddof` (divide by n − 1 for the **sample** variance), and `quantile` interpolates between ranks. The suite has 13 test items: known values worked out by hand for [2, 4, 4, 4, 5, 5, 7, 9], where the mean is 5, the population variance 4 and the sample variance 32/7; checks that bad input raises; z-score properties; quantiles compared with `np.quantile` at six values of q; and 200 random lists compared with the standard library's `statistics` module. Comparing with a trusted second implementation like this is called a **test oracle**, and it is how libraries such as NumPy test new code. All 13 pass.
+
+`coverage` traces every line executed in `stats_tools.py` while the tests run. `test_known_values` alone runs 20 of the 36 lines, 56%: it never reaches a `raise` line, `zscores` or `quantile`. The whole suite runs all 36. The mutation test then plants six bugs, one at a time, and reruns the suite with `-x` so it stops at the first failure. Five are caught. The sixth survives, and rightly so: `int(pos)` and `math.floor(pos)` agree for every position that is zero or more, so that change is an equivalent mutant, not a gap in the tests. A surviving mutant that did change the behaviour would point to a test you still need to write.
+## Check yourself
+
+<div class="quiz" data-q="testingQuality"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Find the bugs with tests
+
+This function turns strings such as `"1h30m"` into seconds. It looks fine on the obvious inputs. Write a parametrised pytest suite for it: one test for valid strings and their answers, and one that checks that every invalid string raises `ValueError`. Think about edge cases: the empty string, a number with no unit, a unit with no number, a unit it does not know, decimals and negative numbers. Run the suite, read which cases fail, then rewrite the function so that every test passes.
+
+```python
+def parse_duration(text):
+    """'1h30m' -> 5400 seconds. Units h, m and s, each optional."""
+    total, number = 0, ""
+    for ch in text:
+        if ch.isdigit():
+            number += ch
+        else:
+            total += int(number) * {"h": 3600, "m": 60, "s": 1}[ch]
+            number = ""
+    return total
+```
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import io, os, re, sys, contextlib, tempfile, textwrap
+from pathlib import Path
+import pytest
+
+folder = Path(tempfile.mkdtemp())
+sys.dont_write_bytecode = True
+os.environ["COLUMNS"] = "76"
+
+def pytest_in(folder, *args):
+    """Run pytest on the files in folder and print its report without the timing."""
+    for name in ["durations", "test_durations"]:
+        sys.modules.pop(name, None)
+    out, here = io.StringIO(), os.getcwd()
+    os.chdir(folder)
+    try:
+        with contextlib.redirect_stdout(out):
+            pytest.main(["-v", "--no-header", "--tb=no", "-rN", "-p", "no:cacheprovider", *args])
+    finally:
+        os.chdir(here)
+    print(re.sub(r" in \d+\.\d+s", "", out.getvalue()).strip())
+
+buggy = '''
+def parse_duration(text):
+    """'1h30m' -> 5400 seconds. Units h, m and s, each optional."""
+    total, number = 0, ""
+    for ch in text:
+        if ch.isdigit():
+            number += ch
+        else:
+            total += int(number) * {"h": 3600, "m": 60, "s": 1}[ch]
+            number = ""
+    return total
+'''
+(folder / "durations.py").write_text(buggy)
+(folder / "test_durations.py").write_text(textwrap.dedent('''
+    import pytest
+    from durations import parse_duration
+
+    @pytest.mark.parametrize("text, seconds", [
+        ("45s", 45), ("2m", 120), ("1h", 3600), ("1h30m", 5400),
+        ("1h0m5s", 3605), ("10m10s", 610), ("0s", 0),
+    ])
+    def test_valid(text, seconds):
+        assert parse_duration(text) == seconds
+
+    @pytest.mark.parametrize("text", ["", "90", "1h30", "h", "5d", "1.5h", "-3s"])
+    def test_invalid_raises_value_error(text):
+        with pytest.raises(ValueError):
+            parse_duration(text)
+'''))
+print("the buggy version:")
+pytest_in(folder)
+
+fixed = '''
+import re
+
+UNITS = {"h": 3600, "m": 60, "s": 1}
+
+def parse_duration(text):
+    """'1h30m' -> 5400 seconds. Units h, m and s, in that order, each optional."""
+    match = re.fullmatch(r"(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?", text)
+    if not text or match is None:
+        raise ValueError(f"not a duration: {text!r}")
+    return sum(int(n) * UNITS[u] for n, u in zip(match.groups(), "hms") if n)
+'''
+(folder / "durations.py").write_text(fixed)
+print("\nthe fixed version:")
+pytest_in(folder, "-qq")
+```
+
+Every valid case passed, which is why the function looked correct. Five of the seven invalid strings failed. Three of them did not raise at all, which is the worst kind of bug: `""` returns 0, `"90"` returns 0 because digits with no unit after them are never added, and `"1h30"` returns 3600 and silently drops the 30. `"5d"` and `"1.5h"` crash with `KeyError`, which is an error but the wrong kind: a caller catching `ValueError` would not catch it. Two passed only by accident: `"h"` and `"-3s"` raise `ValueError` because `int("")` fails, not because the function checked anything.
+
+The fix describes the whole valid format as one regular expression, hours then minutes then seconds, each optional, and `re.fullmatch` makes sure nothing else is in the string. Anything that does not match raises a clear `ValueError`. In our run the buggy version had 5 failures and 9 passes, and the fixed version passed all 14.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Test what a program logs
+
+Write a function `train(losses, patience=2)` that walks through a list of epoch losses, logs an INFO record whenever the loss reaches a new best, a WARNING when it does not, and an ERROR and an early stop once the loss has failed to improve `patience` epochs in a row. It returns the epoch it stopped at and the best loss. Then test it with pytest's built-in `caplog` fixture, which captures log records during a test: check the levels of the records and the text of the last one, not just the return value.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import io, os, re, sys, contextlib, tempfile, textwrap
+from pathlib import Path
+import pytest
+
+folder = Path(tempfile.mkdtemp())
+sys.dont_write_bytecode = True
+os.environ["COLUMNS"] = "76"
+(folder / "trainer.py").write_text(textwrap.dedent('''
+    import logging
+
+    log = logging.getLogger("trainer")
+
+    def train(losses, patience=2):
+        """Walk through a list of epoch losses; stop early once the loss has risen `patience` times in a row."""
+        best, rises = float("inf"), 0
+        for epoch, loss in enumerate(losses, 1):
+            if loss < best:
+                best, rises = loss, 0
+                log.info("epoch %d: new best loss %.3f", epoch, loss)
+            else:
+                rises += 1
+                log.warning("epoch %d: loss %.3f, no better than %.3f", epoch, loss, best)
+                if rises >= patience:
+                    log.error("stopping early at epoch %d", epoch)
+                    return epoch, best
+        return len(losses), best
+'''))
+(folder / "test_trainer.py").write_text(textwrap.dedent('''
+    import logging
+    import pytest
+    from trainer import train
+
+    def test_improving_run_logs_no_warnings(caplog):
+        caplog.set_level(logging.INFO, logger="trainer")
+        assert train([0.9, 0.5, 0.3]) == (3, 0.3)
+        assert [r.levelname for r in caplog.records] == ["INFO"] * 3
+        assert "new best loss 0.300" in caplog.text
+
+    def test_early_stop_is_logged(caplog):
+        caplog.set_level(logging.INFO, logger="trainer")
+        epoch, best = train([0.9, 0.5, 0.6, 0.7, 0.1])
+        assert (epoch, best) == (4, 0.5)
+        levels = [r.levelname for r in caplog.records]
+        assert levels == ["INFO", "INFO", "WARNING", "WARNING", "ERROR"]
+        assert caplog.records[-1].getMessage() == "stopping early at epoch 4"
+
+    def test_one_bad_epoch_is_tolerated(caplog):
+        caplog.set_level(logging.WARNING, logger="trainer")
+        assert train([0.9, 1.0, 0.5, 0.4]) == (4, 0.4)
+        assert len(caplog.records) == 1 and caplog.records[0].levelname == "WARNING"
+'''))
+for name in ["trainer", "test_trainer"]:
+    sys.modules.pop(name, None)
+out, here = io.StringIO(), os.getcwd()
+os.chdir(folder)
+try:
+    with contextlib.redirect_stdout(out):
+        pytest.main(["-v", "--no-header", "-p", "no:cacheprovider"])
+finally:
+    os.chdir(here)
+print(re.sub(r" in \d+\.\d+s", "", out.getvalue()).strip())
+```
+
+`caplog.set_level` makes sure records of that level from the `trainer` logger are captured, whatever logging configuration is in force. `caplog.records` is a list of the `LogRecord` objects, each with a `levelname` and a `getMessage()`, and `caplog.text` is everything formatted as one string. In the second test the loss improves twice, then fails to improve twice, which reaches the patience of 2, so training stops at epoch 4 and never sees the 0.1 in epoch 5. The third test checks that a single bad epoch is tolerated: the counter resets when the loss improves again. In our run all three passed. Testing logs like this is worth doing for the messages people act on, such as the warning that training stopped early.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Property tests for k-fold splits, and a mutation check
+
+Write `kfold_indices(n, k, seed)`, which shuffles the indices 0 to n − 1 and cuts them into k folds whose sizes differ by at most one, as used for cross-validation in lesson L6. Instead of checking one example, test the **properties** that must hold for every n and k: there are k folds, together they contain every index exactly once, their sizes differ by at most one, the same seed gives the same folds and a new seed gives different ones, and k below 2 or above n raises `ValueError`. Use two stacked `parametrize` decorators to try every combination of several n and k. Then plant five bugs, one at a time, and check that your tests catch each.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import io, os, re, sys, contextlib, tempfile, textwrap
+from pathlib import Path
+import pytest
+
+folder = Path(tempfile.mkdtemp())
+sys.dont_write_bytecode = True
+os.environ["COLUMNS"] = "76"
+code = textwrap.dedent('''
+    import numpy as np
+
+    def kfold_indices(n, k, seed=0):
+        """Shuffle range(n) and cut it into k folds whose sizes differ by at most one."""
+        if not 1 < k <= n:
+            raise ValueError("need 1 < k <= n")
+        idx = np.random.default_rng(seed).permutation(n)
+        return [fold for fold in np.array_split(idx, k)]
+''')
+(folder / "folds.py").write_text(code)
+(folder / "test_folds.py").write_text(textwrap.dedent('''
+    import numpy as np
+    import pytest
+    from folds import kfold_indices
+
+    @pytest.mark.parametrize("n", [2, 5, 10, 11, 97])
+    @pytest.mark.parametrize("k", [2, 3, 5])
+    def test_folds_partition_the_data(n, k):
+        if k > n:
+            pytest.skip("k larger than n")
+        folds = kfold_indices(n, k, seed=n * k)
+        assert len(folds) == k
+        everything = np.concatenate(folds)
+        assert sorted(everything.tolist()) == list(range(n))     # every index once, none missing
+        sizes = [len(f) for f in folds]
+        assert max(sizes) - min(sizes) <= 1
+
+    def test_same_seed_same_folds_new_seed_new_folds():
+        a, b, c = kfold_indices(20, 4, 1), kfold_indices(20, 4, 1), kfold_indices(20, 4, 2)
+        assert all(np.array_equal(x, y) for x, y in zip(a, b))
+        assert not all(np.array_equal(x, y) for x, y in zip(a, c))
+
+    @pytest.mark.parametrize("n, k", [(5, 1), (5, 6), (0, 2)])
+    def test_bad_k_raises(n, k):
+        with pytest.raises(ValueError):
+            kfold_indices(n, k)
+'''))
+
+def run(*args):
+    for name in ["folds", "test_folds"]:
+        sys.modules.pop(name, None)
+    out, here = io.StringIO(), os.getcwd()
+    os.chdir(folder)
+    try:
+        with contextlib.redirect_stdout(out):
+            result = pytest.main(["-q", "-p", "no:cacheprovider", *args])
+    finally:
+        os.chdir(here)
+    return int(result), re.sub(r" in \d+\.\d+s", "", out.getvalue()).strip().splitlines()[-1]
+
+print("real code:", run()[1])
+mutants = {
+    "one index lost": ("permutation(n)", "permutation(n)[:-1]"),
+    "no shuffle": ("np.random.default_rng(seed).permutation(n)", "np.arange(n)"),
+    "seed ignored": ("default_rng(seed)", "default_rng(0)"),
+    "uneven folds": ("np.array_split(idx, k)", "[idx[i * (n // k):(i + 1) * (n // k)] for i in range(k - 1)] + [idx[(k - 1) * (n // k):]]"),
+    "k = 1 allowed": ("if not 1 < k <= n:", "if not 0 < k <= n:"),
+}
+for what, (old, new) in mutants.items():
+    assert old in code, old
+    (folder / "folds.py").write_text(code.replace(old, new))
+    status, last = run("-x")
+    print(f"{what:>14}: {'caught' if status else 'SURVIVED'}")
+(folder / "folds.py").write_text(code)
+```
+
+Stacking two `parametrize` decorators runs every combination: 5 values of n times 3 values of k gives 15 items, of which two (n = 2 with k = 3 and k = 5) are skipped because k cannot be bigger than n. With the determinism test and three bad-input cases, that is 17 passed and 2 skipped. Each planted bug breaks a different property, and each is caught by a different test: losing an index breaks the partition check, an unshuffled or fixed-seed split breaks the seed test, the hand-written split puts all the leftover indices in the last fold and breaks the size check, and accepting k = 1 breaks the bad-input test. In our run all five were caught. Property tests like these are what the `hypothesis` library automates: it generates many inputs for you and, when one fails, shrinks it to the smallest failing example.
+
+</details>
+</div>
+
+## Summary
+
+- A **test** is code that calls your code with known inputs and asserts on the result. A suite of fast, independent, repeatable tests finds bugs early, lets you change code safely and documents how it is meant to behave.
+- Test **edge cases**, not just a typical value, and compare floats with a **tolerance** (`math.isclose`, `pytest.approx`, `np.allclose`).
+- **pytest** finds `test_*.py` files and `test_` functions, reports plain `assert` failures with both sides shown, and adds `approx`, `raises`, **fixtures** (shared setup, injected by name, with `conftest.py` and built-ins like `tmp_path` and `caplog`), **parametrize** and marks for skipping and expected failures.
+- `unittest` is the standard library's class-based framework, and `doctest` checks the examples in docstrings.
+- **ML code** can be tested without knowing the true model: shapes, invariants, known answers on tiny data, gradient checks, overfitting a batch, determinism, numerical stability, no leakage and beating a baseline.
+- **Coverage** shows which lines ran; **mutation testing** shows whether the tests would notice a bug. Neither replaces good assertions.
+- **Type hints** are ignored at run time but checked by **mypy**; **ruff** lints and formats. Both catch bugs before any code runs.
+- **pdb** pauses a program so you can inspect it: `breakpoint()`, `n`, `s`, `c`, `p`, `w`, and `pdb.pm()` after a crash.
+- **logging** gives every message a level and a source, and handlers and levels decide what is shown, so the same code can be quiet or detailed.
