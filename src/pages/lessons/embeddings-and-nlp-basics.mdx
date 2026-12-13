@@ -1,0 +1,523 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Embeddings and NLP basics
+module: d11
+meta: About 75 minutes · tokenisation, subword tokenisers and byte-pair encoding, one-hot versus dense vectors, the distributional hypothesis, co-occurrence and PMI, word2vec’s skip-gram with negative sampling, cosine similarity and analogies, bias in embeddings · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'A network can only take numbers, so every language model starts by cutting text into tokens and turning each token into a vector. This lesson does both from scratch: it tokenises Isaac Newton’s Opticks, learns a byte-pair encoding like the ones inside GPT, builds word vectors from co-occurrence counts, and trains word2vec, whose vectors turn relations such as male to female or country to capital into directions you can add and subtract. It ends with what those vectors also learn from the text without being asked.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Words as points in space
+
+<Fig name="d11-embed" wide caption="<b>Left:</b> text is cut into tokens, each token gets an id, and the id picks out one row of a learned table, its embedding. <b>Middle:</b> word2vec learns that table by asking each word’s vector to predict the words around it, and to tell real neighbours from random ones. <b>Right:</b> in a good embedding, a relation such as male to female is roughly the same direction wherever it occurs, so vector arithmetic can complete an analogy." />
+
+Images arrive as numbers; text does not. Before a network can read a sentence, two decisions have to be made: what the pieces are (**tokenisation**), and which numbers stand for each piece (**embedding**). Both turn out to matter a great deal. Every model from D12 on, up to the large language models of D13, starts with exactly the two steps in the figure.
+
+The second step holds the main idea of this lesson. If every word were just an arbitrary code, *red* would be as different from *blue* as from *ninety*. A good embedding instead places words that are used in similar ways near each other, so that what the network learns about one word carries over to its neighbours. And the place a word gets can be learned from nothing but raw text.
+
+## <span class="sec-tag">The theory</span>Tokens, vectors and the company words keep
+
+### Tokenisation
+
+The simplest tokeniser splits text into words. It has two problems, both visible in cell 1:
+
+- **The vocabulary never ends.** Word frequencies follow **Zipf’s law**: the $r$-th most common word appears roughly $1/r$ times as often as the most common one. A few words (*the*, *of*, *and*) make up a large share of any text, and there is a long tail of words seen once or never. In Opticks, a third of the different words appear exactly once.
+- **New text brings new words.** Any vocabulary built from training text will meet words it has never seen, and a word-level model can only map them all to one “unknown” token. That throws away everything, even when the new word is just a plural (*fringes*) of a known one.
+
+Splitting into single characters fixes both (there are few characters and no unknown ones) but makes sequences five or six times longer and leaves the model to learn spelling from scratch. Modern systems use **subword** tokenisers in between: common words are single tokens, rare words are spelled from a few common pieces.
+
+**Byte-pair encoding** (BPE; Gage, 1994, for compression; Sennrich and colleagues, 2016, for translation) learns such pieces from data. Start with every word spelled out as characters, plus an end-of-word mark. Count every adjacent pair of symbols in the training text, merge the most frequent pair into a new symbol everywhere, and repeat for a chosen number of merges. To tokenise new text, apply the learned merges in the order they were learned. Frequent words end up as one token; *unrefracted* becomes *un* + *refracted*.
+
+GPT-2 used BPE on bytes rather than characters, with 50,257 tokens, so that any text in any script can be encoded; Llama 3 uses about 128,000. BERT’s **WordPiece** and the **unigram** tokeniser in SentencePiece choose their pieces by slightly different rules, but the result is the same kind of vocabulary. Tokenisation explains some odd behaviour of language models: a model that sees *strawberry* as two or three tokens never directly sees its letters, which is one reason counting letters in a word is hard for it.
+
+### From one-hot to dense vectors
+
+Once text is a sequence of token ids from a vocabulary of size $V$, the obvious encoding is **one-hot**: token $i$ becomes a vector of length $V$ with a 1 in position $i$. It is honest but useless for comparing words: any two different one-hot vectors are at right angles, so every pair of words is equally unrelated.
+
+An **embedding** gives each token a dense vector of $d$ numbers instead, with $d$ in the tens to thousands (100 to 300 for classic word vectors, 12,288 for GPT-3). They are the rows of a $V \times d$ matrix $E$. Looking up row $i$ is the same as multiplying the one-hot vector by $E$,
+
+$$\mathbf{e}_i = \mathbf{x}_i^\top E \quad\text{where } \mathbf{x}_i \text{ is one-hot},$$
+
+so an embedding layer is just a linear layer whose input happens to be one-hot, implemented as a table lookup because multiplying by a vector of zeros would be wasteful. In D10 the matrix $W_x$ was exactly this. In a network trained for some task, $E$ is learned by backpropagation like any other weight. The rest of this lesson is about learning it from raw text alone, before any task.
+
+Similarity between vectors is measured with the **cosine** of the angle between them,
+
+$$\cos(\mathbf{a}, \mathbf{b}) = \frac{\mathbf{a} \cdot \mathbf{b}}{\lVert \mathbf{a} \rVert \, \lVert \mathbf{b} \rVert},$$
+
+which is 1 for vectors pointing the same way, 0 for vectors at right angles and −1 for opposite ones. Dividing by the lengths matters because frequent words tend to get longer vectors.
+
+### The distributional hypothesis
+
+*“You shall know a word by the company it keeps”* (J. R. Firth, 1957). Words that appear in similar contexts tend to have similar meanings: *red* and *blue* both turn up near *colour*, *rays* and *light*, while *glass* turns up near *plate* and *polish’d*. So a word can be described by the words around it.
+
+The direct way to use this is to count. Build a $V \times V$ **co-occurrence matrix** $C$ where $C_{wc}$ counts how often context word $c$ appears within a few words of $w$. Each row is now a description of a word. Raw counts are dominated by frequent words, though: everything co-occurs with *the*. The fix is **pointwise mutual information**,
+
+$$\text{PMI}(w, c) = \log \frac{P(w, c)}{P(w)\,P(c)},$$
+
+which compares how often the two words actually appear together with how often they would by chance. It is positive when they attract each other and negative when they avoid each other. Negative values estimated from small counts are mostly noise, so the standard choice is **positive PMI**, $\max(\text{PMI}, 0)$. Raising the context counts to the power 0.75 before turning them into probabilities makes rare contexts count a little less, which reliably helps.
+
+PPMI rows are long (one entry per word in the vocabulary) and mostly zero. Truncated SVD (M3) compresses them: keep the top $d$ singular vectors and use $U_d \sqrt{S_d}$ as the word vectors. Cell 3 does exactly this to Opticks. GloVe (Pennington and colleagues, 2014) is a refined version of the same idea, fitting vectors to the logarithm of the co-occurrence counts.
+
+### word2vec: skip-gram with negative sampling
+
+**word2vec** (Mikolov and colleagues, 2013) learns the vectors by prediction rather than counting. The **skip-gram** model gives every word two vectors, $\mathbf{v}_w$ when it is the centre word and $\mathbf{u}_c$ when it is a context word, and asks each centre word to predict the words within a window around it:
+
+$$P(c \mid w) = \frac{\exp(\mathbf{u}_c \cdot \mathbf{v}_w)}{\sum_{c'=1}^{V} \exp(\mathbf{u}_{c'} \cdot \mathbf{v}_w)}.$$
+
+The sum in the denominator runs over the whole vocabulary, which is too slow for millions of words. **Negative sampling** replaces the $V$-way prediction with a yes-or-no question: is $(w, c)$ a real pair from the text, or did we make it up? For each real pair, draw $k$ “noise” words $n_1, \dots, n_k$ at random (with probability proportional to their count to the power 0.75) and minimise
+
+$$L = -\log \sigma(\mathbf{u}_c \cdot \mathbf{v}_w) - \sum_{i=1}^{k} \log \sigma(-\mathbf{u}_{n_i} \cdot \mathbf{v}_w),$$
+
+where $\sigma$ is the sigmoid. This is the logistic regression loss of L4, with the score $\mathbf{u} \cdot \mathbf{v}$: label 1 for the real context, label 0 for the noise. Its gradients have the same simple form as there. Writing $s = \mathbf{u} \cdot \mathbf{v}_w$ for any of the $1 + k$ scores and $y$ for its label,
+
+$$\frac{\partial L}{\partial s} = \sigma(s) - y, \qquad \frac{\partial L}{\partial \mathbf{v}_w} = \sum_{\text{scores}} (\sigma(s) - y)\, \mathbf{u}, \qquad \frac{\partial L}{\partial \mathbf{u}} = (\sigma(s) - y)\, \mathbf{v}_w.$$
+
+Cell 4 implements these lines and checks them against finite differences. Words that share neighbours get pushed toward the same context vectors, so their centre vectors end up close. Levy and Goldberg (2014) showed that this is no accident: at its optimum, skip-gram with negative sampling makes $\mathbf{u}_c \cdot \mathbf{v}_w$ equal to $\text{PMI}(w, c) - \log k$. Counting and predicting are two routes to the same matrix.
+
+Three practical details from the original code are worth knowing. Very frequent words are randomly **subsampled** (dropped with probability $1 - \sqrt{t / f}$ for a word with frequency $f$ and a small threshold $t$), which saves time and makes rarer words count more. The window size is drawn at random for each word up to its maximum, so near neighbours count more than distant ones. And the **CBOW** variant does the prediction the other way round, predicting the centre word from the average of its context vectors; it is faster and slightly worse for rare words.
+
+### Analogies
+
+The surprising property of word2vec’s vectors was that relations became directions. If the contexts that separate *king* from *man* (crowns, palaces) are the same ones that separate *queen* from *woman*, then $\mathbf{v}_{\text{king}} - \mathbf{v}_{\text{man}} \approx \mathbf{v}_{\text{queen}} - \mathbf{v}_{\text{woman}}$, and an analogy *a is to b as c is to ?* can be answered by finding the word nearest to $\mathbf{v}_b - \mathbf{v}_a + \mathbf{v}_c$, leaving out the three question words. The word2vec vectors trained on 100 billion words of Google News answered a large share of a standard set of such questions (capitals, currencies, plurals, tenses) this way.
+
+This works only as far as the text supports it. Real text is far messier than the toy language in cell 4, so on real data analogies hold for frequent, consistent relations and fail often for the rest.
+
+### What a single vector per word cannot do
+
+Static embeddings give *bank* one vector, whether it is a river bank or a savings bank, so the vector is a blur of both senses. **Contextual** embeddings fix this by computing a fresh vector for each occurrence from the words around it; that is what the attention layers of D12 do, and what made BERT and GPT so much better than word2vec. The lookup table remains, though: every transformer still starts by turning token ids into vectors with an embedding table, and its vectors behave much like the ones here.
+
+### Embeddings learn the text’s biases too
+
+Vectors learned from text record how words are used, including stereotypes. Bolukbasi and colleagues (2016) found that in the Google News vectors, *man* is to *computer programmer* as *woman* is to *homemaker*, and that occupations line up along a *she − he* direction in proportion to how gendered their use is. They proposed removing that direction from words that should be neutral (“hard debiasing”). Gonen and Goldberg (2019) then showed that this hides the bias rather than removing it: the debiased occupations still cluster by gender, and a classifier can still recover it. Cell 6 reproduces the first finding in a setting where we control exactly how skewed the text is.
+
+<Callout kind="core">
+Text becomes numbers in two steps: a tokeniser cuts it into tokens from a fixed vocabulary (subword methods such as BPE avoid unknown words), and an embedding table turns each token id into a dense vector. Vectors can be learned from raw text because words used in similar contexts mean similar things: factorise a PMI matrix of co-occurrences, or train word2vec to tell real neighbours from random ones. Both place similar words close together and can turn consistent relations into directions, and both absorb the biases of the text they learn from.
+</Callout>
+
+## <span class="sec-tag">The code</span>Tokens, BPE and word vectors in NumPy
+
+The six cells share one namespace, so run them in order. Cell 1 downloads the text of Newton’s *Opticks* (1704; this is the 1730 fourth edition, from Project Gutenberg) from this website. Cells 2 and 5 are the slow ones, up to half a minute each in the browser.
+
+<Run title="1. Cutting Opticks into words">
+
+```python
+import numpy as np, matplotlib.pyplot as plt, re, time
+from collections import Counter
+from pyodide.http import open_url               # fetches a file from this website; on your own computer use open("opticks.txt")
+text = open_url("../../data/opticks.txt").read()
+
+def tokenize(s):
+    """Lower-case words; keeps old spellings such as discover'd and the æ in phænomena."""
+    return re.findall(r"[a-zæœ]+(?:'[a-z]+)?", s.lower())
+
+words = tokenize(text); counts = Counter(words)
+print(f"{len(text):,} characters, {len(words):,} word tokens, {len(counts):,} different words (types)")
+print("most common:", ", ".join(f"{w} {c}" for w, c in counts.most_common(12)))
+print(f"words seen once: {sum(c == 1 for c in counts.values()):,} of {len(counts):,} types")
+
+half = len(words) // 2; seen = set(words[:half])
+unseen = [w for w in words[half:] if w not in seen]
+print(f"tokens in the second half whose word never appears in the first half: {len(unseen) / (len(words) - half):.1%}")
+print("most frequent of them:", ", ".join(w for w, _ in Counter(unseen).most_common(10)))
+
+freq = np.array(sorted(counts.values(), reverse=True)); rank = np.arange(1, len(freq) + 1)
+fig, ax = plt.subplots(figsize=(6.4, 3.6))
+ax.loglog(rank, freq, ".", ms=3, label="Opticks")
+ax.loglog(rank, freq[0] / rank, "--", lw=1, label="frequency ∝ 1 / rank")
+ax.set_xlabel("rank of the word"); ax.set_ylabel("count"); ax.set_title("Zipf’s law in Newton’s Opticks"); ax.legend()
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+*Opticks* has about 99,000 words but only 4,286 different ones, and the twelve most common make up about a third of the text. The log-log plot is close to a straight line, the signature of Zipf’s law; it falls below the line at the far end, where a third of the vocabulary appears just once. The last two lines show the problem with a word-level vocabulary: if we had built it from the first half of the book, 8.7% of the words in the second half would be unknown, including *fringes* (Book III, on the coloured fringes around shadows, is in the second half) and *knives*.
+
+<Run title="2. Byte-pair encoding from scratch">
+
+```python
+def learn_bpe(word_counts, n_merges):
+    """Byte-pair encoding: start from characters and repeatedly merge the most frequent adjacent pair."""
+    vocab = {tuple(w) + ("_",): c for w, c in word_counts.items()}   # "_" marks the end of a word
+    merges = []
+    for _ in range(n_merges):
+        pairs = Counter()
+        for sym, c in vocab.items():
+            for a, b in zip(sym, sym[1:]): pairs[a, b] += c
+        (a, b), _ = pairs.most_common(1)[0]
+        merges.append((a, b)); new = {}
+        for sym, c in vocab.items():                 # rewrite every word with the pair merged
+            out, i = [], 0
+            while i < len(sym):
+                if i < len(sym) - 1 and sym[i] == a and sym[i + 1] == b: out.append(a + b); i += 2
+                else: out.append(sym[i]); i += 1
+            new[tuple(out)] = c
+        vocab = new
+    return merges
+
+def bpe_encode(word, merges):
+    """Split a word by applying the learned merges, earliest learned first."""
+    rank = {m: i for i, m in enumerate(merges)}; sym = list(word) + ["_"]
+    while len(sym) > 1:
+        r, i = min((rank.get(p, len(rank)), i) for i, p in enumerate(zip(sym, sym[1:])))
+        if r == len(rank): break                     # no learned merge applies any more
+        sym[i:i + 2] = [sym[i] + sym[i + 1]]
+    return sym
+
+t = time.time(); merges = learn_bpe(Counter(words[:half]), 400)
+print(f"learned 400 merges from the first half in {time.time() - t:.1f} s")
+print("first ten:", "  ".join(a + "+" + b for a, b in merges[:10]))
+for w in ["light", "refraction", "unrefracted", "refrangibility", "fringes", "vibrations", "knives", "transformer"]:
+    print(f"{w:15s} {'seen' if w in seen else 'unseen':7s}", " | ".join(bpe_encode(w, merges)))
+pieces = [p for w in words[half:] for p in bpe_encode(w, merges)]
+print(f"second half: {len(words) - half:,} words become {len(pieces):,} tokens "
+      f"({len(pieces) / (len(words) - half):.2f} per word), drawn from {len(set(pieces))} different tokens, none unknown")
+```
+
+</Run>
+
+The first merges build the commonest endings and words: *e* at the end of a word, *th*, then *the*. After 400 merges, frequent words such as *light* and *refraction* are single tokens, and words the tokeniser never saw are spelled from pieces: *fringes* becomes *f r ing es*, sharing its ending with every other plural. Nothing is ever unknown, because a word can always fall back to single characters. The price is length: the second half of the book takes 1.93 tokens per word. More merges make tokens longer and sequences shorter, at the cost of a bigger vocabulary, which is the trade-off exercise 2 measures.
+
+<Run title="3. One-hot, raw counts and PPMI vectors">
+
+```python
+vocab = [w for w, c in counts.most_common() if c >= 5]          # words seen at least 5 times
+wid = {w: i for i, w in enumerate(vocab)}; N = len(vocab)
+ids = np.array([wid.get(w, -1) for w in words])                 # -1 for the rare words we leave out
+
+onehot = np.eye(N)                                              # one-hot: every word its own axis
+print(f"{N:,} words; one-hot similarity of red and blue: {onehot[wid['red']] @ onehot[wid['blue']]:.0f}")
+
+C = np.zeros((N, N))                                            # co-occurrence counts within 4 words
+for d in range(1, 5):
+    a, b = ids[:-d], ids[d:]; ok = (a >= 0) & (b >= 0)
+    np.add.at(C, (a[ok], b[ok]), 1 / d); np.add.at(C, (b[ok], a[ok]), 1 / d)   # nearer words count more
+
+def ppmi(C):
+    total = C.sum(); p_w = C.sum(1, keepdims=True) / total
+    p_c = C.sum(0, keepdims=True) ** 0.75; p_c = p_c / p_c.sum()               # smoothed context probabilities
+    with np.errstate(divide="ignore"): pmi = np.log(C / total / (p_w * p_c))
+    return np.maximum(pmi, 0)                                                   # keep only positive associations
+
+def unit(M): return M / np.maximum(np.linalg.norm(M, axis=1, keepdims=True), 1e-12)
+U, S, _ = np.linalg.svd(ppmi(C), full_matrices=False)
+E = unit(U[:, :100] * np.sqrt(S[:100]))                         # 100-dimensional dense vectors
+raw = unit(C)                                                   # raw counts, for comparison
+
+def neighbours(w, M, k=6):
+    s = M @ M[wid[w]]; best = np.argsort(-s)[1:k + 1]
+    return ", ".join(f"{vocab[i]} {s[i]:.2f}" for i in best)
+print("raw counts, red  ->", neighbours("red", raw))
+for w in ["red", "water", "greater", "glass", "light", "eye", "prism"]:
+    print(f"PPMI + SVD, {w:7s} ->", neighbours(w, E))
+```
+
+</Run>
+
+One-hot vectors give 0 for every pair of different words. Raw co-occurrence counts already put *red* near *violet* and *blue*, but also near *earth*, *within* and *then*, words that simply occur everywhere. After PPMI and an SVD down to 100 dimensions, the neighbours make sense: the colours of the spectrum cluster together, *water* is near *air* and *oil*, *greater* near *less*, and *glass* near *plate* and *muscovy* (Muscovy glass, the mica Newton used for thin plates). Some neighbours show the quirks of this one book: *prism* is closest to *abc* and *dh* because Newton names his prisms by letters, as in “the prism ABC”. Word vectors learn how words are used in the text you give them, and nothing else.
+
+<Run title="4. A toy language with known structure, and the word2vec gradient">
+
+```python
+rng = np.random.default_rng(0)
+people = [("king", "queen", "royal", "kingdom"), ("prince", "princess", "royal", "heir"),     # (male, female, kind,
+          ("emperor", "empress", "royal", "empire"), ("man", "woman", "adult", "grown"),       #  a word of its own)
+          ("father", "mother", "parent", "baby"), ("husband", "wife", "spouse", "anniversary"),
+          ("boy", "girl", "child", "playground"), ("son", "daughter", "child", "parents"),
+          ("brother", "sister", "sibling", "twin"), ("uncle", "aunt", "relative", "nephew")]
+kind_words = {"royal": ["palace", "crown", "throne", "rules"], "adult": ["office", "works", "street", "job"],
+              "parent": ["children", "raises", "home", "family"], "spouse": ["married", "wedding", "ring", "home"],
+              "child": ["school", "plays", "toys", "young"], "sibling": ["family", "older", "younger", "home"],
+              "relative": ["visits", "family", "birthday", "presents"]}
+countries = [("france", "paris", "french"), ("italy", "rome", "italian"), ("spain", "madrid", "spanish"),
+             ("germany", "berlin", "german"), ("japan", "tokyo", "japanese"), ("russia", "moscow", "russian"),
+             ("egypt", "cairo", "arabic"), ("china", "beijing", "chinese"), ("greece", "athens", "greek"),
+             ("portugal", "lisbon", "portuguese")]
+animals = [("dog", "dogs", "bones"), ("cat", "cats", "fish"), ("cow", "cows", "grass"), ("bird", "birds", "seeds"),
+           ("horse", "horses", "hay"), ("mouse", "mice", "cheese"), ("bee", "bees", "nectar"), ("wolf", "wolves", "meat"),
+           ("fox", "foxes", "rabbits"), ("goose", "geese", "corn")]
+jobs = {"nurse": 0.9, "teacher": 0.7, "baker": 0.5, "writer": 0.5, "doctor": 0.3, "farmer": 0.25,
+        "engineer": 0.15, "pilot": 0.1}                       # how often each job's sentences say "she"
+pick = lambda xs: xs[rng.integers(len(xs))]
+
+def sentence():
+    r = rng.random()
+    if r < 0.45:
+        m, f, kind, own = pick(people); fem = rng.random() < 0.5
+        w, he, his = (f, "she", "her") if fem else (m, "he", "his"); c = pick(kind_words[kind] + [own, own])
+        t = pick([f"the {w} said {he} saw the {c}", f"the {w} and {his} {c}", f"{he} is the {w} with the {c}",
+                  f"the {c} of the {w}", f"the {w} smiled and {he} left"])
+    elif r < 0.7:
+        country, city, lang = pick(countries)
+        t = pick([f"{city} is the capital of {country}", f"people in {country} speak {lang}", f"in {city} they speak {lang}",
+                  f"{city} is a big city", f"{country} is a country", f"she flew to {city}", f"he lives in {country}",
+                  f"the city of {city}", f"the country of {country}"])
+    elif r < 0.9:
+        one, many, food = pick(animals); n = pick(["two", "three", "many", "some"])
+        t = pick([f"the {one} eats {food}", f"the {many} eat {food}", f"one {one} is here", f"{n} {many} are here",
+                  f"a {one} likes {food}", f"{n} {many} like {food}"])
+    else:
+        job = pick(list(jobs)); he = "she" if rng.random() < jobs[job] else "he"
+        t = pick([f"the {job} said {he} was busy", f"{he} works as a {job}", f"the {job} finished and {he} went home"])
+    return t.split()
+
+sents = [sentence() for _ in range(30000)]
+tcount = Counter(w for s in sents for w in s)
+tvocab = sorted(tcount, key=lambda w: -tcount[w]); tid = {w: i for i, w in enumerate(tvocab)}; T = len(tvocab)
+print(f"{len(sents):,} sentences, {sum(map(len, sents)):,} words, {T} different words")
+for s in sents[:6]: print("  ", " ".join(s))
+
+def skipgram_pairs(window):
+    """Every (centre, context) pair within `window` words of each other, inside a sentence."""
+    cen, ctx = [], []
+    for s in sents:
+        ix = [tid[w] for w in s]
+        for i, a in enumerate(ix):
+            for j in range(max(0, i - window), min(len(ix), i + window + 1)):
+                if j != i: cen.append(a); ctx.append(ix[j])
+    return np.array(cen), np.array(ctx)
+
+noise = np.array([tcount[w] for w in tvocab], float) ** 0.75; noise /= noise.sum()   # word2vec's noise distribution
+def sigmoid(z): return 1 / (1 + np.exp(-np.clip(z, -30, 30)))
+
+def sgns_loss_grad(W, Cx, c, o, neg):
+    """Skip-gram with negative sampling. c: centre words, o: their true contexts, neg: k noise words per pair."""
+    v = W[c]; ids_ = np.concatenate([o[:, None], neg], 1); u = Cx[ids_]          # (B, d) and (B, 1+k, d)
+    p = sigmoid(np.einsum("bd,bkd->bk", v, u))                                    # P(real pair) for each
+    y = np.zeros_like(p); y[:, 0] = 1                                             # 1 for the true context, 0 for noise
+    loss = -(np.log(p[:, 0] + 1e-12).sum() + np.log(1 - p[:, 1:] + 1e-12).sum()) / len(c)
+    g = p - y                                                                     # d loss / d score, per pair
+    return loss, np.einsum("bk,bkd->bd", g, u), g[:, :, None] * v[:, None, :], ids_
+
+# check the gradient of one pair against finite differences
+d = 30; W = rng.normal(0, 0.5, (T, d)); Cx = rng.normal(0, 0.5, (T, d))
+c, o, neg = np.array([tid["king"]]), np.array([tid["palace"]]), np.array([[tid["fish"], tid["paris"], tid["the"]]])
+_, gv, gu, _ = sgns_loss_grad(W, Cx, c, o, neg)
+eps = 1e-6; W2 = W.copy(); W2[c[0], 3] += eps; U2 = Cx.copy(); U2[neg[0, 1], 5] += eps
+print(f"gradient check: centre {gv[0, 3]:.8f} vs {(sgns_loss_grad(W2, Cx, c, o, neg)[0] - sgns_loss_grad(W, Cx, c, o, neg)[0]) / eps:.8f}, "
+      f"noise word {gu[0, 2, 5]:.8f} vs {(sgns_loss_grad(W, U2, c, o, neg)[0] - sgns_loss_grad(W, Cx, c, o, neg)[0]) / eps:.8f}")
+```
+
+</Run>
+
+One book of 18th-century optics is far too small to learn analogies; word2vec needed billions of words for that. To see the mechanism at work in seconds, cell 4 generates a small artificial language whose structure we know: ten male and female pairs of people who share the same kinds of context, ten countries with their capitals and languages, ten animals with their plurals, and eight jobs that are described with *she* in a set share of their sentences. The second part implements the loss and gradient of skip-gram with negative sampling for a batch of pairs, and checks both gradients against finite differences on one pair.
+
+<Run title="5. Train word2vec, then do arithmetic with words">
+
+```python
+def train_sgns(window=4, d=30, k=5, epochs=2, lr=0.05, batch=256, seed=1):
+    r = np.random.default_rng(seed); cen, ctx = skipgram_pairs(window)
+    W = r.normal(0, 0.1, (T, d)); Cx = np.zeros((T, d)); losses = []
+    steps = epochs * -(-len(cen) // batch); step = 0
+    for _ in range(epochs):
+        order = r.permutation(len(cen))
+        for b in range(0, len(cen), batch):
+            i = order[b:b + batch]; neg = r.choice(T, (len(i), k), p=noise)
+            loss, gv, gu, ids_ = sgns_loss_grad(W, Cx, cen[i], ctx[i], neg)
+            a = lr * (1 - step / steps); step += 1                    # learning rate falls linearly to 0
+            np.add.at(W, cen[i], -a * gv); np.add.at(Cx, ids_, -a * gu)   # np.add.at: repeated words add up
+            losses.append(loss)
+    return W + Cx, losses, len(cen)                              # word2vec's code keeps W; adding C often helps
+
+t = time.time(); Ew, losses, npairs = train_sgns()
+Ew = unit(Ew); print(f"{npairs:,} pairs, 2 passes, {time.time() - t:.1f} s; loss {np.mean(losses[:50]):.2f} -> {np.mean(losses[-500:]):.2f}")
+def tneighbours(w, k=5):
+    s = Ew @ Ew[tid[w]]; best = np.argsort(-s)[1:k + 1]; return ", ".join(f"{tvocab[i]} {s[i]:.2f}" for i in best)
+for w in ["queen", "paris", "dogs", "nurse"]: print(f"{w:6s} ->", tneighbours(w))
+
+def analogy(a, b, c, E=None):
+    """a is to b as c is to ?  Nearest word to b - a + c, leaving out a, b and c."""
+    E = Ew if E is None else E
+    s = E @ unit((E[tid[b]] - E[tid[a]] + E[tid[c]])[None])[0]
+    for x in (a, b, c): s[tid[x]] = -np.inf
+    return tvocab[int(np.argmax(s))]
+for q in [("man", "king", "woman"), ("france", "paris", "japan"), ("italy", "italian", "egypt"), ("mouse", "mice", "goose")]:
+    print(f"{q[0]} : {q[1]} :: {q[2]} : {analogy(*q)}")
+
+import itertools
+tests = {"male : female": [(m, f) for m, f, _, _ in people], "country : capital": [(a, b) for a, b, _ in countries],
+         "country : language": [(a, l) for a, _, l in countries], "one : many": [(a, b) for a, b, _ in animals]}
+def analogy_scores(E=None):
+    return {g: np.mean([analogy(a, b, c, E) == d_ for (a, b), (c, d_) in itertools.permutations(prs, 2)]) for g, prs in tests.items()}
+print("all 90 questions of each kind:", {g: f"{v:.0%}" for g, v in analogy_scores().items()})
+
+fig, axs = plt.subplots(1, 2, figsize=(9, 3.8))
+for ax, title, show in [(axs[0], "male → female", ["king", "queen", "man", "woman", "boy", "girl", "uncle", "aunt"]),
+                        (axs[1], "country → capital", ["france", "paris", "italy", "rome", "egypt", "cairo", "china", "beijing"])]:
+    X = Ew[[tid[w] for w in show]]; X = X - X.mean(0)
+    P2 = X @ np.linalg.svd(X, full_matrices=False)[2][:2].T           # PCA: the 2 directions of greatest spread
+    for i in range(0, 8, 2): ax.annotate("", P2[i + 1], P2[i], arrowprops=dict(arrowstyle="->", color="tab:orange", lw=1.5))
+    for i in range(8):
+        ax.plot(*P2[i], "o", color="tab:blue" if i % 2 == 0 else "tab:red")
+        ax.annotate(show[i], P2[i], xytext=(4, 4), textcoords="offset points")
+    ax.margins(0.2); ax.set_xticks([]); ax.set_yticks([]); ax.set_title(title)
+plt.suptitle("Word vectors projected to 2D (PCA): one relation, roughly one arrow"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Training on 658,104 (centre, context) pairs takes a few seconds, and the loss falls from 3.15 to 1.71. Nearest neighbours group words by kind: capitals with capitals, jobs with jobs. The analogies come out right: *king − man + woman* is nearest to *queen*, *paris − france + japan* to *tokyo*, *mice − mouse + goose* to *geese*, and all 360 questions in the four test sets are answered correctly. The plot shows why: projected to two dimensions, the step from each male word to its female partner is nearly the same arrow, and so is the step from each country to its capital.
+
+This is a language built to have these relations and nothing to confuse them, so 100% says the method works, not that real word vectors are this tidy. Note the window of 4: the words that distinguish a capital from its country sit several words apart in sentences such as “paris is the capital of france”, and exercise 1 shows what happens with a window of 2.
+
+<Run title="6. The vectors learn the skew in the text">
+
+```python
+gender = unit((Ew[tid["she"]] - Ew[tid["he"]])[None])[0]          # a "gender direction" in the space
+share = np.array(list(jobs.values())); proj = np.array([Ew[tid[j]] @ gender for j in jobs])
+for j, s_, p_ in zip(jobs, share, proj): print(f"{j:9s} said 'she' in {s_:.0%} of its sentences   projection on she - he: {p_:+.2f}")
+print(f"correlation between the two: {np.corrcoef(share, proj)[0, 1]:.2f}")
+
+# "hard debiasing" (Bolukbasi et al., 2016): remove the gender component from words that should not have one
+Ed = Ew.copy()
+for j in jobs: Ed[tid[j]] -= (Ed[tid[j]] @ gender) * gender
+Ed = unit(Ed)
+print("after removing it:", ", ".join(f"{j} {Ed[tid[j]] @ gender:+.2f}" for j in ["nurse", "pilot"]),
+      "| king -> queen still works:", analogy("man", "king", "woman", Ed))
+
+fig, ax = plt.subplots(figsize=(6.4, 3.4))
+ax.scatter(share, proj)
+for j, s_, p_ in zip(jobs, share, proj): ax.annotate(j, (s_, p_), xytext=(4, 3), textcoords="offset points")
+ax.axhline(0, color="gray", lw=0.6); ax.set_xlabel("share of the job’s sentences that say “she”")
+ax.set_ylabel("projection on she − he"); ax.set_title("The vectors learn the skew in the text"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Nobody told the model about gender and jobs. It only saw that *nurse* appears with *she* in 90% of its sentences and *pilot* in 10%, and the projection of each job onto the *she − he* direction follows that share almost exactly (correlation 0.99). On real text, the same thing happens with whatever skews the text has. Removing the gender component from the job vectors sets their projections to zero while leaving *king − man + woman = queen* intact. In this toy language that removes most of the skew, because gender is the only thing the jobs differ in; on real text Gonen and Goldberg found that debiased vectors still group by gender through their other neighbours. Bias in embeddings is a property of the data, and no single projection removes it.
+
+## <span class="sec-tag">PyTorch</span>word2vec with nn.Embedding
+
+PyTorch is not available in the browser, so this is for your own computer (`pip install torch`). Save [the text of Opticks](../../data/opticks.txt) next to the script. Two `nn.Embedding` tables hold the centre and context vectors, the loss is the negative-sampling loss above written with `logsigmoid`, and frequent words are subsampled as in the original word2vec. It trains on the real book, not the toy language, with 100-dimensional vectors.
+
+```python
+import re, collections, torch, torch.nn as nn, torch.nn.functional as F
+
+words = re.findall(r"[a-zæœ]+(?:'[a-z]+)?", open("opticks.txt", encoding="utf-8").read().lower())
+counts = collections.Counter(words)
+vocab = [w for w, c in counts.most_common() if c >= 5]; wid = {w: i for i, w in enumerate(vocab)}
+ids = torch.tensor([wid[w] for w in words if w in wid])
+freq = torch.tensor([counts[w] for w in vocab], dtype=torch.float); freq /= freq.sum()
+torch.manual_seed(0)
+
+# word2vec's subsampling: drop very frequent words ("the", "of") with probability 1 - sqrt(t / f)
+keep = torch.rand(len(ids)) < torch.sqrt(1e-3 / freq[ids]).clamp(max=1)
+seq = ids[keep]
+window, k, d = 4, 5, 100
+cen = torch.cat([seq[:-o] for o in range(1, window + 1)] + [seq[o:] for o in range(1, window + 1)])
+ctx = torch.cat([seq[o:] for o in range(1, window + 1)] + [seq[:-o] for o in range(1, window + 1)])
+noise = freq ** 0.75
+
+class SkipGram(nn.Module):
+    def __init__(self, n, d):
+        super().__init__()
+        self.inp = nn.Embedding(n, d); self.out = nn.Embedding(n, d)
+        nn.init.uniform_(self.inp.weight, -0.5 / d, 0.5 / d); nn.init.zeros_(self.out.weight)
+    def forward(self, c, o, neg):
+        v = self.inp(c)                                            # (B, d)
+        pos = (v * self.out(o)).sum(-1)                            # (B,)
+        negs = torch.bmm(self.out(neg), v.unsqueeze(2)).squeeze(2) # (B, k)
+        return -(F.logsigmoid(pos) + F.logsigmoid(-negs).sum(1)).mean()
+
+model = SkipGram(len(vocab), d)
+opt = torch.optim.Adam(model.parameters(), lr=0.005)
+for epoch in range(5):
+    perm = torch.randperm(len(cen)); total = 0
+    for b in range(0, len(cen), 1024):
+        i = perm[b:b + 1024]
+        neg = torch.multinomial(noise, len(i) * k, replacement=True).view(len(i), k)
+        loss = model(cen[i], ctx[i], neg)
+        opt.zero_grad(); loss.backward(); opt.step(); total += loss.item() * len(i)
+    print(f"epoch {epoch + 1}: loss {total / len(cen):.3f}")
+
+E = F.normalize(model.inp.weight.detach() + model.out.weight.detach(), dim=1)
+for w in ["red", "water", "glass", "prism", "greater"]:
+    sims = E @ E[wid[w]]; best = sims.topk(6).indices[1:]
+    print(w, "->", ", ".join(f"{vocab[i]} {sims[i]:.2f}" for i in best))
+```
+
+In our run this took about 8 seconds on a CPU. The neighbours are close to the PPMI ones of cell 3: *red* is nearest to *yellow*, *green*, *blue*, *orange* and *indigo*; *water* to *oil* among a few odder words; *prism* again to *abc* and *dh*; *greater* to *less*. With one book there is not enough text for more, which is why people usually start from vectors trained on billions of words, such as GloVe’s or fastText’s (fastText adds vectors for character n-grams, so it can build a vector for an unseen word), or, today, from the embedding layer of a pretrained transformer. To use such vectors in a model, copy them into an `nn.Embedding` with `nn.Embedding.from_pretrained(tensor, freeze=True)`, or leave `freeze=False` to fine-tune them with the rest of the network.
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="embed"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>How wide a window?
+
+Train word2vec on the toy language with windows of 2 and 6 words on each side, everything else as in cell 5, and score the four kinds of analogy. Which relations survive a narrow window, which a wide one, and why? (This takes about a minute in the browser.)
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for window in [2, 6]:
+    E_, _, n = train_sgns(window=window); Ew_saved = Ew; Ew = unit(E_)
+    print(f"window {window}: {n:,} pairs |", ", ".join(f"{g} {v:.0%}" for g, v in analogy_scores().items()))
+    Ew = Ew_saved                                    # put the window-4 vectors back
+```
+
+With a window of 2, plurals and languages are perfect but male to female scores 14% and country to capital 6%. The words that tell a king from a prince (*kingdom*, *heir*) or a capital from its country often sit three to five words away, outside the window, so those vectors never see them. With a window of 6 nearly every word of these short sentences is in every window, so the few words that carry each relation make up a smaller share of each word’s contexts: male to female still works, but capitals drop to 79%, languages to 56% and plurals to 23%. Narrow windows tend to capture how a word is used grammatically, wide ones what it is about, and the right size depends on the relations you care about. word2vec’s random window size per word is a compromise that weights near words more.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>How many merges?
+
+Learn BPE on the first half of *Opticks* with 100 and with 1,000 merges, and compare the number of tokens per word on the second half, the number of different tokens used, and how *unrefracted* is split. (About a minute in the browser.)
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for n in [100, 1000]:
+    m = learn_bpe(Counter(words[:half]), n)
+    pieces = [p for w in words[half:] for p in bpe_encode(w, m)]
+    print(f"{n:5d} merges: {len(pieces) / (len(words) - half):.2f} tokens per word, {len(set(pieces))} different tokens used; "
+          f"'unrefracted' -> {' | '.join(bpe_encode('unrefracted', m))}")
+```
+
+With 100 merges the pieces are short: 2.80 tokens per word, from only 129 different tokens, and *unrefracted* is *u n refra ct ed*. With 1,000 merges it is 1.51 tokens per word from 963 tokens, and *unrefracted* is *un refracted*, the same as with 400. More merges mean shorter sequences, which is cheaper to process and lets a model see further back, but a bigger embedding table and more tokens that are each seen less often. Production tokenisers settle on tens of thousands to a few hundred thousand tokens, learned from far more text than one book.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Sentences as averages
+
+A simple way to get a vector for a sentence is to average its word vectors. Using the word2vec vectors of cell 5, compare “the king said he saw the palace” with a few other sentences, including the same words in reverse order. What does averaging keep, and what does it throw away?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def sentence_vector(s, E=Ew): return unit(np.mean([E[tid[w]] for w in s.split()], 0)[None])[0]
+base = "the king said he saw the palace"
+for other in ["the queen said she saw the palace", "the prince said he saw the crown", "the king said he saw the fish",
+              "in paris they speak french", "palace the saw he said king the"]:
+    print(f"{sentence_vector(base) @ sentence_vector(other):.2f}  {other}")
+```
+
+Sentences about royalty score high against each other (0.87 to 0.98) and the sentence about Paris scores −0.65, so the average keeps the topic. But “the king said he saw the fish” scores 0.95, higher than the sentence with *queen* and *she*, because six of its seven words are the same. And the reversed sentence, which is not English, scores exactly 1.00: an average has no idea of word order. Averaged word vectors are a strong, cheap baseline for search and classification, and their blindness to order and context is the problem that recurrent networks (D10) and attention (D12) solve.
+
+</details>
+</div>
+
+## Summary
+
+- A tokeniser cuts text into tokens from a fixed vocabulary. Word-level vocabularies meet unknown words, character-level ones make long sequences; subword tokenisers such as BPE, WordPiece and unigram sit in between.
+- BPE starts from characters and repeatedly merges the most frequent adjacent pair. Frequent words become one token, rare words are spelled from pieces, and nothing is unknown.
+- An embedding table turns each token id into a dense vector; it is a linear layer applied to a one-hot vector. Compare vectors with the cosine of the angle between them.
+- Words in similar contexts have similar meanings. Counting methods build a co-occurrence matrix, reweight it with positive PMI and compress it with an SVD.
+- word2vec’s skip-gram with negative sampling trains each word’s vector to tell its real neighbours from random noise words. At its optimum it factorises a shifted PMI matrix.
+- In good embeddings, consistent relations become directions, so analogies can be solved with $\mathbf{v}_b - \mathbf{v}_a + \mathbf{v}_c$. The window size decides which relations are captured.
+- One vector per word blurs the senses of words like *bank*; contextual embeddings, built by attention (D12), fix that.
+- Embeddings record the biases of their training text, and projecting out one direction does not remove them.

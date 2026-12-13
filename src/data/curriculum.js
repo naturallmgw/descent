@@ -91,7 +91,7 @@ export const T = [
 ['d8','Modern CNNs and transfer learning','a','VGG, ResNet and residual connections; EfficientNet; using pretrained models; fine-tuning','Fine-tune a pretrained ResNet on your own photos','modern-cnns'],
 ['d9','Detection and segmentation','a','Bounding boxes and IoU; one-stage detectors; anchor-free detection; U-Net for segmentation','Segment objects with a small U-Net','detection-and-segmentation'],
 ['d10','Recurrent networks','i','Sequences; the RNN; backpropagation through time; LSTM and GRU gates','A character-level RNN that writes names','recurrent-networks'],
-['d11','Embeddings and NLP basics','i','Tokenisation; one-hot versus dense embeddings; word2vec; similarity; subword tokenisers','Train word vectors and find word analogies'],
+['d11','Embeddings and NLP basics','i','Tokenisation; one-hot versus dense embeddings; word2vec; similarity; subword tokenisers','Train word vectors and find word analogies','embeddings-and-nlp-basics'],
 ['d12','Attention and transformers','a','Attention as a soft lookup; queries, keys and values; self-attention; multi-head attention; positional encoding; the transformer block','A tiny GPT, written line by line, that writes in the style of a book','','d10'],
 ['d13','Large language models','a','Pretraining and next-token prediction; GPT and BERT; fine-tuning; LoRA; prompting and evaluation','Fine-tune a small language model with LoRA'],
 ['d14','Autoencoders and VAEs','a','Encoders, decoders and latent space; denoising autoencoders; the VAE, the ELBO and the reparameterisation trick','A VAE that generates new handwritten digits'],
