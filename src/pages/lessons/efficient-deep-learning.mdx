@@ -1,0 +1,776 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Efficient deep learning
+module: d19
+meta: About 80 minutes · where time and memory go, floating-point formats, mixed precision and loss scaling, memory for training, quantisation (scales, per-channel, int8 arithmetic, QAT, 4-bit for language models), pruning (magnitude, gradual, structured, 2:4, lottery tickets), knowledge distillation, measuring speed honestly · 5 runnable cells · PyTorch autocast, dynamic quantisation, pruning, distillation and benchmarking · 5-question quiz · 3 exercises
+lede: 'A trained network is a big pile of numbers, and every one of them costs memory to store, time to move and energy to multiply. This lesson is about getting the same answers from fewer, smaller numbers: training in 16-bit formats without losing accuracy, storing weights as 8-bit or 4-bit whole numbers, deleting most of the weights, and teaching a small network to copy a big one. By the end, a 332 KB digit classifier shrinks to a quarter of its size with no accuracy lost, and you will know which of these tricks actually make a program faster.'
+next: { href: 'lessons/build-your-own-autograd/', label: 'Next lesson: Build your own autograd' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Fewer bits, fewer weights, smaller models
+
+<Fig name="d19-efficient" wide caption="<b>Left:</b> how four number formats spend their bits. Exponent bits decide how large and how small a number can be; fraction bits decide how many digits it keeps. bfloat16 keeps float32's range and gives up precision; float16 keeps more precision and gives up range. <b>Middle:</b> quantisation. Every weight is rounded to one of a few evenly spaced levels and stored as a small whole number, with one shared scale to turn it back. <b>Right:</b> two ways to shrink the network itself. Pruning deletes the least useful weights; distillation trains a small student to copy a big teacher's outputs." />
+
+Everything in deep learning so far has used 32-bit floating-point numbers, and as many of them as it took to get the job done. That is the right way to start, because it removes one source of trouble. But the models people use are now so large that their size decides what is possible. A language model with 7 billion parameters takes 28 GB in float32: too much for most graphics cards, let alone a phone. Stored as 4-bit numbers it takes about 3.5 GB and fits.
+
+There are four main tools, and the figure shows them. **Lower-precision formats** make every number smaller. **Quantisation** goes further and stores weights as small whole numbers. **Pruning** removes weights altogether. **Distillation** trains a smaller network to do the big one's job. They combine: a model can be distilled, then pruned, then quantised. The question for each is the same: how much smaller or faster, for how much accuracy?
+
+## <span class="sec-tag">The theory</span>Where the cost goes, and four ways to cut it
+
+### Counting the cost
+
+For a dense layer with $n_\text{in}$ inputs and $n_\text{out}$ outputs, each input costs $n_\text{in} n_\text{out}$ multiplications and as many additions. Counting both, a network's forward pass costs about
+
+$$\text{FLOPs per input} \approx 2 \times \text{number of parameters},$$
+
+and training costs about three times that, since the backward pass needs two products for every one in the forward pass (one for the gradient with respect to the inputs, one for the weights). For a transformer the same rule holds per token, plus the attention products.
+
+But arithmetic is rarely the only cost, and often not the main one. Every weight has to be **read from memory** before it can be used. A modern GPU can do a few hundred times more arithmetic per second than it can read numbers from its memory, so a computation is quick only if it does many operations with each number it reads. Multiplying a batch of 512 inputs by a weight matrix uses each weight 512 times, and the chip's arithmetic is the limit: the work is **compute-bound**. Multiplying a single input uses each weight once, and the time goes on reading the weights: the work is **memory-bound**.
+
+A language model writing text for one person is the extreme case. Each new token needs every weight once. A 7-billion-parameter model in 16-bit numbers means reading 14 GB per token, so a GPU that reads 1 TB per second can produce at most about 70 tokens per second, however fast its arithmetic. Halve the bytes per weight and that limit doubles. This is why shrinking the numbers matters so much for running models, often more than reducing the arithmetic.
+
+Training adds memory of its own. Besides the weights there are their gradients, the optimiser's state (Adam keeps two numbers per weight, D4), and the **activations** of every layer, kept from the forward pass for the backward pass. In the usual mixed-precision setup described below, each parameter costs 2 bytes for the 16-bit weight, 2 for its gradient, 4 for a float32 master copy and 8 for Adam's two averages: **16 bytes per parameter** before any activations (Rajbhandari and colleagues, 2020). A 7-billion-parameter model needs 112 GB just for that, which is why large models are trained across many GPUs, with the optimiser state split between them. Activations can be traded for time with **activation checkpointing**: keep only some layers' outputs and recompute the rest during the backward pass, for about one extra forward pass of work.
+
+### Floating-point formats
+
+A floating-point number is stored as a sign, an exponent and a fraction, and stands for
+
+$$(-1)^\text{sign} \times 1.\text{fraction} \times 2^{\,\text{exponent} - \text{bias}}.$$
+
+The exponent bits set the **range**: how large and how small a number can be. The fraction bits set the **precision**: the relative gap between neighbouring numbers, about $2^{-\text{fraction bits}}$.
+
+| format | sign, exponent, fraction bits | largest | smallest normal | gap after 1 |
+|---|---|---|---|---|
+| float32 | 1, 8, 23 | $3.4 \times 10^{38}$ | $1.2 \times 10^{-38}$ | $1.2 \times 10^{-7}$ |
+| float16 | 1, 5, 10 | 65,504 | $6.1 \times 10^{-5}$ | $9.8 \times 10^{-4}$ |
+| bfloat16 | 1, 8, 7 | $3.4 \times 10^{38}$ | $1.2 \times 10^{-38}$ | $7.8 \times 10^{-3}$ |
+
+**float16** (half precision) keeps three decimal digits but overflows above 65,504, and below $6.1 \times 10^{-5}$ it can only store numbers with fewer and fewer digits (**subnormals**), down to $2^{-24} \approx 6 \times 10^{-8}$, below which everything becomes 0: **underflow**. **bfloat16** ("brain float", from Google) is simply the top half of a float32: the same range, but only two or three decimal digits. Newer GPUs add 8-bit floats, **FP8**, in two kinds: E4M3 (4 exponent bits, 3 fraction bits, largest value 448) for weights and activations and E5M2 (largest 57,344) for gradients, which need range more than digits.
+
+Cell 1 shows each format failing in its own way: float16 overflows on $300 \times 300$, bfloat16 cannot tell $1 + 0.001$ from 1, and both get a long running sum badly wrong, because once the total is large, each small number added is less than half the gap between neighbouring values and rounds away to nothing.
+
+### Mixed-precision training
+
+Half-size numbers move twice as fast, take half the memory, and on GPUs with tensor cores multiply many times faster. **Mixed-precision training** (Micikevicius and colleagues, 2018) gets these benefits while guarding against the failures above:
+
+1. **Keep a float32 master copy of the weights.** Each step casts it to 16 bits for the forward and backward passes, but applies the update to the float32 copy. An update is often a thousand times smaller than the weight it changes, and added to a 16-bit weight it would round away, just like the running sum.
+2. **Do the risky operations in float32.** Sums over many numbers (softmax, normalisation layers, the loss) are computed in float32. In PyTorch, `torch.autocast` picks the format of each operation for you.
+3. **Scale the loss** (float16 only). Gradients are often tiny, and many fall below float16's range and become 0. Multiplying the loss by a large factor $S$ multiplies every gradient by $S$ too (the chain rule is linear), lifting them into range. The gradients are divided by $S$ again, in float32, before the update.
+
+**Dynamic loss scaling** chooses $S$ automatically: start large, such as $2^{16}$; if any gradient overflows to infinity, skip that step and halve $S$; after a long run of good steps, double it. PyTorch's `GradScaler` does exactly this. With **bfloat16**, whose range matches float32's, no loss scaling is needed, which is why most large models are now trained in bfloat16.
+
+<Callout kind="core">Mixed precision computes in 16 bits but keeps the weights, the updates and the long sums in 32 bits. float16 also needs the loss multiplied by a large factor so that small gradients are not rounded to zero; bfloat16 has float32's range and does not.</Callout>
+
+### Quantisation
+
+Quantisation stores numbers as small integers. The simplest scheme, **symmetric** quantisation to $b$ bits, picks a scale $s$ and rounds,
+
+$$q = \operatorname{clip}\!\big(\operatorname{round}(w / s),\ -q_\text{max},\ q_\text{max}\big), \qquad q_\text{max} = 2^{b-1} - 1, \qquad w \approx s\, q.$$
+
+With $s = \max |w| / q_\text{max}$ nothing is clipped, and each weight moves by at most $s/2$. For 8 bits there are 255 levels, from $-127$ to $127$; for 4 bits only 15. **Asymmetric** (affine) quantisation adds a **zero point** $z$, $w \approx s\,(q - z)$, so that the levels can cover a range such as 0 to 6 that is not centred on zero, which suits the outputs of ReLU.
+
+The choice that matters most is **how many numbers share a scale**. One scale for a whole layer (**per-tensor**) is set by the single largest weight, so if most weights are small they all crowd into a few levels. One scale per output (**per-channel**) adapts to each neuron's weights, and costs one extra number per output. Language models use **per-group** scales, one for every block of 64 or 128 weights. Cell 2 shows that at 3 bits the choice is the difference between 96.0% and 98.6% accuracy.
+
+Quantising only the weights saves memory and bandwidth. Quantising the **activations** too lets the arithmetic itself run on integers: with $x \approx s_x q_x$ and $w \approx s_w q_w$,
+
+$$x \cdot w \approx s_x s_w \sum_i q_{x,i}\, q_{w,i},$$
+
+so a whole dot product is computed exactly with 8-bit integers added up in 32-bit integers, and multiplied by the two scales once at the end. Integer units are small and fast, which is why phones and many chips run int8 models. The activations' scales are set by **calibration**: run a few hundred typical inputs through the network and record each layer's range.
+
+**Post-training quantisation (PTQ)** quantises a finished model, as above. **Quantisation-aware training (QAT)** quantises during training, so that the network learns weights that survive rounding. Rounding has a gradient of zero almost everywhere, so QAT uses the **straight-through estimator**: round in the forward pass, but pass the gradient back as though rounding were not there. QAT recovers most of the accuracy that PTQ loses at very low bit widths.
+
+Large language models brought their own problems. Beyond a few billion parameters, a few activation channels take values a hundred times larger than the rest, and one scale for all of them ruins the others; **LLM.int8()** (Dettmers and colleagues, 2022) keeps those outlier channels in 16 bits. For 4-bit weights, **GPTQ** (Frantar and colleagues, 2023) rounds one weight at a time and adjusts the not-yet-rounded weights to cancel the error, and **AWQ** (Lin and colleagues, 2024) protects the weights that meet the largest activations by scaling them up before rounding. With methods like these, 4-bit language models lose little quality, and they are how most people run open models on their own computers.
+
+<Callout kind="core">Quantisation replaces each weight by a small integer times a shared scale. Fewer bits means coarser levels; more scales (per channel, per group) means each set of levels fits its weights better. With activations quantised too, whole layers run on integer arithmetic.</Callout>
+
+### Pruning
+
+Many weights in a trained network are close to zero and matter little. **Magnitude pruning** sets the smallest fraction of them to exactly zero, then **fine-tunes** the remaining weights for a while, with the pruned ones held at zero, so that the rest can make up for them. Han and colleagues (2015, 2016) removed about 90% of the weights of large image networks this way with no loss of accuracy, and, combined with quantisation and compression, shrank them 35 to 49 times ("Deep Compression"). Pruning **gradually**, a little at a time with fine-tuning in between, does better than pruning all at once.
+
+There is a catch in what this buys. Zeros scattered through a matrix (**unstructured** sparsity) still take space unless the matrix is stored in a sparse format, which keeps each surviving value together with its position, so 90% zeros saves much less than 90%. And they are no faster on ordinary hardware unless almost all the weights are gone, because the sparse format's irregular memory reads waste the hardware's strengths. There are two ways round this. **Structured pruning** removes whole neurons, channels or attention heads, leaving smaller dense matrices that run faster everywhere. **Semi-structured** sparsity is a pattern hardware can use: NVIDIA's recent GPUs run matrices in which exactly 2 of every 4 consecutive weights are zero (**2:4 sparsity**) at up to twice the speed.
+
+Two research results shape how pruning is understood. The **lottery ticket hypothesis** (Frankle and Carbin, 2019) found that large networks contain small subnetworks which, reset to their original starting weights, train on their own to the full network's accuracy: pruning finds which weights were worth having. And Liu and colleagues (2019) found that, for structured pruning, training the smaller architecture from scratch often does as well as pruning a big one, so the value of structured pruning may lie more in finding a good small shape than in the weights it keeps. Cell 3 sees both effects.
+
+### Knowledge distillation
+
+A trained classifier's outputs carry more information than its labels. Given a 3, the network may say 3 with probability 0.97, but the remaining 0.03 is not spread evenly: it falls on the digits a 3 resembles. Hinton, Vinyals and Dean (2015) called this **dark knowledge**, and **distillation** trains a small **student** network to reproduce a large **teacher's** whole output distribution, not just the right answer.
+
+The teacher is usually very confident, so the information is in tiny probabilities. A **temperature** $T > 1$ spreads them out: with logits $z$,
+
+$$p_i^{(T)} = \frac{e^{z_i / T}}{\sum_j e^{z_j / T}}.$$
+
+$T = 1$ is the ordinary softmax; as $T$ grows the distribution flattens and the runners-up become visible. The student minimises a mix of the usual loss on the true labels and a distillation loss on the softened outputs,
+
+$$L = (1 - \alpha)\, \text{CE}\big(y,\ p_\text{s}^{(1)}\big) + \alpha\, T^2\, \text{KL}\big(p_\text{t}^{(T)} \,\big\|\, p_\text{s}^{(T)}\big).$$
+
+The gradient of the second term with respect to the student's logits is $\alpha\,T\,\big(p_\text{s}^{(T)} - p_\text{t}^{(T)}\big)$, the familiar "prediction minus target" of cross-entropy (L4). Without the $T^2$ it would shrink like $1/T^2$ as $T$ grows, because dividing the logits by $T$ shrinks both the probabilities' differences and the chain-rule factor; the $T^2$ keeps the two terms in balance whatever $T$ is.
+
+Distillation helps most when the teacher knows something the labels do not: when labels are scarce, noisy or coarse, or the teacher was trained on far more data than the student will see. **DistilBERT** (Sanh and colleagues, 2019) is a well-known result: a student 40% smaller and 60% faster than the BERT language model, keeping 97% of its language understanding. Language models are now routinely distilled from larger ones, often simply by training on text the larger model wrote. Cell 4 shows both a case where it helps and one where it does not.
+
+<Callout kind="core">Pruning deletes weights and fine-tunes the rest; only structured pruning reliably makes a model faster. Distillation trains a small network on a big one's softened outputs, which carry information about how examples resemble each other that the labels alone do not.</Callout>
+
+### Measuring speed honestly
+
+Every claim of "faster" is a measurement, and timing code is easy to get wrong:
+
+- **Warm up first.** The first call pays one-off costs: compiling, allocating memory, filling caches. Run the code a few times before timing it.
+- **Repeat and report the median and spread.** Single timings vary with everything else the computer is doing. The median of many runs resists the occasional slow one.
+- **Wait for the GPU.** GPU work runs in the background; Python moves on before it finishes. Call `torch.cuda.synchronize()` before reading the clock, or use a benchmarking tool that does.
+- **Say which you mean: latency or throughput.** Batching inputs together raises the number of inputs per second but makes each one wait for the whole batch. A server answering one person cares about the first; a job processing a million images, the second.
+- **Measure on the hardware you will use.** Fewer FLOPs or fewer bits only saves time where the hardware and software are built for it. Cell 5 shows float16 arithmetic running far slower than float32 in NumPy, which has no fast float16 code on an ordinary processor.
+
+<Callout kind="warn">A smaller model on paper is not a faster model in practice. Count FLOPs and bytes to see what might help, then time the real thing, on the real hardware, with warm-up and many repeats.</Callout>
+
+## <span class="sec-tag">The code</span>Shrinking a digit classifier, in NumPy
+
+All five cells use the scikit-learn digits again: 1,797 images of 8×8 pixels, 1,297 for training and 500 for testing. The first cell trains in different number formats; the second trains a float32 model with 85,002 parameters and quantises it; the third prunes it; the fourth distils it into a network 35 times smaller; the fifth times what each of these does.
+
+<Run title="1. Number formats, and training in 16 bits">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+
+def to_fp16(x):                       # round to the nearest float16, then back to float32 to compute with
+    with np.errstate(over="ignore"):
+        return np.asarray(x, np.float32).astype(np.float16).astype(np.float32)
+
+def to_bf16(x):                       # bfloat16 is the top 16 bits of a float32, rounded to nearest even
+    b = np.array(x, np.float32).view(np.uint32)
+    b = (b + np.uint32(0x7FFF) + ((b >> 16) & np.uint32(1))) & np.uint32(0xFFFF0000)
+    return b.view(np.float32)
+
+def to_fp32(x):
+    return np.asarray(x, np.float32)
+
+print("format    bits  largest     smallest normal  gap after 1.0")
+for name, bits, f in [("float32", 32, np.finfo(np.float32)), ("float16", 16, np.finfo(np.float16))]:
+    print(f"{name:9s} {bits:3d}   {float(f.max):9.3g}   {float(f.tiny):9.3g}        {float(f.eps):.3g}")
+print(f"bfloat16   16   {float(to_bf16(3.3895e38)):9.3g}   {float(to_bf16(1.1755e-38)):9.3g}        {2**-7:.3g}")
+
+print("\n" + " " * 21 + "".join(f"{n:>13s}" for n in ("float32", "float16", "bfloat16")))
+tests = [("300 x 300", lambda q: q(q(300) * q(300))),
+         ("1e-8", lambda q: q(1e-8)),
+         ("1 + 0.001", lambda q: q(q(1) + q(0.001))),
+         ("0.1", lambda q: q(0.1))]
+for label, fn in tests:
+    print(f"{label:21s}" + "".join(f"{float(fn(q)):13.7g}" for q in (to_fp32, to_fp16, to_bf16)))
+sums = []
+for q in (to_fp32, to_fp16, to_bf16):
+    total = q(0)
+    for _ in range(10000):
+        total = q(total + q(0.01))
+    sums.append(float(total))
+print(f"{'sum of 10,000 x 0.01':21s}" + "".join(f"{s:13.7g}" for s in sums))
+
+# ---- training a small network with each format ----
+X, y = load_digits(return_X_y=True)              # 1,797 handwritten digits, 8x8 pixels each
+X = (X / 16).astype(np.float32); Y = np.eye(10, dtype=np.float32)[y]
+order = np.random.default_rng(0).permutation(len(X)); tr, te = order[:1297], order[1297:]
+
+def init(sizes=(64, 128, 128, 10), seed=0):
+    r = np.random.default_rng(seed)
+    return [[r.normal(0, np.sqrt(2 / a), (a, b)).astype(np.float32), np.zeros(b, np.float32)]
+            for a, b in zip(sizes[:-1], sizes[1:])]
+
+def accuracy(p, idx=te):
+    Z = X[idx]
+    for i, (W, b) in enumerate(p):
+        Z = Z @ W + b
+        if i < len(p) - 1: Z = np.maximum(Z, 0)
+    return (Z.argmax(1) == y[idx]).mean()
+
+def train(compute=to_fp32, master=True, store=to_fp32, loss_scale=1.0, loss_mult=1.0,
+          epochs=40, lr=0.02, batch=64, seed=0):
+    """compute: the format of every product and gradient. master: keep a float32 copy of the
+    weights to update (otherwise the weights themselves are stored in format `store`)."""
+    p = init(seed=seed)
+    if not master: p = [[store(W), store(b)] for W, b in p]
+    rng = np.random.default_rng(seed)
+    for epoch in range(epochs):
+        perm = rng.permutation(tr)
+        for s in range(0, len(perm), batch):
+            j = perm[s:s + batch]
+            pc = [(compute(W), compute(b)) for W, b in p]        # 16-bit copies of the weights
+            acts = [compute(X[j])]
+            for i, (W, b) in enumerate(pc):                       # forward pass, rounded after every layer
+                Z = compute(acts[-1] @ W + b)
+                acts.append(np.maximum(Z, 0) if i < len(pc) - 1 else Z)
+            P = np.exp(acts[-1] - acts[-1].max(1, keepdims=True)); P /= P.sum(1, keepdims=True)
+            G = (P - Y[j]) / len(j) * loss_mult                   # gradient of the loss
+            G = compute(G * loss_scale)                           # scaled up before it is rounded
+            for i in range(len(pc) - 1, -1, -1):                  # backward pass, also rounded
+                W, b = pc[i]
+                gW, gb = compute(acts[i].T @ G), compute(G.sum(0))
+                if i: G = compute((G @ W.T) * (acts[i] > 0))
+                step = lr / (loss_scale * loss_mult)              # unscale; the update itself is in float32
+                if master:
+                    p[i][0] -= step * gW; p[i][1] -= step * gb
+                else:
+                    p[i][0] = store(p[i][0] - store(step * gW)); p[i][1] = store(p[i][1] - store(step * gb))
+    return accuracy(p)
+
+print("\nsame network, data and seed; 40 epochs of SGD")
+runs = [("float32 throughout", {}),
+        ("bfloat16 throughout, weights too", dict(compute=to_bf16, master=False, store=to_bf16)),
+        ("bfloat16 compute, float32 master weights", dict(compute=to_bf16)),
+        ("float16 compute, float32 master weights", dict(compute=to_fp16))]
+for label, kw in runs:
+    acc = train(**kw)
+    print(f"{label:44s} test accuracy {acc:.1%}")
+
+print("\nthe same, with a loss 100,000 times smaller (and a learning rate 100,000 times larger)")
+curves = {}
+for label, kw in [("float32", dict(loss_mult=1e-5)),
+                  ("float16, no loss scaling", dict(compute=to_fp16, loss_mult=1e-5)),
+                  ("float16, loss scaled by 65,536", dict(compute=to_fp16, loss_mult=1e-5, loss_scale=65536.0))]:
+    acc = train(**kw)
+    print(f"{label:32s} test accuracy {acc:.1%}")
+
+# where the gradients of one batch fall, compared with float16's range
+p = init(); j = tr[:64]; acts = [X[j]]
+for i, (W, b) in enumerate(p):
+    Z = acts[-1] @ W + b; acts.append(np.maximum(Z, 0) if i < len(p) - 1 else Z)
+P = np.exp(acts[-1] - acts[-1].max(1, keepdims=True)); P /= P.sum(1, keepdims=True)
+G = (P - Y[j]) / 64 * 1e-5; g = []
+for i in range(len(p) - 1, -1, -1):
+    g.append((acts[i].T @ G).ravel())
+    if i: G = (G @ p[i][0].T) * (acts[i] > 0)
+g = np.abs(np.concatenate(g)); g = g[g > 0]
+for label, v in (("as computed", g), ("times 65,536", g * 65536)):
+    print(f"first batch's weight gradients {label:13s}: {(v < 2.0**-25).mean():5.1%} become 0 in float16, "
+          f"{(v < 2.0**-14).mean():5.1%} lose precision")
+fig, ax = plt.subplots(figsize=(9, 3.2))
+bins = np.linspace(-16, 2, 73)
+ax.hist(np.log10(g), bins, color="tab:gray", alpha=0.7, label="gradients, loss 100,000 times smaller")
+ax.hist(np.log10(g * 65536), bins, color="tab:blue", alpha=0.6, label="the same, times 65,536")
+ax.axvspan(-17, np.log10(2.0**-24), color="tab:red", alpha=0.12)
+ax.axvspan(np.log10(2.0**-24), np.log10(2.0**-14), color="tab:orange", alpha=0.12)
+ax.axvline(np.log10(65504), color="k", ls=":", lw=0.8)
+ax.text(-15.8, ax.get_ylim()[1] * 0.85, "float16: zero", fontsize=8, color="tab:red")
+ax.text(-7.05, ax.get_ylim()[1] * 0.75, "fewer digits", fontsize=8, color="tab:orange")
+ax.text(4.7, ax.get_ylim()[1] * 0.85, "float16 largest", fontsize=8, ha="right")
+ax.set_xlim(-16, 5.5); ax.set_xlabel("log10 of |gradient|"); ax.legend(fontsize=8, loc="upper right")
+ax.set_title("loss scaling moves the gradients into float16's range", fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+NumPy has float16 but not bfloat16, so `to_bf16` makes it: a bfloat16 is the top 16 bits of a float32, so the function rounds away the bottom 16 bits, to the nearest value with ties to even, as hardware does. Each function rounds to its format and returns a float32, so that the computing can go on in float32 while every stored result is rounded: the usual way to simulate a lower precision.
+
+The first table matches the theory. The second shows each format failing. $300 \times 300 = 90{,}000$ is above float16's largest value, 65,504, and becomes infinity; bfloat16 stores it, but as 90,112, the nearest value it has. $10^{-8}$ underflows to 0 in float16. Adding 0.001 to 1 changes nothing in bfloat16, whose gap after 1 is 0.0078. And adding 0.01 ten thousand times, which should give 100, stops at 32 in float16 and at 4 in bfloat16: past those totals, 0.01 is less than half the gap to the next number, so every addition rounds back to where it started. Even float32 is not exact: its 100.003 is the rounding error of 10,000 additions.
+
+The training runs use a 64-128-128-10 network, trained with plain gradient descent for 40 epochs, and round every product, activation and gradient to the format being tested. With float32 master weights both 16-bit formats reach exactly float32's 95.8%. With the weights themselves stored in bfloat16, accuracy drops to 93.8%: many of the small updates round away, as in the running sum.
+
+The last experiment makes the loss 100,000 times smaller, standing in for a network whose gradients are naturally tiny, and makes the learning rate 100,000 times larger, so that in float32 nothing changes. In float16, 43.3% of the first batch's weight gradients round to 0 and every one of them loses digits, and accuracy falls to 65.2%. Multiplying the loss by 65,536 before the backward pass moves the gradients up into float16's range (the plot shows the shift), only 5.4% still lose digits, none become 0, and the network trains as well as in float32.
+
+<Run title="2. Quantisation: 8, 4 and 2 bits">
+
+```python
+import time
+
+def forward(p, X, upto=None):
+    acts = [X]
+    for i, (W, b) in enumerate(p):
+        Z = acts[-1] @ W + b
+        acts.append(np.maximum(Z, 0) if i < len(p) - 1 else Z)
+    return acts[-1], acts
+
+def fit(p, idx=tr, epochs=30, lr=1e-3, batch=64, seed=0, masks=None, soft=None, T=1.0, alpha=0.0):
+    """Adam on cross-entropy. masks: keep pruned weights at zero. soft: a teacher's logits
+    for every example, mixed in with weight alpha at temperature T (cell 4)."""
+    rng = np.random.default_rng(seed)
+    m = [[0 * W, 0 * b] for W, b in p]; v = [[0 * W, 0 * b] for W, b in p]; t = 0
+    for epoch in range(epochs):
+        perm = rng.permutation(idx)
+        for s in range(0, len(perm), batch):
+            j = perm[s:s + batch]; out, acts = forward(p, X[j])
+            P = np.exp(out - out.max(1, keepdims=True)); P /= P.sum(1, keepdims=True)
+            G = (1 - alpha) * (P - Y[j])
+            if soft is not None and alpha > 0:
+                Zt = soft[j] / T; Pt = np.exp(Zt - Zt.max(1, keepdims=True)); Pt /= Pt.sum(1, keepdims=True)
+                Zs = out / T; Ps = np.exp(Zs - Zs.max(1, keepdims=True)); Ps /= Ps.sum(1, keepdims=True)
+                G = G + alpha * T * (Ps - Pt)                # gradient of T^2 x KL(teacher || student)
+            G = G / len(j); t += 1
+            for i in range(len(p) - 1, -1, -1):
+                W, b = p[i]; grads = (acts[i].T @ G, G.sum(0))
+                if i: G = (G @ W.T) * (acts[i] > 0)
+                for k in range(2):
+                    m[i][k] = 0.9 * m[i][k] + 0.1 * grads[k]; v[i][k] = 0.999 * v[i][k] + 0.001 * grads[k] ** 2
+                    p[i][k] = p[i][k] - lr * (m[i][k] / (1 - 0.9 ** t)) / (np.sqrt(v[i][k] / (1 - 0.999 ** t)) + 1e-8)
+                if masks is not None: p[i][0] = p[i][0] * masks[i]
+    return p
+
+def acc(p, idx=te):
+    return (forward(p, X[idx])[0].argmax(1) == y[idx]).mean()
+
+def n_params(p):
+    return sum(W.size + b.size for W, b in p)
+
+t0 = time.time()
+base = fit(init((64, 256, 256, 10), seed=1), epochs=30)
+print(f"float32 model: {n_params(base):,} parameters, {n_params(base) * 4 / 1024:.0f} KB, "
+      f"test accuracy {acc(base):.1%}, trained in {time.time() - t0:.1f} s")
+
+def quantise(W, bits, per_channel):
+    """Symmetric quantisation: W is about scale * q, with q a whole number in [-qmax, qmax]."""
+    qmax = 2 ** (bits - 1) - 1
+    big = np.abs(W).max(0) if per_channel else np.abs(W).max()   # one scale per output, or one in all
+    scale = big / qmax
+    q = np.clip(np.round(W / scale), -qmax, qmax).astype(np.int8)
+    return q, scale
+
+def quantised_model(p, bits, per_channel):
+    out = []
+    for W, b in p:
+        q, s = quantise(W, bits, per_channel)
+        out.append((q * s, b))                                        # what the integers stand for
+    return out
+
+def size_kb(p, bits, per_channel):
+    total = 0
+    for W, b in p:
+        total += W.size * bits / 8 + 4 * (W.shape[1] if per_channel else 1) + 4 * b.size  # scales and biases stay float32
+    return total / 1024
+
+print("\nweights only, rounded to whole numbers")
+print("bits   one scale per layer    one scale per output   size")
+for bits in (8, 6, 4, 3, 2):
+    a1 = acc(quantised_model(base, bits, False)); a2 = acc(quantised_model(base, bits, True))
+    print(f"{bits:3d}        {a1:6.1%}                 {a2:6.1%}           {size_kb(base, bits, True):5.1f} KB")
+
+# Integer arithmetic: int8 inputs times int8 weights, added up in int32, scaled back once
+Xcal = X[tr[:500]]
+_, cal = forward(base, Xcal)
+in_scale = [np.abs(a).max() / 127 for a in cal[:-1]]            # calibrate each layer's input range
+qW = [quantise(W, 8, True) for W, b in base]
+
+def int8_forward(Xb):
+    a = Xb
+    for i, ((q, s), (W, b)) in enumerate(zip(qW, base)):
+        qa = np.clip(np.round(a / in_scale[i]), -127, 127).astype(np.int32)
+        acc32 = qa @ q.astype(np.int32)                             # exact whole-number sums
+        a = acc32 * (in_scale[i] * s) + b                           # one multiplication back to real numbers
+        if i < len(base) - 1: a = np.maximum(a, 0)
+    return a
+
+out_int = int8_forward(X[te]); out_float = forward(base, X[te])[0]
+print(f"\nint8 weights and int8 activations: test accuracy {(out_int.argmax(1) == y[te]).mean():.1%}; "
+      f"largest int32 sum {np.abs(np.round(X[te] / in_scale[0]).astype(np.int32) @ qW[0][0].astype(np.int32)).max():,}")
+print(f"predictions that differ from the float32 model: {(out_int.argmax(1) != out_float.argmax(1)).sum()} of {len(te)}")
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+W = base[1][0]; q4, s4 = quantise(W, 4, False)
+axes[0].hist(W.ravel(), 200, color="tab:gray")
+for k in range(-7, 8): axes[0].axvline(k * s4, color="tab:orange", lw=0.6)
+axes[0].set_title("layer 2 weights and the 15 levels of 4-bit, one scale", fontsize=9)
+col = np.abs(W).max(0)
+axes[1].bar(np.arange(len(col)), np.sort(col)[::-1], color="tab:blue", width=1.0)
+axes[1].axhline(np.abs(W).max(), color="tab:orange", ls=":")
+axes[1].set_title("largest weight of each output, sorted: one scale must fit the biggest", fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`fit` trains with Adam and will be used by every remaining cell. Its extra arguments, for pruning masks and a teacher's outputs, are explained when they are used. The model to shrink is a 64-256-256-10 network: 85,002 parameters, 332 KB in float32, with 99.0% test accuracy after 30 epochs.
+
+`quantise` is the symmetric scheme of the theory, with the scale set by the largest weight in the whole layer or in each output's column. The model is then run with every weight replaced by what its integer stands for, scale times integer. Biases and scales stay in float32, a small part of the total. At 8 bits nothing changes, and the model takes 86.6 KB, about a quarter of its float32 size. At 6 bits the accuracy holds, and at 4 bits it falls by at most 3 test digits (98.4% with one scale per layer). At 3 bits one scale per layer loses 3 points (96.0%) where one scale per output still gives 98.6%. The right-hand plot shows why: the largest weights of different outputs differ by up to two times, and with only 7 levels, one shared scale leaves the outputs with small weights just a few of them. At 2 bits there are only three levels, $-1$, 0 and 1 times the scale, and both versions fail.
+
+The last part does the arithmetic in integers. Each layer's input range is calibrated on 500 training digits, the inputs are rounded to int8, and each dot product is an exact sum of products of whole numbers. In the first layer the largest such sum is 127,306, nowhere near int32's limit of about 2.1 billion. One multiplication by the two scales turns the sums back into real numbers. Accuracy stays at 99.0%, and not one of the 500 test predictions differs from the float32 model's.
+
+<Run title="3. Pruning: unstructured and structured">
+
+```python
+def magnitude_masks(p, sparsity):        # in every layer, zero the given fraction of smallest weights
+    return [(np.abs(W) > np.quantile(np.abs(W), sparsity)).astype(np.float32) for W, b in p]
+
+def random_masks(p, sparsity, seed=0):    # the same number of zeros, chosen at random
+    r = np.random.default_rng(seed)
+    return [(r.random(W.shape) >= sparsity).astype(np.float32) for W, b in p]
+
+def apply_masks(p, masks):
+    return [[W * m, b.copy()] for (W, b), m in zip(p, masks)]
+
+levels = [0.5, 0.75, 0.9, 0.95]
+one_shot, tuned, rand_tuned = [], [], []
+print("weights removed   pruned only   + 10 epochs of fine-tuning   random weights removed, + fine-tuning")
+for s in levels:
+    m = magnitude_masks(base, s); one_shot.append(acc(apply_masks(base, m)))
+    tuned.append(acc(fit(apply_masks(base, m), epochs=10, lr=5e-4, masks=m)))
+    mr = random_masks(base, s); rand_tuned.append(acc(fit(apply_masks(base, mr), epochs=10, lr=5e-4, masks=mr)))
+    print(f"      {s:4.0%}          {one_shot[-1]:6.1%}            {tuned[-1]:6.1%}                       {rand_tuned[-1]:6.1%}")
+
+gradual, p = [], [[W.copy(), b.copy()] for W, b in base]
+for s in levels:                          # prune a little, fine-tune, prune more...
+    m = magnitude_masks(p, s); p = fit(apply_masks(p, m), epochs=5, lr=5e-4, masks=m); gradual.append(acc(p))
+print("gradual pruning, 5 epochs at each step: " + ", ".join(f"{s:.0%}: {a:.1%}" for s, a in zip(levels, gradual)))
+sparse90 = [[W.copy(), b.copy()] for W, b in base]
+m90 = magnitude_masks(base, 0.9); sparse90 = fit(apply_masks(base, m90), epochs=10, lr=5e-4, masks=m90)
+
+# What does 90% zeros save on disk? Each kept weight now needs its position too.
+nnz = sum(int(m.sum()) for m in m90); rows = sum(W.shape[0] + 1 for W, b in base)
+print(f"\nat 90% sparsity: {nnz:,} weights kept of {sum(W.size for W, b in base):,}")
+print(f"  dense float32:                        {sum(W.size for W, b in base) * 4 / 1024:6.1f} KB")
+print(f"  sparse: float32 value + int32 column: {(nnz * 8 + rows * 4) / 1024:6.1f} KB")
+print(f"  sparse: int8 value + uint8 column:    {(nnz * 2 + rows * 4) / 1024:6.1f} KB")
+
+def neuron_prune(p, keep):
+    """Structured pruning: drop whole hidden neurons, scored by the size of their in- and out-weights."""
+    p = [[W.copy(), b.copy()] for W, b in p]
+    for i in range(len(p) - 1):
+        score = np.linalg.norm(p[i][0], axis=0) * np.linalg.norm(p[i + 1][0], axis=1)
+        k = np.sort(np.argsort(score)[-keep:])
+        p[i] = [p[i][0][:, k], p[i][1][k]]; p[i + 1][0] = p[i + 1][0][k]
+    return p
+
+print("\nhidden neurons per layer   parameters   pruned + 30 epochs   same shape, trained from scratch")
+for keep in (64, 32):
+    a_pr = [acc(fit(neuron_prune(base, keep), epochs=30, lr=5e-4, seed=s)) for s in (2, 3, 4)]
+    a_sc = [acc(fit(init((64, keep, keep, 10), seed=s), epochs=30, seed=s)) for s in (2, 3, 4)]
+    print(f"        {keep:3d}                {n_params(neuron_prune(base, keep)):6,}        "
+          f"{np.mean(a_pr):6.1%}               {np.mean(a_sc):6.1%}   (3 runs each)")
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+x = [s * 100 for s in levels]
+for vals, lab, col in ((one_shot, "pruned only", "tab:gray"), (tuned, "pruned, then fine-tuned", "tab:blue"),
+                       (gradual, "pruned gradually", "tab:purple"), (rand_tuned, "random weights, fine-tuned", "tab:orange")):
+    axes[0].plot(x, vals, "o-", color=col, label=lab)
+axes[0].axhline(acc(base), color="k", ls=":", lw=0.8); axes[0].set_xlabel("% of weights removed")
+axes[0].set_ylabel("test accuracy"); axes[0].legend(fontsize=8); axes[0].set_title("magnitude pruning", fontsize=9)
+W0, W1 = base[1][0].ravel(), sparse90[1][0].ravel()
+axes[1].hist(W0, 120, color="tab:gray", alpha=0.6, label="before")
+axes[1].hist(W1[W1 != 0], 120, color="tab:blue", alpha=0.7, label="kept at 90%, after fine-tuning")
+axes[1].legend(fontsize=8); axes[1].set_title("layer 2 weights: the small ones are gone", fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`magnitude_masks` keeps the weights above a quantile of each layer's absolute values. Fine-tuning uses `fit` with the masks, which sets the pruned weights back to zero after every Adam step, so they stay pruned.
+
+Removing half the weights costs one point at once (98.0%) and nothing after fine-tuning (99.2%, one test digit better than the original, within the noise). At 90% the pruned network drops to 47.8%, but 10 epochs of fine-tuning bring it back to 94.0%. Pruning gradually, 5 epochs at each step, does better again: 96.2% at 90% and 92.0% at 95%, against 86.4% when the 95% is removed at once. Removing the same number of weights at random and fine-tuning is far worse at high sparsity (85.8% and 51.4%), so the size of a weight really does say how much it matters.
+
+The storage figures show the catch. At 90% sparsity, 8,449 of the 84,480 weights remain, but a sparse format must also store each one's position, so float32 values with int32 positions need 68.3 KB, about a fifth of the dense 330.0 KB, not a tenth. With int8 values and 1-byte positions it falls to 18.8 KB.
+
+`neuron_prune` is structured pruning. It scores each hidden neuron by the size of its incoming weights times the size of its outgoing weights, keeps the best, and slices the matrices down to a genuinely smaller network. Keeping 64 of the 256 neurons per layer leaves 8,970 parameters; after fine-tuning it reaches 98.1%, against 97.7% for the same shape trained from scratch. Keeping 32 leaves 3,466 parameters, and now training from scratch does better, 97.3% against 96.6%. That mixed result is what Liu and colleagues reported: much of what structured pruning gives you is a good small architecture.
+
+<Run title="4. Distillation: soft targets and dark knowledge">
+
+```python
+def softmax(Z, T=1.0):
+    Z = Z / T; E = np.exp(Z - Z.max(1, keepdims=True)); return E / E.sum(1, keepdims=True)
+
+teacher_logits = forward(base, X)[0]            # the big model's outputs for every digit, computed once
+Ptr1, Ptr4 = softmax(teacher_logits[tr]), softmax(teacher_logits[tr], 4)
+print(f"teacher on its training digits: top probability averages {Ptr1.max(1).mean():.3f} at T = 1, "
+      f"{Ptr4.max(1).mean():.3f} at T = 4")
+print("the teacher's runner-up for each digit, averaged over the training set at T = 4:")
+for d in range(10):
+    avg = Ptr4[y[tr] == d].mean(0); avg[d] = 0
+    print(f"  {d}: looks most like {avg.argmax()} ({avg.max():.3f}), then {np.argsort(avg)[-2]} ({np.sort(avg)[-2]:.3f})")
+
+def test_loss(p):
+    P = softmax(forward(p, X[te])[0]); return -np.log(P[np.arange(len(te)), y[te]]).mean()
+
+def agreement(p):
+    return (forward(p, X[te])[0].argmax(1) == teacher_logits[te].argmax(1)).mean()
+
+print(f"\nteacher: {n_params(base):,} parameters, accuracy {acc(base):.1%}, test loss {test_loss(base):.3f}")
+student_shape = (64, 32, 10)
+rows = {}
+for label, kw in [("student, true labels", {}),
+                  ("student, distilled (T = 4)", dict(soft=teacher_logits, T=4.0, alpha=0.9))]:
+    res = []
+    for seed in range(3):
+        s = fit(init(student_shape, seed=seed), epochs=60, seed=seed, **kw)
+        res.append((acc(s), test_loss(s), agreement(s)))
+    rows[label] = np.mean(res, 0)
+    print(f"{label:28s} {n_params(s):,} parameters, accuracy {rows[label][0]:.1%}, test loss {rows[label][1]:.3f}, "
+          f"agrees with teacher {rows[label][2]:.1%}  (3 runs)")
+
+print("\nonly 50 labelled digits for the student (5 different sets of 50):")
+few = {"true labels": [], "teacher's soft targets": []}
+for k in range(5):
+    sub = np.random.default_rng(10 + k).choice(tr, 50, replace=False)
+    few["true labels"].append(acc(fit(init(student_shape, seed=k), idx=sub, epochs=389, seed=k)))
+    few["teacher's soft targets"].append(acc(fit(init(student_shape, seed=k), idx=sub, epochs=389, seed=k,
+                                                 soft=teacher_logits, T=4.0, alpha=1.0)))
+for label, v in few.items():
+    print(f"  {label:24s} accuracy {np.mean(v):.1%}  (runs: {', '.join(f'{a:.1%}' for a in v)})")
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+i = tr[np.argmax((y[tr] == 3) * np.sort(Ptr1, 1)[:, -2])]    # the 3 the teacher was least sure about
+axes[0].imshow(X[i].reshape(8, 8), cmap="gray_r"); axes[0].set_xticks([]); axes[0].set_yticks([])
+axes[0].set_title("the training 3 the teacher is least sure of", fontsize=9)
+ax = axes[1]; w = 0.27
+for k, (T, col) in enumerate(((1, "tab:gray"), (4, "tab:blue"), (10, "tab:purple"))):
+    ax.bar(np.arange(10) + (k - 1) * w, softmax(teacher_logits[[i]], T)[0], w, color=col, label=f"T = {T}")
+ax.set_xticks(range(10)); ax.set_xlabel("class"); ax.legend(fontsize=8)
+ax.set_title("the teacher's soft targets for it: higher T shows the runners-up", fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The teacher is the 99.0% model of cell 2, and its logits for every digit are computed once. On its own training digits it is almost certain, with an average top probability of 0.997; at $T = 4$ that drops to 0.733 and the runners-up appear. They make sense: a 9 looks most like a 5 or a 3, a 3 like a 9 or an 8, a 4 like a 6. This is the information a label does not carry.
+
+The student is a 64-32-10 network, 2,410 parameters, 35 times smaller than the teacher. `fit` adds the distillation gradient of the theory, $\alpha T (p_\text{s} - p_\text{t})$, to the true-label gradient. Trained on all 1,297 labelled digits, the distilled student is not more accurate: 96.9% against 97.7% for the same network trained on the labels alone, averaged over three runs. Its test loss is lower, 0.092 against 0.107, so its probabilities are better calibrated, but the right answer is what accuracy counts. The reason is the teacher's certainty on these digits: with every training digit already learned to 0.997, its soft targets say little beyond the labels.
+
+The last part gives the student only 50 labelled digits, while the teacher, trained on all 1,297, knows far more than those labels. Now distillation helps a lot: from 79.1% to 84.6% on average, and in every one of the 5 different sets of 50. This is the situation distillation is used for in practice, a teacher that has learned from much more data than the student will see.
+
+<Run title="5. Measuring speed honestly">
+
+```python
+import scipy.sparse as sp
+
+def bench(fn, repeat=15, warmup=2):
+    """Time fn honestly: run it a few times first, then report the median of many runs and their spread."""
+    for _ in range(warmup): fn()
+    times = []
+    for _ in range(repeat):
+        t = time.perf_counter(); fn(); times.append(time.perf_counter() - t)
+    times = np.array(times) * 1000                                   # milliseconds
+    return np.median(times), np.percentile(times, 25), np.percentile(times, 75)
+
+def first_call_ms(fn):
+    t = time.perf_counter(); fn(); return (time.perf_counter() - t) * 1000
+
+A = np.random.default_rng(0).normal(size=(256, 512)).astype(np.float32)
+B = np.random.default_rng(1).normal(size=(512, 512)).astype(np.float32)
+f1 = first_call_ms(lambda: A @ B)
+med, lo, hi = bench(lambda: A @ B)
+print(f"a 256x512 by 512x512 product: first call {f1:.2f} ms; then median {med:.2f} ms "
+      f"(middle half of runs {lo:.2f} to {hi:.2f})")
+
+print("\nthe same product in different number types (median of 3 runs):")
+base_ms, type_ms = None, []
+for name, dt in (("float64", np.float64), ("float32", np.float32), ("float16", np.float16), ("int32", np.int32)):
+    a, b = A.astype(dt), B.astype(dt)
+    ms = bench(lambda: a @ b, repeat=3, warmup=1)[0]; base_ms = base_ms or ms; type_ms.append(ms)
+    print(f"  {name:8s} {ms:9.2f} ms   ({ms / base_ms:5.1f} x the float64 time)")
+
+print("\npruned weights: dense product against a sparse one (batch of 256 inputs, 512x512 weights)")
+for s in (0.5, 0.9, 0.99):
+    W = B * (np.abs(B) > np.quantile(np.abs(B), s)); Ws = sp.csr_matrix(W.T)   # sparse rows = outputs
+    d = bench(lambda: A @ W)[0]; q = bench(lambda: (Ws @ A.T).T)[0]
+    print(f"  {s:4.0%} zeros: dense {d:6.2f} ms, sparse {q:6.2f} ms  -> sparse is {d / q:4.1f} x as fast")
+
+print("\none layer of 512 outputs: time per input at different batch sizes")
+batches, per_input, per_batch = (1, 8, 64, 512), [], []
+Xbig = np.random.default_rng(2).normal(size=(512, 512)).astype(np.float32)
+for n in batches:
+    xb = Xbig[:n]; ms = bench(lambda: np.maximum(xb @ B, 0), repeat=25)[0]
+    per_input.append(ms / n * 1000); per_batch.append(ms)
+    print(f"  batch {n:4d}: {ms:7.3f} ms per batch, {per_input[-1]:8.2f} microseconds per input")
+
+small = fit(neuron_prune(base, 64), epochs=30, lr=5e-4, seed=2)
+Xt = X[te]
+d_big = bench(lambda: forward(base, Xt))[0]; d_small = bench(lambda: forward(small, Xt))[0]
+print(f"\nwhole model on the 500 test digits: {n_params(base):,} parameters {d_big:.2f} ms, "
+      f"neuron-pruned {n_params(small):,} parameters {d_small:.2f} ms ({d_big / d_small:.1f} x as fast), "
+      f"accuracy {acc(base):.1%} and {acc(small):.1%}")
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+axes[0].bar(["float64", "float32", "float16", "int32"], type_ms, color=["tab:gray", "tab:blue", "tab:orange", "tab:purple"])
+axes[0].set_yscale("log"); axes[0].set_ylabel("milliseconds (log scale)")
+axes[0].set_title("fewer bits is not faster without hardware made for them", fontsize=9)
+pos = np.arange(len(batches))
+axes[1].plot(pos, per_input, "o-", color="tab:blue", label="microseconds per input")
+axes[1].plot(pos, np.array(per_batch) * 1000, "s--", color="tab:orange", label="microseconds per batch (the wait)")
+axes[1].set_yscale("log"); axes[1].set_xticks(pos); axes[1].set_xticklabels([str(b) for b in batches])
+axes[1].set_xlabel("batch size"); axes[1].legend(fontsize=8)
+axes[1].set_title("bigger batches: more inputs per second, longer wait for each", fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`bench` follows the rules of the theory: warm-up runs first, then the median of many runs with the middle half of them as the spread. The timings are from your own computer, so your numbers will differ from ours; the patterns should not.
+
+The first call is usually slower than the median, because it pays one-off costs. float32 takes about half float64's time, since it moves half the bytes and NumPy's matrix code processes twice as many float32 numbers per instruction. But float16 and int32 are tens of times slower than float64 (in our run 65 and 22 times): ordinary processors have no fast matrix routines for them, so NumPy falls back to a slow general loop. Fewer bits helps only with hardware and software made for it.
+
+The sparse format loses to the dense product at 50% zeros, breaks even at about 90%, and wins only at 99%. Larger batches cut the time per input severalfold, but the time to finish a whole batch grows, which is the latency against throughput trade-off. Finally the whole model: the neuron-pruned network with 64 neurons per layer, from cell 3, is roughly 7 to 8 times faster than the original on the 500 test digits, at 98.0% accuracy against 99.0%. Of everything in this lesson, structured pruning (and its cousin, a smaller network) is the only change that made NumPy itself faster.
+## <span class="sec-tag">PyTorch</span>The same four tools, built in
+
+PyTorch does not run in the browser, so this is for your own computer (`pip install torch scikit-learn`). Each tool of the lesson is a few lines: `torch.autocast` runs each operation in the right precision (bfloat16 on a processor, float16 on a GPU, where `GradScaler` adds dynamic loss scaling); `quantize_dynamic` stores the weights of every `Linear` layer as int8 and quantises the activations as they arrive; `torch.nn.utils.prune` applies masks that stay in place during fine-tuning until `prune.remove` makes the zeros permanent; distillation is one extra loss term with `kl_div`; and `torch.utils.benchmark` times code with warm-up, GPU synchronisation and a median. PyTorch's quantisation tools are moving to a separate library, torchao, which also offers 4-bit and FP8 formats, so the code silences a warning about that.
+
+```python
+import io, warnings, torch, torch.nn as nn, torch.nn.functional as F
+import torch.nn.utils.prune as prune
+from torch.utils import benchmark
+from sklearn.datasets import load_digits
+warnings.filterwarnings("ignore")          # torch.ao.quantization warns that it is moving to torchao
+torch.manual_seed(0)
+
+X, y = load_digits(return_X_y=True)
+X = torch.tensor(X / 16, dtype=torch.float32); y = torch.tensor(y)
+perm = torch.randperm(len(X)); tr, te = perm[:1297], perm[1297:]
+
+def make(h=256):
+    return nn.Sequential(nn.Linear(64, h), nn.ReLU(), nn.Linear(h, h), nn.ReLU(), nn.Linear(h, 10))
+
+def accuracy(model):
+    with torch.no_grad(): return (model(X[te]).argmax(1) == y[te]).float().mean().item()
+
+def train(model, epochs=30, teacher=None, T=4.0, alpha=0.9, amp=False):
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model.to(device); opt = torch.optim.Adam(model.parameters(), lr=1e-3)
+    # Mixed precision: float16 on a GPU needs a gradient scaler; bfloat16 (used on the CPU) does not
+    use_fp16 = amp and device == "cuda"
+    scaler = torch.amp.GradScaler(enabled=use_fp16)
+    for epoch in range(epochs):
+        for j in tr[torch.randperm(len(tr))].split(64):
+            xb, yb = X[j].to(device), y[j].to(device)
+            with torch.autocast(device, dtype=torch.float16 if use_fp16 else torch.bfloat16, enabled=amp):
+                out = model(xb)
+                loss = F.cross_entropy(out, yb)
+                if teacher is not None:                     # knowledge distillation
+                    with torch.no_grad(): t_out = teacher(xb)
+                    kd = F.kl_div(F.log_softmax(out / T, 1), F.softmax(t_out / T, 1), reduction="batchmean")
+                    loss = (1 - alpha) * loss + alpha * T * T * kd
+            opt.zero_grad(); scaler.scale(loss).backward(); scaler.step(opt); scaler.update()
+    return model.cpu().eval()
+
+def size_kb(model):
+    buf = io.BytesIO(); torch.save(model.state_dict(), buf); return buf.getbuffer().nbytes / 1024
+
+teacher = train(make())
+print(f"float32: accuracy {accuracy(teacher):.1%}, file {size_kb(teacher):.0f} KB")
+amp_model = train(make(), amp=True)
+print(f"trained with mixed precision (autocast): accuracy {accuracy(amp_model):.1%}")
+
+# Quantisation: int8 weights, activations quantised on the fly, for every Linear layer
+q = torch.ao.quantization.quantize_dynamic(teacher, {nn.Linear}, dtype=torch.qint8)
+print(f"int8 dynamic quantisation: accuracy {accuracy(q):.1%}, file {size_kb(q):.0f} KB")
+
+# Pruning: zero the 80% smallest weights across all layers, then fine-tune with the zeros held fixed
+pruned = make(); pruned.load_state_dict(teacher.state_dict())
+layers = [(m, "weight") for m in pruned if isinstance(m, nn.Linear)]
+prune.global_unstructured(layers, pruning_method=prune.L1Unstructured, amount=0.8)
+print(f"80% pruned: accuracy {accuracy(pruned):.1%}", end="")
+pruned = train(pruned, epochs=10)                  # the masks stay in place while training
+for m, name in layers: prune.remove(m, name)       # make the zeros permanent
+zeros = sum((m.weight == 0).sum().item() for m, _ in layers) / sum(m.weight.numel() for m, _ in layers)
+print(f", after fine-tuning {accuracy(pruned):.1%} ({zeros:.0%} of weights are zero)")
+
+# Distillation into a network with 32 hidden units and one hidden layer
+student = train(nn.Sequential(nn.Linear(64, 32), nn.ReLU(), nn.Linear(32, 10)), epochs=60, teacher=teacher)
+print(f"distilled student, {sum(p.numel() for p in student.parameters()):,} parameters: accuracy {accuracy(student):.1%}")
+
+# Measuring speed: torch.utils.benchmark warms up, synchronises a GPU and reports a median
+xb = X[te]
+for name, m in (("float32", teacher), ("int8", q), ("student", student)):
+    t = benchmark.Timer("m(x)", globals={"m": m, "x": xb}).blocked_autorange(min_run_time=0.5)
+    print(f"{name:8s} {t.median * 1e3:.3f} ms for 500 digits")
+```
+
+In our run, on a processor: the float32 model reached 97.6% and its saved file took 335 KB; the mixed-precision model 97.8%; the int8 model kept 97.6% in 89 KB; the pruned model fell to 92.8% with 80% of its weights removed and recovered to 98.4% after fine-tuning; and the distilled student, with 2,410 parameters, reached 94.8%. The int8 model ran 500 digits in about 0.45 ms against 0.73 ms for float32, because PyTorch has fast integer matrix code; the pruned model, with its zeros stored densely, would take as long as the original. The accuracies differ a little from the NumPy cells because the training split and the random starts differ.
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="eff"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Which temperature carries the most?
+
+Repeat the 50-label experiment of cell 4 with the first 3 sets of 50, using only the teacher's soft targets ($\alpha = 1$) at temperatures 1, 2, 4, 8 and 16. Which temperature works best, and how does $T = 1$ compare with training on the labels?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex1: which temperature carries the most dark knowledge? (50 labelled digits, 3 different sets)
+for T in (1, 2, 4, 8, 16):
+    accs = []
+    for k in range(3):
+        sub = np.random.default_rng(10 + k).choice(tr, 50, replace=False)
+        accs.append(acc(fit(init(student_shape, seed=k), idx=sub, epochs=389, seed=k,
+                            soft=teacher_logits, T=float(T), alpha=1.0)))
+    print(f"T = {T:2d}: accuracy {np.mean(accs):.1%}  (runs: {', '.join(f'{a:.1%}' for a in accs)})")
+print("true labels, same 3 sets:", f"{np.mean(few['true labels'][:3]):.1%}")
+```
+
+In our run the accuracy rose with the temperature: 77.4% at $T = 1$, 80.0% at 2, 83.2% at 4, 83.7% at 8 and 83.9% at 16, against 76.6% for the true labels on the same three sets. At $T = 1$ the teacher's outputs are nearly one-hot, so they are almost the labels and add little. Higher temperatures bring out the runners-up, and with only 50 examples that extra information about how digits resemble each other is worth about 7 points. Above $T = 4$ the gain levels off: the distribution is already flat enough to show the runners-up, and flattening it further adds nothing. Hinton and colleagues found that the best temperature depends on the task and the student's size; values from about 2 to 20 are common.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Prune, then quantise
+
+Prune 75% of the weights of cell 2's model by magnitude and fine-tune for 10 epochs, as in cell 3. Then quantise the remaining weights to 8 and 4 bits with one scale per output. Work out the storage, with each surviving weight stored as its value plus a 1-byte position, and compare the accuracy and size with the original.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex2: prune, then quantise the survivors
+m75 = magnitude_masks(base, 0.75)
+sparse75 = fit(apply_masks(base, m75), epochs=10, lr=5e-4, masks=m75)
+qmodel = lambda p, bits: [(quantise(W, bits, True)[0] * quantise(W, bits, True)[1], b) for W, b in p]
+nnz = sum(int((W != 0).sum()) for W, b in sparse75)
+extra = sum(W.shape[0] + 1 for W, b in base) * 4 + sum(4 * (W.shape[1] + b.size) for W, b in base)  # row starts, scales, biases
+print(f"original float32 model: accuracy {acc(base):.1%}, {n_params(base) * 4 / 1024:.1f} KB")
+print(f"75% pruned and fine-tuned, float32: accuracy {acc(sparse75):.1%}, "
+      f"{(nnz * 8 + extra) / 1024:.1f} KB stored sparse")
+for bits in (8, 4):
+    size = nnz * (bits / 8 + 1) + extra                       # each value, plus a 1-byte position
+    print(f"  + {bits}-bit weights, one scale per output: accuracy {acc(qmodel(sparse75, bits)):.1%}, {size / 1024:.1f} KB")
+```
+
+In our run the pruned model kept 98.6% accuracy, but in float32 with 4-byte positions it still took 171.3 KB, about half of the original 332.0 KB, because every surviving weight now needs a position as well as a value. Quantising the survivors is what makes pruning pay: 98.4% in 47.6 KB with 8-bit values and 99.0% in 37.3 KB with 4-bit values, about a ninth of the original. (The 4-bit model's 99.0% is not really better than the 8-bit model's 98.4%: on 500 test digits the difference is 3 digits, within the noise.) Pruning and quantisation combine because they remove different things: pruning removes weights, quantisation removes bits from the weights that are left. Deep Compression added a third step, Huffman coding of the stored numbers.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>2:4 sparsity
+
+Write `two_four_masks`, which keeps, for every output, the 2 largest of every 4 consecutive input weights, the pattern that recent NVIDIA GPUs run up to twice as fast. Prune cell 2's model this way, fine-tune for 10 epochs, and compare with 50% unstructured pruning from cell 3.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex3: 2:4 sparsity, the pattern GPUs can speed up
+def two_four_masks(p):
+    masks = []
+    for W, b in p:
+        n_in, n_out = W.shape
+        groups = np.abs(W).T.reshape(n_out, n_in // 4, 4)         # each output's inputs, 4 at a time
+        keep = np.argsort(groups, axis=2)[:, :, 2:]                # the 2 largest of every 4
+        m = np.zeros_like(groups); np.put_along_axis(m, keep, 1.0, axis=2)
+        masks.append(m.reshape(n_out, n_in).T.astype(np.float32))
+    return masks
+
+m24 = two_four_masks(base)
+print(f"weights kept: {sum(m.sum() for m in m24) / sum(m.size for m in m24):.0%}")
+print(f"2:4, pruned only:            {acc(apply_masks(base, m24)):.1%}")
+print(f"2:4, + 10 epochs fine-tune:  {acc(fit(apply_masks(base, m24), epochs=10, lr=5e-4, masks=m24)):.1%}")
+print(f"compare 50% unstructured:    {one_shot[0]:.1%} pruned only, {tuned[0]:.1%} fine-tuned")
+```
+
+In our run the 2:4 pattern removed exactly half the weights. Before fine-tuning it lost more accuracy than unstructured 50% pruning (97.0% against 98.0%), because the rule must remove 2 of every 4 weights even when 3 of them are large. After 10 epochs of fine-tuning both reached 99.2%. That is why 2:4 sparsity is useful: it gives up a little freedom in which weights to remove, the network adapts, and the regular pattern lets the hardware skip the zeros, which scattered zeros never allow.
+
+</details>
+</div>
+
+## Summary
+
+- A network's cost is arithmetic, about 2 operations per parameter per input, and memory traffic: reading every weight. Running one input at a time, as when a language model writes text, is limited by memory, so smaller numbers mean faster answers.
+- float16 has more digits and little range; bfloat16 has float32's range and few digits. **Mixed precision** computes in 16 bits but keeps float32 master weights and long sums; with float16 it also scales the loss so that small gradients do not become 0.
+- **Quantisation** stores weights as integers times a scale. 8 bits is almost always safe and makes a model 4 times smaller; at lower bit widths, one scale per output or per group matters. With quantised activations, whole layers run on integer arithmetic.
+- **Pruning** removes the smallest weights and fine-tunes the rest; gradual pruning does best. Scattered zeros save storage only in a sparse format and rarely save time. Structured pruning and 2:4 patterns make models faster.
+- **Distillation** trains a small student on a teacher's outputs softened by a temperature. It helps most when the teacher knows more than the labels, as with few labelled examples.
+- Measure speed with warm-up, many repeats and the median, on the hardware you will use. Fewer bits or fewer FLOPs are faster only where the hardware and software are built for them.
