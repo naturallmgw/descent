@@ -32,7 +32,7 @@ The graph does not depend on how the program was written. Loops, function calls 
 
 ### The chain rule, run backwards
 
-Write $\bar v = \partial f / \partial v$ for the gradient of the output with respect to node $v$, called its **adjoint**. At the output, $\bar f = 1$. For any node $u = g(v_1, \dots, v_k)$, the chain rule says how $u$'s gradient reaches its parents:
+Write $\bar v = \partial f / \partial v$ for the gradient of the output with respect to node $v$, called its **adjoint**. At the output, $\bar f = 1$. For any node $u = g(v_1, \dots, v_k)$, the chain rule says how the gradient of $u$ reaches its parents:
 
 $$\bar v_i \mathrel{+}= \bar u \,\frac{\partial g}{\partial v_i}.$$
 
@@ -463,7 +463,7 @@ plt.tight_layout(); plt.show()
 
 The training loop is the one PyTorch users write every day: build the loss, clear every gradient, call `backward`, and move each weight a step against its gradient. With batches of 16 the loss falls from 0.504 to 0.061 in 300 steps, with plenty of noise along the way (at step 200 it is 0.125, higher than at step 100). The network classifies all 100 training points correctly, and the decision boundary curls between the moons.
 
-The last lines show the cost. Every step builds and walks a graph of 3,324 Values, one Python object for every addition and multiplication. In our run in ordinary Python the 300 steps took about 5.5 seconds, a little over a millisecond per example; in the browser it is a few times slower. That is the price of treating every number separately, and the next cell removes it.
+The last lines show the cost. Every step builds and walks a graph of 3,324 Values, one Python object for every addition and multiplication. In our run in ordinary Python the 300 steps took about 5.5 seconds, a little over a millisecond per example, and in this browser about 8.5 seconds. That is the price of treating every number separately, and the next cell removes it.
 
 <Run title="4. A tensor engine">
 
@@ -645,11 +645,11 @@ plt.tight_layout(); plt.show()
 
 `Tensor` is the same engine with NumPy arrays in place of numbers. Its rules are the array rules of the theory: `@` uses $\bar Y B^\top$ and $A^\top \bar Y$; `+` and `*` call `unbroadcast`, which sums the gradient over any axis that NumPy stretched; and `cross_entropy` is the fused softmax cross-entropy, with the gradient $(p - \text{one-hot}) / N$. It even reuses `topological_order` from the first cell, since that only needs each node's parents.
 
-`tensor_check` checks every entry of every input by central differences. The three tests cover a matrix product, broadcasting of a bias over rows, an elementwise product with a broadcast vector, both activations and the cross-entropy; all three relative errors are around $10^{-10}$.
+`tensor_check` checks every entry of every input by central differences. The three tests cover a matrix product, broadcasting of a bias over rows, an elementwise product with a broadcast vector, both activations and the cross-entropy; all three relative errors are between $10^{-10}$ and $10^{-9}$.
 
 The digits network, 64-64-10 with ReLU, has 4,810 parameters, 46 times as many as the moons network. Trained with the engine for 20 epochs of plain gradient descent, it reaches 96.3% on the 297 test digits, a little below the Adam-trained networks of earlier lessons but from a hundred lines of our own code.
 
-The last part is the fair comparison. The moons network is rebuilt from the same random starting weights as in cell 3, and trained on the same batches, but as three layers of tensor operations. The final loss agrees with the scalar run to six decimals, 0.061160, so both engines computed the same gradients at every step. In our ordinary-Python run, the tensor version took about 7 µs per example against about 1,000 µs: more than 100 times faster, for exactly the same arithmetic. The difference is that each node now does a whole layer's work in compiled code, instead of one multiplication in Python. That is the whole reason PyTorch's engine works on tensors, and why it is written in C++.
+The last part is the fair comparison. The moons network is rebuilt from the same random starting weights as in cell 3, and trained on the same batches, but as three layers of tensor operations. The final loss agrees with the scalar run to six decimals, 0.061160, so both engines computed the same gradients at every step. In our ordinary-Python run, the tensor version took about 7 µs per example against about 1,000 µs, more than 100 times faster; in this browser it took about 20 µs against about 1,800, about 90 times faster. Either way it is the same arithmetic. The difference is that each node now does a whole layer's work in compiled code, instead of one multiplication in Python. That is the whole reason PyTorch's engine works on tensors, and why it is written in C++.
 
 <Run title="5. Forward mode with dual numbers">
 
@@ -683,19 +683,37 @@ def g(w):
     n = len(w)
     return sum(((w[i] * w[(i + 1) % n]).tanh() + (w[i] ** 2 * -0.5).exp() for i in range(n)), 0.0)
 
+import gc
+def timed(fn, at_least=0.05):
+    """Seconds per call: repeat until the total is long enough for a coarse clock to measure,
+    with Python's garbage collector paused, as the timeit module does."""
+    gc.collect(); gc.disable()
+    runs, t0 = 0, time.perf_counter()
+    while True:
+        result = fn(); runs += 1
+        total = time.perf_counter() - t0
+        if total >= at_least: break
+    gc.enable()
+    return total / runs, result
+
+def forward_gradient(w0):
+    n = len(w0)
+    return [g([Dual(w0[j], 1.0 if j == i else 0.0) for j in range(n)]).dot for i in range(n)]
+
+def reverse_gradient(w0):
+    wv = [Value(v) for v in w0]; g(wv).backward()
+    return [v.grad for v in wv]
+
 rng = np.random.default_rng(0)
 sizes, fwd_t, rev_t = [10, 20, 50, 100, 200], [], []
 for n in sizes:
     w0 = rng.normal(size=n)
-    t0 = time.time()
-    grad_fwd = [g([Dual(w0[j], 1.0 if j == i else 0.0) for j in range(n)]).dot for i in range(n)]
-    fwd_t.append(time.time() - t0)
-    t0 = time.time()
-    wv = [Value(v) for v in w0]; out = g(wv); out.backward()
-    rev_t.append(time.time() - t0)
-    gap = max(abs(a - b.grad) for a, b in zip(grad_fwd, wv))
-    print(f"n = {n:3d}: forward mode {n:3d} passes {fwd_t[-1] * 1e3:6.1f} ms, reverse mode 1 pass"
-          f" {rev_t[-1] * 1e3:5.1f} ms, largest difference {gap:.0e}")
+    tf, grad_fwd = timed(lambda: forward_gradient(w0))
+    tr, grad_rev = timed(lambda: reverse_gradient(w0))
+    fwd_t.append(tf); rev_t.append(tr)
+    gap = max(abs(a - b) for a, b in zip(grad_fwd, grad_rev))
+    print(f"n = {n:3d}: forward mode {n:3d} passes {tf * 1e3:6.2f} ms, reverse mode 1 pass"
+          f" {tr * 1e3:5.2f} ms, largest difference {gap:.0e}")
 
 # The other way round: one input, many outputs. One forward pass gives every derivative
 t = Dual(0.7, 1.0)
@@ -718,7 +736,7 @@ plt.tight_layout(); plt.show()
 
 `Dual` carries a value and a derivative, `val` and `dot`, and each operation applies the rule $g(a + b\varepsilon) = g(a) + g'(a)\, b\, \varepsilon$: the product rule for `*`, $e^a$ for exp, $1 - \tanh^2 a$ for tanh. There is no graph, no topological order and nothing stored. Seeding $x$ with derivative 1 and $y$ with 0 gives $\partial f / \partial x = -0.053423$; seeding $y$ gives $0.032243$, the same as the first cell. Each input needed its own pass.
 
-That is the cost the second part measures, for a function of $n$ inputs and one output. Forward mode needs $n$ passes, each as long as the function, so its time grows like $n^2$: in our run 65 ms at $n = 200$, four times as much each time $n$ doubles. Reverse mode needs one pass, whose time grows like $n$, and at $n = 200$ took a few milliseconds. Both give the same gradient to about $10^{-16}$. A neural network is this case with $n$ in the millions, so the ratio would be millions.
+That is the cost the second part measures, for a function of $n$ inputs and one output. `timed` repeats each calculation until it has run for at least 0.05 seconds, because the browser's clock is too coarse to time one short run, and pauses Python's garbage collector while it does, as the standard `timeit` module does. Forward mode needs $n$ passes, each as long as the function, so its time grows like $n^2$, four times as much each time $n$ doubles. Reverse mode needs one pass, whose time grows like $n$, twice as much each time $n$ doubles. In our run in ordinary Python, at $n = 200$, forward mode took 65 ms and reverse mode 1.4 ms, nearly 50 times less. Both give the same gradient to about $10^{-16}$. A neural network is this case with $n$ in the millions, so the ratio would be millions.
 
 The last part turns the problem round: one input $t$ and 50 outputs. One forward pass gives all 50 derivatives together, while reverse mode would need a separate backward pass for each output. For output 10 both give $-0.496568$.
 ## <span class="sec-tag">PyTorch</span>The same engine, industrial strength
