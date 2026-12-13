@@ -88,7 +88,7 @@ export const T = [
 ['d5','Training deep networks','a','Weight initialisation (Xavier, He); vanishing and exploding gradients; batch normalisation; layer normalisation; gradient clipping','Train a 20-layer network that fails, then fix it','training-deep-networks'],
 ['d6','Regularisation','i','Weight decay; dropout; data augmentation; early stopping; label smoothing','Cut overfitting in half on a small image dataset','regularisation'],
 ['d7','Convolutional networks','i','Convolution as pattern matching; kernels, padding and stride; pooling; receptive fields; parameter sharing','A convolution from scratch, then LeNet on handwritten digits','convolutional-networks'],
-['d8','Modern CNNs and transfer learning','a','VGG, ResNet and residual connections; EfficientNet; using pretrained models; fine-tuning','Fine-tune a pretrained ResNet on your own photos'],
+['d8','Modern CNNs and transfer learning','a','VGG, ResNet and residual connections; EfficientNet; using pretrained models; fine-tuning','Fine-tune a pretrained ResNet on your own photos','modern-cnns'],
 ['d9','Detection and segmentation','a','Bounding boxes and IoU; one-stage detectors; anchor-free detection; U-Net for segmentation','Segment objects with a small U-Net'],
 ['d10','Recurrent networks','i','Sequences; the RNN; backpropagation through time; LSTM and GRU gates','A character-level RNN that writes names'],
 ['d11','Embeddings and NLP basics','i','Tokenisation; one-hot versus dense embeddings; word2vec; similarity; subword tokenisers','Train word vectors and find word analogies'],

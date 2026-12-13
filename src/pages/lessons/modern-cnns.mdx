@@ -1,0 +1,482 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Modern CNNs and transfer learning
+module: d8
+meta: About 75 minutes · VGG, residual connections and ResNet, bottlenecks, depthwise separable convolutions, EfficientNet, pretrained models, feature extraction and fine-tuning · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'Stacking more layers should make a network more powerful, yet past a certain depth plain networks get worse, even on their own training data. One small change, adding each block''s input back to its output, fixed that and made networks of a hundred layers routine. This lesson shows the failure and the fix, works out what the building blocks of modern CNNs cost, and then reuses a trained network for a new task with only a handful of labelled examples, which is how most image models are built in practice.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Deeper should not be worse
+
+<Fig name="d8-residual" wide caption="<b>Left: a residual block.</b> The input skips past the layers and is added to their output, so the layers only have to learn a correction F(x). <b>Right: training loss on the digits.</b> A plain network of 3 dense layers trains well; plain networks of 21 and 41 layers (dashed) barely improve in 15 epochs. The same 21 and 41 layers arranged as residual blocks (solid) train as fast as the shallow network." />
+
+In D5 a careful initialisation and batch normalisation let a 20-layer network train at all. But they do not make deep networks train *well*. In 2015 Kaiming He and colleagues reported that a 56-layer plain convolutional network had a higher **training** error than a 20-layer one on the same data. That is not overfitting, which would show up only on validation data; the deeper network was simply harder to optimise. Their fix, the residual connection, is in almost every deep network built since, including the transformers of D12.
+
+## <span class="sec-tag">The theory</span>From VGG to ResNet to EfficientNet, then reuse
+
+### VGG: only 3×3
+
+AlexNet won the ImageNet competition in 2012 with a mix of 11×11, 5×5 and 3×3 kernels. Two years later the VGG networks showed that a simpler plan worked better: nothing but 3×3 convolutions, stacked in stages, with max pooling between stages and the channel count doubling after each pool (64, 128, 256, 512). Two 3×3 layers see the same 5×5 area as one 5×5 layer (D7) with fewer weights and an extra nonlinearity; cell 3 counts them. VGG-16 has 16 weight layers and about 138 million parameters, most of them in its three dense layers at the end.
+
+### The degradation problem
+
+A deeper network can always do at least as well as a shallower one in principle: let the extra layers compute the identity, $h \mapsto h$, and it *is* the shallow network. In practice gradient descent does not find that solution. A stack of ReLU layers with random weights is far from the identity, and asking it to learn "change nothing" is surprisingly hard. Cell 2 shows the result: 21 or 41 plain layers end 15 epochs with a training loss 40 to 50 times that of 3 layers.
+
+### Residual connections
+
+A residual block computes
+
+$$y = x + F(x),$$
+
+where $F$ is a small network, typically two convolutions with batch normalisation and ReLU. The input is carried round the block by a **shortcut** (or skip connection) and added back. Now "change nothing" is easy: $F = 0$. If $F$'s last layer starts at zero, as in cell 2, a deep residual network begins as the shallow network plus blocks that do nothing, and each block learns a correction only where one helps.
+
+The backward pass shows why gradients survive:
+
+$$\frac{\partial y}{\partial x} = I + \frac{\partial F}{\partial x}.$$
+
+The identity term means the gradient reaching the top of a block passes to its bottom unchanged, plus whatever $F$ contributes. Through $L$ blocks there is always a path on which the gradient is multiplied by nothing at all, so it cannot vanish however deep the network is. In code the backward pass is one line, `return g + dx`. When a block changes the number of channels or the size of the map, the shortcut becomes a 1×1 convolution with the right stride so the shapes match.
+
+**ResNet** stacks these blocks in four stages: ResNet-18 and ResNet-34 use the two-convolution block; ResNet-50, -101 and -152 use a **bottleneck** block, a 1×1 convolution that shrinks the channels by 4, a 3×3 convolution on the thin version, and a 1×1 convolution that expands back. All of them end with global average pooling and one dense layer. ResNet-152 won ImageNet in 2015.
+
+### Cheaper convolutions
+
+Two more ideas make networks efficient enough for phones:
+
+- A **1×1 convolution** mixes channels at each pixel without looking at neighbours. It is a dense layer applied to the channel vector at every position, and it is the cheap way to change the number of channels.
+- A **depthwise separable convolution** splits an ordinary convolution in two: a **depthwise** 3×3 convolution that filters each channel on its own, then a **pointwise** 1×1 convolution that mixes channels. A $C \to C$ 3×3 convolution needs $9C^2$ weights; the separable version needs $9C + C^2$, about 8.7 times fewer at 256 channels.
+
+**MobileNet** is built from depthwise separable convolutions. **EfficientNet** (2019) uses blocks of the same kind and adds a rule for making a network bigger: rather than only adding layers, scale depth, width (channels) and input resolution together by fixed ratios, which gave better accuracy for the same computation than scaling any one of them.
+
+<Callout kind="note">
+Since about 2020 vision transformers (D12) compete with CNNs on large datasets, and modernised CNNs such as ConvNeXt answered with transformer-style design choices. For most practical work with a modest amount of data, a pretrained ResNet or EfficientNet is still an excellent first choice.
+</Callout>
+
+### Transfer learning
+
+Training a large CNN from scratch takes a large labelled dataset; ImageNet has 1.28 million photos in 1,000 classes. Most projects have a few hundred photos. **Transfer learning** gets round this: take a network already trained on a big dataset (the **source** task) and adapt it to yours (the **target** task). It works because the early layers of any image network learn general things, such as edges, textures and simple shapes, that are useful far beyond the task they were trained for. Only the last layers are specific to the original classes.
+
+There are two ways to adapt it:
+
+1. **Feature extraction.** Freeze the pretrained layers, cut off the old head and train a new head (often one linear layer) on the features. It is fast, cannot overfit much, and works when the source task is broad enough that its features already separate your classes.
+2. **Fine-tuning.** Start from the pretrained weights and keep training the whole network, or its later layers, on your data with a small learning rate. It adapts the features themselves, usually wins once you have more than a handful of examples per class, and needs care: a large learning rate destroys what was learned (exercise 1).
+
+A common recipe does both: train the new head with everything else frozen for a few epochs, so random head weights do not send large gradients into the pretrained layers, then unfreeze and fine-tune everything at a learning rate about 10 times smaller.
+
+<Callout kind="core">
+A residual block learns a correction to its input rather than a whole new representation, and its shortcut gives the gradient a path with no multiplications. That is what makes very deep networks trainable. Transfer learning then lets you reuse those deep networks, trained once on millions of images, for your own problem with a few hundred.
+</Callout>
+
+## <span class="sec-tag">The code</span>Residual networks and transfer in NumPy
+
+The six cells share one namespace, so run them in order. Cell 1 repeats the layers of D7 in compact form and adds a residual block. Cells 4 and 5 train several convolutional networks and are the slow ones, up to a minute each in the browser.
+
+<Run title="1. The layers from D7, plus a residual block">
+
+```python
+import numpy as np, matplotlib.pyplot as plt, copy
+from numpy.lib.stride_tricks import sliding_window_view
+from sklearn.datasets import load_digits
+digits = load_digits(); images, labels = digits.images / 16, digits.target
+
+# --- the same layers as in D7, written more compactly ---
+def im2col(x, k, pad):
+    N, C, H, W = x.shape
+    win = sliding_window_view(np.pad(x, ((0, 0), (0, 0), (pad, pad), (pad, pad))), (k, k), axis=(2, 3))
+    Ho, Wo = win.shape[2:4]
+    return win.transpose(0, 2, 3, 1, 4, 5).reshape(N * Ho * Wo, C * k * k), (N, C, H, W, Ho, Wo)
+def col2im(cols, shape, k, pad):
+    N, C, H, W, Ho, Wo = shape
+    cols = cols.reshape(N, Ho, Wo, C, k, k).transpose(0, 3, 4, 5, 1, 2)
+    xp = np.zeros((N, C, H + 2 * pad, W + 2 * pad))
+    for i in range(k):
+        for j in range(k): xp[:, :, i:i + Ho, j:j + Wo] += cols[:, :, i, j]
+    return xp[:, :, pad:pad + H, pad:pad + W]
+class Conv:
+    def __init__(s, ci, co, k, pad, r): s.k, s.pad = k, pad; s.params = [r.normal(0, np.sqrt(2 / (ci * k * k)), (co, ci, k, k)), np.zeros(co)]
+    def forward(s, x):
+        W = s.params[0]; s.cols, s.shape = im2col(x, s.k, s.pad); N, *_, Ho, Wo = s.shape
+        return (s.cols @ W.reshape(len(W), -1).T + s.params[1]).reshape(N, Ho, Wo, -1).transpose(0, 3, 1, 2)
+    def backward(s, g):
+        W = s.params[0]; g = g.transpose(0, 2, 3, 1).reshape(-1, len(W))
+        s.grads = [(g.T @ s.cols).reshape(W.shape), g.sum(0)]; return col2im(g @ W.reshape(len(W), -1), s.shape, s.k, s.pad)
+class MaxPool:
+    params = []
+    def forward(s, x):
+        N, C, H, W = x.shape; xr = x.reshape(N, C, H // 2, 2, W // 2, 2); o = xr.max(axis=(3, 5))
+        s.mask, s.shape = xr == o[:, :, :, None, :, None], x.shape; return o
+    def backward(s, g): s.grads = []; return (s.mask * g[:, :, :, None, :, None]).reshape(s.shape)
+class GlobalAvgPool:
+    params = []
+    def forward(s, x): s.shape = x.shape; return x.mean(axis=(2, 3))
+    def backward(s, g): s.grads = []; N, C, H, W = s.shape; return np.broadcast_to(g[:, :, None, None] / (H * W), s.shape).copy()
+class ReLU:
+    params = []
+    def forward(s, x): s.x = x; return np.maximum(0, x)
+    def backward(s, g): s.grads = []; return g * (s.x > 0)
+class Flatten:
+    params = []
+    def forward(s, x): s.shape = x.shape; return x.reshape(len(x), -1)
+    def backward(s, g): s.grads = []; return g.reshape(s.shape)
+class Linear:
+    def __init__(s, ni, no, r, scale=None):
+        s.params = [r.normal(0, np.sqrt(2 / ni) if scale is None else scale, (ni, no)), np.zeros(no)]
+    def forward(s, x): s.x = x; return x @ s.params[0] + s.params[1]
+    def backward(s, g): s.grads = [s.x.T @ g, g.sum(0)]; return g @ s.params[0].T
+class Net:
+    def __init__(s, *layers): s.layers = list(layers)
+    def forward(s, x):
+        for l in s.layers: x = l.forward(x)
+        return x
+    def backward(s, g):
+        for l in reversed(s.layers): g = l.backward(g)
+        return g
+    @property
+    def params(s): return [p for l in s.layers for p in l.params]
+    @property
+    def grads(s): return [g for l in s.layers for g in l.grads]
+
+# --- new: a residual block computes x + F(x), where F is any small network ---
+class Residual:
+    def __init__(s, *layers): s.f = Net(*layers); s.params = s.f.params
+    def forward(s, x): return x + s.f.forward(x)
+    def backward(s, g):
+        dx = s.f.backward(g); s.grads = s.f.grads
+        return g + dx                                   # the gradient reaches x along two paths: straight, and through F
+
+def softmax(z): e = np.exp(z - z.max(1, keepdims=True)); return e / e.sum(1, keepdims=True)
+def loss_and_backward(net, x, t):
+    p = softmax(net.forward(x)); n = len(t); g = p.copy(); g[np.arange(n), t] -= 1
+    net.backward(g / n); return -np.log(p[np.arange(n), t] + 1e-12).mean()
+def accuracy(net, x, t): return (net.forward(x).argmax(1) == t).mean()
+
+def train(net, x, t, epochs, lr=3e-3, opt="adam", params=None, seed=0, batch=32):
+    """Adam or SGD with momentum; only the arrays in `params` are updated (default: all)."""
+    r = np.random.default_rng(seed); P = net.params if params is None else params
+    ids = {id(p) for p in P}; m = [np.zeros_like(p) for p in net.params]; v = [np.zeros_like(p) for p in net.params]
+    history, step = [], 0
+    for epoch in range(epochs):
+        order, total = r.permutation(len(t)), 0
+        for s in range(0, len(t), batch):
+            b = order[s:s + batch]; total += loss_and_backward(net, x[b], t[b]) * len(b); step += 1
+            for p, g, mi, vi in zip(net.params, net.grads, m, v):
+                if id(p) not in ids: continue
+                if opt == "adam":
+                    mi *= 0.9; mi += 0.1 * g; vi *= 0.999; vi += 0.001 * g * g
+                    p -= lr * (mi / (1 - 0.9**step)) / (np.sqrt(vi / (1 - 0.999**step)) + 1e-8)
+                else:
+                    mi *= 0.9; mi += g; p -= lr * mi
+        history.append(total / len(t))
+    return history
+
+r = np.random.default_rng(0)
+block = Residual(Linear(5, 5, r), ReLU(), Linear(5, 5, r)); x = r.normal(size=(3, 5)); g = r.normal(size=(3, 5))
+block.forward(x); analytic = block.backward(g)[1, 2]
+x[1, 2] += 1e-6; up = (block.forward(x) * g).sum(); x[1, 2] -= 2e-6; down = (block.forward(x) * g).sum()
+print(f"residual block, gradient for one input: backprop {analytic:.8f}, finite difference {(up - down) / 2e-6:.8f}")
+```
+
+</Run>
+
+`Residual` wraps any small network $F$. Its forward pass adds the input to $F$'s output, and its backward pass returns the gradient along both paths, `g + dx`. The finite-difference check confirms it. Because every layer only needs `forward`, `backward`, `params` and `grads`, a residual block can be dropped into a `Net` like any other layer.
+
+<Run title="2. Deeper is worse, until you add shortcuts">
+
+```python
+X = images.reshape(len(images), 1, 8, 8)
+perm = np.random.default_rng(0).permutation(len(labels)); tr, va = perm[:1400], perm[1400:]
+
+def plain(depth, seed=0):                            # depth dense layers of width 64
+    r = np.random.default_rng(seed); layers = [Flatten(), Linear(64, 64, r), ReLU()]
+    for _ in range(depth - 1): layers += [Linear(64, 64, r), ReLU()]
+    return Net(*layers, Linear(64, 10, r))
+def residual(depth, seed=0):                         # the same depth, as residual blocks of two layers each
+    r = np.random.default_rng(seed); layers = [Flatten(), Linear(64, 64, r), ReLU()]
+    for _ in range((depth - 1) // 2):
+        layers.append(Residual(Linear(64, 64, r), ReLU(), Linear(64, 64, r, scale=0)))  # F starts at zero
+    return Net(*layers, Linear(64, 10, r))
+
+curves = {}
+for name, net in [("plain, 3 layers", plain(3)), ("plain, 21 layers", plain(21)), ("plain, 41 layers", plain(41)),
+                  ("residual, 21 layers", residual(21)), ("residual, 41 layers", residual(41))]:
+    curves[name] = train(net, X[tr], labels[tr], epochs=15, lr=0.01, opt="sgd")
+    print(f"{name:20s} final training loss {curves[name][-1]:.3f}, validation accuracy {accuracy(net, X[va], labels[va]):.1%}")
+
+for name, c in curves.items():
+    plt.plot(range(1, 16), c, "--" if name.startswith("plain") else "-", label=name)
+plt.yscale("log"); plt.xlabel("epoch"); plt.ylabel("training loss"); plt.legend(); plt.show()
+```
+
+</Run>
+
+All five networks get the same optimiser, learning rate and 15 epochs. The 3-layer network reaches a training loss of 0.027. The plain 21- and 41-layer networks stall above 1, and their validation accuracy is 46% and 62%: they are worse at fitting the training data, which is the degradation problem. The residual versions of exactly the same depth reach training losses of 0.030 and 0.013 and 99.0% and 96.7% on validation. The only difference is the shortcut, and that the second layer of each $F$ starts at zero, so every block starts as the identity.
+
+<Run title="3. What the modern building blocks cost">
+
+```python
+def conv_cost(c_in, c_out, k, groups=1, size=56):
+    """Parameters, and multiply-adds for one image, of a k×k convolution that keeps a size×size map."""
+    params = c_out * (c_in // groups) * k * k
+    return params, params * size * size
+
+def show(name, parts, size=56):
+    p = sum(conv_cost(*q, size=size)[0] for q in parts); f = sum(conv_cost(*q, size=size)[1] for q in parts)
+    print(f"{name:56s} {p:>9,} weights {f / 1e6:>8.1f} M multiply-adds")
+
+print("Covering a 5×5 area, 64 -> 64 channels:")
+show("  one 5×5 convolution", [(64, 64, 5)])
+show("  two 3×3 convolutions (VGG)", [(64, 64, 3), (64, 64, 3)])
+print("A ResNet block at 256 channels:")
+show("  two 3×3 convolutions at 256", [(256, 256, 3), (256, 256, 3)])
+show("  bottleneck: 1×1 to 64, 3×3 at 64, 1×1 back to 256", [(256, 64, 1), (64, 64, 3), (64, 256, 1)])
+print("One 3×3 convolution, 256 -> 256 channels:")
+show("  ordinary", [(256, 256, 3)])
+show("  depthwise 3×3 + pointwise 1×1 (MobileNet, EfficientNet)", [(256, 256, 3, 256), (256, 256, 1)])
+
+# a 1×1 convolution is a dense layer applied to the channel vector at every pixel
+r = np.random.default_rng(0); x = r.normal(size=(2, 8, 5, 5)); conv1 = Conv(8, 4, 1, 0, r)
+W = conv1.params[0][:, :, 0, 0]                                  # (4, 8)
+dense_at_each_pixel = np.einsum("nchw,oc->nohw", x, W) + conv1.params[1][None, :, None, None]
+print("1×1 convolution = the same dense layer at every pixel:", np.allclose(conv1.forward(x), dense_at_each_pixel))
+```
+
+</Run>
+
+The numbers are for a 56×56 map, a typical size in the middle of an ImageNet network. Two 3×3 layers cost 28% less than one 5×5. ResNet's bottleneck block at 256 channels needs 17 times fewer weights and multiply-adds than two full 3×3 convolutions, which is how ResNet-50 can be twice as deep as ResNet-34 at a similar cost. A depthwise separable convolution does the work of an ordinary one at 256 channels for about 8.7 times less. The last line confirms that a 1×1 convolution is just a dense layer applied at every pixel.
+
+<Run title="4. Pretraining: learn digits 0 to 4">
+
+```python
+def scatter(batch, rng, size=16):                     # D7's task: each digit somewhere on a 16×16 canvas
+    out = np.zeros((len(batch), size, size))
+    for k, im in enumerate(batch):
+        dy, dx = rng.integers(0, size - 7, 2); out[k, dy:dy + 8, dx:dx + 8] = im
+    return out
+canvases = scatter(images, np.random.default_rng(1))[:, None]
+
+def make_cnn(n_classes=5, seed=0):
+    r = np.random.default_rng(seed)
+    return Net(Conv(1, 16, 3, 1, r), ReLU(), MaxPool(),           # 16×16 -> 8×8
+               Conv(16, 32, 3, 1, r), ReLU(), MaxPool(),          # 8×8 -> 4×4
+               Conv(32, 64, 3, 1, r), ReLU(), GlobalAvgPool(),    # 64 features
+               Linear(64, n_classes, r))                          # the head
+
+source = np.where(labels < 5)[0]                                  # every 0, 1, 2, 3 and 4: about 900 images
+pretrained = make_cnn()
+train(pretrained, canvases[source], labels[source], epochs=15)
+print(f"pretrained on {len(source)} images of 0 to 4; training accuracy {accuracy(pretrained, canvases[source], labels[source]):.1%}")
+```
+
+</Run>
+
+This is the source task: D7's digits at random places on a 16×16 canvas, but only 0 to 4, about 900 images. The network fits them perfectly. Its convolutional layers have learned stroke detectors that work anywhere on the canvas. The question for the next cell is how much of that helps with digits it has never seen.
+
+<Run title="5. Transfer: learn 5 to 9 from a handful of examples">
+
+```python
+target = np.random.default_rng(10).permutation(np.where(labels >= 5)[0])
+features = Net(*pretrained.layers[:-1]).forward(canvases)     # the 64 pretrained features of every image
+results = {"from scratch": [], "frozen features + new head": [], "fine-tuned": []}
+sizes = [5, 10, 20]
+for n in sizes:
+    tr5 = np.concatenate([target[labels[target] == c][:n] for c in range(5, 10)])   # n labelled examples of each digit
+    te5 = np.setdiff1d(target, tr5); y_tr, y_te = labels[tr5] - 5, labels[te5] - 5
+
+    scratch = make_cnn(seed=1)
+    train(scratch, canvases[tr5], y_tr, epochs=60)
+    results["from scratch"].append(accuracy(scratch, canvases[te5], y_te))
+
+    head = Net(Linear(64, 5, np.random.default_rng(2)))              # frozen: only a new head learns, so the
+    train(head, features[tr5], y_tr, epochs=300, lr=3e-2)             # features can be computed once, above
+    results["frozen features + new head"].append(accuracy(head, features[te5], y_te))
+
+    tuned = copy.deepcopy(pretrained); tuned.layers[-1] = Linear(64, 5, np.random.default_rng(2))
+    train(tuned, canvases[tr5], y_tr, epochs=60)                                       # everything learns
+    results["fine-tuned"].append(accuracy(tuned, canvases[te5], y_te))
+
+print("labelled examples per digit:  " + "".join(f"{n:>8}" for n in sizes))
+for name, accs in results.items():
+    print(f"{name:29s}" + "".join(f"{a:8.1%}" for a in accs))
+for k, (name, accs) in enumerate(results.items()):
+    plt.bar(np.arange(3) + (k - 1) * 0.27, accs, width=0.27, label=name)
+plt.xticks(range(3), [f"{n} per digit" for n in sizes]); plt.ylabel("test accuracy on 5 to 9"); plt.ylim(0, 1); plt.legend(); plt.show()
+```
+
+</Run>
+
+The target task is digits 5 to 9, with only 5, 10 or 20 labelled examples of each, and the test set is every other 5 to 9. Three ways to use those few labels:
+
+- **From scratch:** a fresh network trained only on them.
+- **Frozen features + new head:** the pretrained network up to global average pooling, frozen, with a new linear layer trained on its 64 features. Since nothing before the head changes, the features are computed once.
+- **Fine-tuned:** the pretrained network with a new head, all of it trained.
+
+With 5 examples per digit fine-tuning reaches 62.8% against 43.1% from scratch, a gain of almost 20 points. The gain shrinks as labels are added, to 4 points at 10 per digit and 2 at 20: pretraining matters most when data is scarcest, which is when you most need it. Frozen features beat training from scratch at 5 per digit, then fall behind, because features learned to tell 0 to 4 apart were never asked to tell an 8 from a 9. A source dataset as narrow as five digit classes gives narrow features. ImageNet's 1,000 classes of everything force much more general ones, which is why frozen ImageNet features work so well in practice. With 10 to 20 examples per digit the results also vary by several points from run to run, so read them as trends.
+
+<Run title="6. What fine-tuning changes">
+
+```python
+for i, layer in enumerate(tuned.layers[:-1]):
+    if layer.params:
+        before, after = pretrained.layers[i].params[0], layer.params[0]
+        print(f"layer {i} ({type(layer).__name__} {before.shape}): weights moved by "
+              f"{np.linalg.norm(after - before) / np.linalg.norm(before):.0%} of their size")
+```
+
+</Run>
+
+Fine-tuning changed the first convolution's filters by only 12%, and the later layers by over 40%. The first layer's edge detectors were already right for new digits; the deeper, more task-specific layers needed to change. This is the usual pattern, and it is why freezing the earliest layers, or giving them a smaller learning rate, costs little (exercise 2).
+
+## <span class="sec-tag">The code</span>The same in PyTorch: fine-tune ResNet-18 on your own photos
+
+For your own computer (`pip install torch torchvision`). torchvision comes with networks pretrained on ImageNet; the first run downloads ResNet-18's weights (11.7 million parameters, about 45 MB). Put your photos in one folder per class, as the comment shows, with at least a few dozen per class if you can; `ImageFolder` takes the class names from the folder names. Photos are cropped to 224×224 and normalised with ImageNet's colour statistics, because that is what the network saw in training, and the random crops and flips during training are data augmentation (D6).
+
+```python
+import torch
+from torch import nn
+from torchvision import datasets, models, transforms
+
+# Your photos, one folder per class (any names, any number of classes):
+#   photos/train/cats/*.jpg   photos/train/dogs/*.jpg   ...
+#   photos/val/cats/*.jpg     photos/val/dogs/*.jpg     ...
+mean, std = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]          # the colour statistics of ImageNet
+train_tf = transforms.Compose([transforms.RandomResizedCrop(224), transforms.RandomHorizontalFlip(),
+                               transforms.ToTensor(), transforms.Normalize(mean, std)])
+val_tf = transforms.Compose([transforms.Resize(256), transforms.CenterCrop(224),
+                             transforms.ToTensor(), transforms.Normalize(mean, std)])
+train_set = datasets.ImageFolder("photos/train", train_tf)
+val_set = datasets.ImageFolder("photos/val", val_tf)
+train_loader = torch.utils.data.DataLoader(train_set, batch_size=32, shuffle=True)
+val_loader = torch.utils.data.DataLoader(val_set, batch_size=64)
+print("classes:", train_set.classes, f"| {len(train_set)} training and {len(val_set)} validation photos")
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+model = models.resnet18(weights=models.ResNet18_Weights.DEFAULT)   # pretrained on ImageNet's 1.28 million photos
+model.fc = nn.Linear(model.fc.in_features, len(train_set.classes)) # a new head: 512 features -> your classes
+model.to(device)
+loss_fn = nn.CrossEntropyLoss()
+
+def val_accuracy():
+    model.eval(); correct = 0
+    with torch.no_grad():
+        for x, y in val_loader:
+            correct += (model(x.to(device)).argmax(1) == y.to(device)).sum().item()
+    return correct / len(val_set)
+
+def fit(epochs, lr, whole_network):
+    for name, p in model.named_parameters():               # freeze everything except the head, or nothing
+        p.requires_grad = whole_network or name.startswith("fc.")
+    optimiser = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr, weight_decay=1e-4)
+    for epoch in range(epochs):
+        model.train()
+        for x, y in train_loader:
+            x, y = x.to(device), y.to(device)
+            optimiser.zero_grad(); loss_fn(model(x), y).backward(); optimiser.step()
+        print(f"{'whole network' if whole_network else 'head only':13s} epoch {epoch + 1}: "
+              f"validation accuracy {val_accuracy():.1%}")
+
+fit(3, lr=1e-3, whole_network=False)     # stage 1: train the new head on the frozen features
+fit(5, lr=1e-4, whole_network=True)      # stage 2: fine-tune everything, gently
+torch.save(model.state_dict(), "my_resnet18.pt")
+```
+
+Stage 1 trains only the new 512 → classes layer with the backbone frozen, so it is quick even on a CPU. Stage 2 unfreezes everything with a learning rate ten times smaller. A GPU makes stage 2 much faster; on a CPU, reduce the photo count or the epochs while you experiment. To use the model later, build the same network, load the saved weights with `model.load_state_dict(torch.load("my_resnet18.pt"))`, call `model.eval()`, and pass each new photo through `val_tf`. Swapping in another architecture is one line, for example `models.efficientnet_b0(weights=models.EfficientNet_B0_Weights.DEFAULT)`, whose head is `model.classifier[1]` instead of `model.fc`.
+
+## Check yourself
+
+<div class="quiz" data-q="modern"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>The fine-tuning learning rate
+
+Fine-tune the pretrained network on 10 examples per digit with learning rates of 0.0003, 0.003 and 0.03 and compare the test accuracies. Explain both ends.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+n = 10
+tr5 = np.concatenate([target[labels[target] == c][:n] for c in range(5, 10)])
+te5 = np.setdiff1d(target, tr5); y_tr, y_te = labels[tr5] - 5, labels[te5] - 5
+for lr in [3e-4, 3e-3, 3e-2]:
+    tuned_lr = copy.deepcopy(pretrained); tuned_lr.layers[-1] = Linear(64, 5, np.random.default_rng(2))
+    train(tuned_lr, canvases[tr5], y_tr, epochs=60, lr=lr)
+    print(f"fine-tuning with learning rate {lr:g}: test accuracy {accuracy(tuned_lr, canvases[te5], y_te):.1%}")
+```
+
+</details>
+
+At 0.0003 the weights hardly move in 60 epochs and the new head is barely trained: 52.6%, worse than training from scratch at the default rate. At 0.03 the first large updates, driven by a random head, wreck the pretrained features, and the network ends at 20.0%, which is chance for five classes. 0.003 gives 72.1%. Fine-tuning is the one place where a learning rate that is fine for training from scratch can be too large; the two-stage recipe in the PyTorch code exists for this reason.
+
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Freeze the first layer
+
+Cell 6 showed that the first convolution changed least. Fine-tune again on 10 examples per digit, but keep the first convolution frozen. How much does it cost?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+n = 10
+tr5 = np.concatenate([target[labels[target] == c][:n] for c in range(5, 10)])
+te5 = np.setdiff1d(target, tr5); y_tr, y_te = labels[tr5] - 5, labels[te5] - 5
+part = copy.deepcopy(pretrained); part.layers[-1] = Linear(64, 5, np.random.default_rng(2))
+trainable = [p for layer in part.layers[3:] for p in layer.params]   # everything except the first convolution
+train(part, canvases[tr5], y_tr, epochs=60, params=trainable)
+print(f"first convolution frozen, the rest fine-tuned: {accuracy(part, canvases[te5], y_te):.1%}")
+```
+
+</details>
+
+71.7% against 72.1% with everything trained, a difference well inside the run-to-run noise. Freezing early layers saves computation and memory (no gradients needed for them) and protects general features from being overwritten by a tiny dataset, at almost no cost. With a large target dataset that differs a lot from the source, such as medical scans, unfreezing more pays off.
+
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Residual blocks without the zero start
+
+Cell 2 started the second layer of every residual block at zero. Build the 41-layer residual network with ordinary He initialisation for both layers instead. Measure the spread of the activations after each block, then train it.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def residual_std_init(depth, seed=0):
+    r = np.random.default_rng(seed); layers = [Flatten(), Linear(64, 64, r), ReLU()]
+    for _ in range((depth - 1) // 2):
+        layers.append(Residual(Linear(64, 64, r), ReLU(), Linear(64, 64, r)))   # He initialisation, not zero
+    return Net(*layers, Linear(64, 10, r))
+net = residual_std_init(41)
+h = net.layers[2].forward(net.layers[1].forward(net.layers[0].forward(X[tr[:200]])))
+for k, block in enumerate(net.layers[3:-1], start=1):
+    h = block.forward(h)
+    if k in (1, 5, 10, 15, 20): print(f"after block {k:2d}: spread of the activations {h.std():.3g}")
+with np.errstate(all="ignore"):                       # silence the overflow warnings
+    c = train(net, X[tr], labels[tr], epochs=15, lr=0.01, opt="sgd")
+print(f"final training loss {c[-1]:.3f}, validation accuracy {accuracy(net, X[va], labels[va]):.1%}")
+```
+
+</details>
+
+Each block adds a full-sized $F(x)$ to $x$, so the activations grow by about 70% per block, to tens of thousands of times their starting size after 20 blocks, and training breaks down into NaN (not a number) straight away. A shortcut alone does not guarantee stable signals; something has to keep each block's contribution small at the start. Real ResNets use batch normalisation inside $F$, often with its last scale parameter set to zero, which has the same effect as the zero start here.
+
+</div>
+
+## Summary
+
+- **VGG** showed that stacks of 3×3 convolutions, pooled in stages, beat larger kernels.
+- Plain networks suffer from **degradation**: beyond some depth they fit even their training data worse, because learning the identity through many layers is hard.
+- A **residual block** computes $x + F(x)$. Doing nothing is easy ($F = 0$), and the gradient passes through the shortcut unchanged, so networks of 100+ layers train. **ResNet** is built from these blocks, with **bottlenecks** in the deeper versions.
+- **1×1 convolutions** mix channels cheaply; **depthwise separable convolutions** cut a 3×3 convolution's cost almost 9 times; **EfficientNet** scales depth, width and resolution together.
+- **Transfer learning** reuses a network pretrained on a large dataset. **Feature extraction** trains only a new head; **fine-tuning** trains everything gently. Gains are largest when labelled data is scarce.
+- Fine-tune with a **small learning rate**, ideally after training the new head first; early layers change little and can be frozen.
+
