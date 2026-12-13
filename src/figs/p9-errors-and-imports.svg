@@ -1,0 +1,466 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"  viewBox="0 0 851.4 338.842359" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-13T12:52:30.445289</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 338.842359 
+L 851.4 338.842359 
+L 851.4 0 
+L 0 0 
+L 0 338.842359 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 117.606417 66.816567 
+L 269.788235 66.816567 
+Q 276.502139 66.816567 276.502139 61.228215 
+L 276.502139 43.221303 
+Q 276.502139 37.632951 269.788235 37.632951 
+L 117.606417 37.632951 
+Q 110.892513 37.632951 110.892513 43.221303 
+L 110.892513 61.228215 
+Q 110.892513 66.816567 117.606417 66.816567 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #3b82f6; opacity: 0.14; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 28.087701 144.432567 
+L 150.429947 144.432567 
+Q 157.14385 144.432567 157.14385 138.844215 
+L 157.14385 114.628023 
+Q 157.14385 109.039671 150.429947 109.039671 
+L 28.087701 109.039671 
+Q 21.373797 109.039671 21.373797 114.628023 
+L 21.373797 138.844215 
+Q 21.373797 144.432567 28.087701 144.432567 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #14b8a6; opacity: 0.14; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 233.234759 144.432567 
+L 363.036898 144.432567 
+Q 369.750802 144.432567 369.750802 138.844215 
+L 369.750802 114.628023 
+Q 369.750802 109.039671 363.036898 109.039671 
+L 233.234759 109.039671 
+Q 226.520856 109.039671 226.520856 114.628023 
+L 226.520856 138.844215 
+Q 226.520856 144.432567 233.234759 144.432567 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #f97316; opacity: 0.14; stroke: #f97316; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 113.876471 225.153207 
+L 273.518182 225.153207 
+Q 280.232086 225.153207 280.232086 219.564855 
+L 280.232086 195.348663 
+Q 280.232086 189.760311 273.518182 189.760311 
+L 113.876471 189.760311 
+Q 107.162567 189.760311 107.162567 195.348663 
+L 107.162567 219.564855 
+Q 107.162567 225.153207 113.876471 225.153207 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #8b5cf6; opacity: 0.14; stroke: #8b5cf6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 28.087701 304.321527 
+L 150.429947 304.321527 
+Q 157.14385 304.321527 157.14385 298.733175 
+L 157.14385 277.621623 
+Q 157.14385 272.033271 150.429947 272.033271 
+L 28.087701 272.033271 
+Q 21.373797 272.033271 21.373797 277.621623 
+L 21.373797 298.733175 
+Q 21.373797 304.321527 28.087701 304.321527 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #14b8a6; opacity: 0.14; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 233.234759 304.321527 
+L 363.036898 304.321527 
+Q 369.750802 304.321527 369.750802 298.733175 
+L 369.750802 277.621623 
+Q 369.750802 272.033271 363.036898 272.033271 
+L 233.234759 272.033271 
+Q 226.520856 272.033271 226.520856 277.621623 
+L 226.520856 298.733175 
+Q 226.520856 304.321527 233.234759 304.321527 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #ec4899; opacity: 0.14; stroke: #ec4899; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 154.839315 67.446572 
+Q 130.289714 87.150773 106.873607 105.945199 
+" clip-path="url(#pbbd1dacf0f)" style="fill: none; stroke: #14b8a6; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 111.244967 105.001159 
+L 106.873607 105.945199 
+L 108.741191 101.881687 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #14b8a6; stroke: #14b8a6; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 232.555337 67.446572 
+Q 257.104939 87.150773 280.521046 105.945199 
+" clip-path="url(#pbbd1dacf0f)" style="fill: none; stroke: #f97316; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 278.653462 101.881687 
+L 280.521046 105.945199 
+L 276.149686 105.001159 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #f97316; stroke: #f97316; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 105.739204 145.067309 
+Q 132.155056 166.321766 157.438509 186.665083 
+" clip-path="url(#pbbd1dacf0f)" style="fill: none; stroke: #14b8a6; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 155.575819 182.599325 
+L 157.438509 186.665083 
+L 153.068289 185.71578 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #14b8a6; stroke: #14b8a6; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 281.655448 145.067309 
+Q 255.239597 166.321766 229.956144 186.665083 
+" clip-path="url(#pbbd1dacf0f)" style="fill: none; stroke: #f97316; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 234.326364 185.71578 
+L 229.956144 186.665083 
+L 231.818833 182.599325 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #f97316; stroke: #f97316; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 374.464788 207.456759 
+Q 328.906753 207.456759 284.802162 207.456759 
+" clip-path="url(#pbbd1dacf0f)" style="fill: none; stroke: #ec4899; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 288.802162 209.456759 
+L 284.802162 207.456759 
+L 288.802162 205.456759 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #ec4899; stroke: #ec4899; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_13">
+    <path d="M 154.903059 225.865357 
+Q 130.288512 247.816832 106.758709 268.800924 
+" clip-path="url(#pbbd1dacf0f)" style="fill: none; stroke: #14b8a6; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 111.075174 267.631254 
+L 106.758709 268.800924 
+L 108.412853 264.64595 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #14b8a6; stroke: #14b8a6; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_14">
+    <path d="M 232.491593 225.865357 
+Q 257.10614 247.816832 280.635944 268.800924 
+" clip-path="url(#pbbd1dacf0f)" style="fill: none; stroke: #ec4899; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 278.9818 264.64595 
+L 280.635944 268.800924 
+L 276.319478 267.631254 
+z
+" clip-path="url(#pbbd1dacf0f)" style="fill: #ec4899; stroke: #ec4899; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 277.621123 52.224759 
+L 376.464706 52.224759 
+L 376.464706 207.456759 
+" clip-path="url(#pbbd1dacf0f)" style="fill: none; stroke: #ec4899; stroke-width: 1.3; stroke-linecap: square"/>
+   </g>
+   <g id="text_1">
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="193.697326" y="54.763384" transform="rotate(-0 193.697326 54.763384)">try:  the code that might fail</text>
+   </g>
+   <g id="text_2">
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(78.374074 124.123751)">else:</text>
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(30.358699 134.425738)">runs only if nothing failed</text>
+   </g>
+   <g id="text_3">
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(255.886266 124.123751)">except ValueError:</text>
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(235.726766 134.425738)">runs if that error happened</text>
+   </g>
+   <g id="text_4">
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(178.571232 204.844391)">finally:</text>
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(128.045264 215.146378)">runs every time, error or not</text>
+   </g>
+   <g id="text_5">
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="89.258824" y="290.716024" transform="rotate(-0 89.258824 290.716024)">the program carries on</text>
+   </g>
+   <g id="text_6">
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(252.158829 285.565031)">no except matched:</text>
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(229.091266 295.867018)">the error goes up to the caller</text>
+   </g>
+   <g id="text_7">
+    <text style="fill: #14b8a6; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: end" x="120.963369" y="84.868062" transform="rotate(-0 120.963369 84.868062)">no error</text>
+   </g>
+   <g id="text_8">
+    <text style="fill: #f97316; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="266.431283" y="84.868062" transform="rotate(-0 266.431283 84.868062)">error raised</text>
+   </g>
+   <g id="text_9">
+    <text style="fill: #f97316; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="264.56631" y="165.588702" transform="rotate(-0 264.56631 165.588702)">handled</text>
+   </g>
+   <g id="text_10">
+    <text style="fill: #ec4899; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(324.264224 63.810433)">an error no</text>
+    <text style="fill: #ec4899; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(311.742974 73.216596)">except names</text>
+   </g>
+   <g id="text_11">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="197.427273" y="15.178359" transform="rotate(-0 197.427273 15.178359)">which blocks run when</text>
+   </g>
+  </g>
+  <g id="axes_2">
+   <g id="patch_15">
+    <path d="M 592.677273 62.159607 
+L 715.268182 62.159607 
+Q 721.609091 62.159607 721.609091 56.571255 
+L 721.609091 41.668983 
+Q 721.609091 36.080631 715.268182 36.080631 
+L 592.677273 36.080631 
+Q 586.336364 36.080631 586.336364 41.668983 
+L 586.336364 56.571255 
+Q 586.336364 62.159607 592.677273 62.159607 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #3b82f6; opacity: 0.14; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_16">
+    <path d="M 582.109091 109.505367 
+L 725.836364 109.505367 
+Q 732.177273 109.505367 732.177273 103.917015 
+L 732.177273 87.462423 
+Q 732.177273 81.874071 725.836364 81.874071 
+L 582.109091 81.874071 
+Q 575.768182 81.874071 575.768182 87.462423 
+L 575.768182 103.917015 
+Q 575.768182 109.505367 582.109091 109.505367 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #8b5cf6; opacity: 0.14; stroke: #8b5cf6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_17">
+    <path d="M 653.972727 63.534032 
+Q 653.972727 71.625295 653.972727 78.263113 
+" clip-path="url(#pb3e944fe04)" style="fill: none; stroke: #3b82f6; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 655.972727 74.263113 
+L 653.972727 78.263113 
+L 651.972727 74.263113 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #3b82f6; stroke: #3b82f6; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_18">
+    <path d="M 754.722727 109.505367 
+L 827.995455 109.505367 
+Q 834.336364 109.505367 834.336364 103.917015 
+L 834.336364 87.462423 
+Q 834.336364 81.874071 827.995455 81.874071 
+L 754.722727 81.874071 
+Q 748.381818 81.874071 748.381818 87.462423 
+L 748.381818 103.917015 
+Q 748.381818 109.505367 754.722727 109.505367 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #8b5cf6; opacity: 0.14; stroke: #8b5cf6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_19">
+    <path d="M 733.472322 95.689719 
+Q 740.278687 95.689719 745.631608 95.689719 
+" clip-path="url(#pb3e944fe04)" style="fill: none; stroke: #8b5cf6; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 741.631608 93.689719 
+L 745.631608 95.689719 
+L 741.631608 97.689719 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #8b5cf6; stroke: #8b5cf6; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_20">
+    <path d="M 653.972727 111.658226 
+Q 653.972727 120.525901 653.972727 127.940132 
+" clip-path="url(#pb3e944fe04)" style="fill: none; stroke: #3b82f6; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 655.972727 123.940132 
+L 653.972727 127.940132 
+L 651.972727 123.940132 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #3b82f6; stroke: #3b82f6; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_21">
+    <path d="M 529.972727 170.511543 
+L 777.972727 170.511543 
+Q 781.495455 170.511543 781.495455 167.406903 
+L 781.495455 157.472055 
+Q 781.495455 154.367415 777.972727 154.367415 
+L 529.972727 154.367415 
+Q 526.45 154.367415 526.45 157.472055 
+L 526.45 167.406903 
+Q 526.45 170.511543 529.972727 170.511543 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #f97316; opacity: 0.15; stroke: #f97316; stroke-width: 0.9; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_22">
+    <path d="M 529.972727 189.760311 
+L 777.972727 189.760311 
+Q 781.495455 189.760311 781.495455 186.655671 
+L 781.495455 176.720823 
+Q 781.495455 173.616183 777.972727 173.616183 
+L 529.972727 173.616183 
+Q 526.45 173.616183 526.45 176.720823 
+L 526.45 186.655671 
+Q 526.45 189.760311 529.972727 189.760311 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #f97316; opacity: 0.1; stroke: #f97316; stroke-width: 0.9; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_23">
+    <path d="M 529.972727 209.009079 
+L 777.972727 209.009079 
+Q 781.495455 209.009079 781.495455 205.904439 
+L 781.495455 195.969591 
+Q 781.495455 192.864951 777.972727 192.864951 
+L 529.972727 192.864951 
+Q 526.45 192.864951 526.45 195.969591 
+L 526.45 205.904439 
+Q 526.45 209.009079 529.972727 209.009079 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #f97316; opacity: 0.1; stroke: #f97316; stroke-width: 0.9; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_24">
+    <path d="M 529.972727 228.257847 
+L 777.972727 228.257847 
+Q 781.495455 228.257847 781.495455 225.153207 
+L 781.495455 215.218359 
+Q 781.495455 212.113719 777.972727 212.113719 
+L 529.972727 212.113719 
+Q 526.45 212.113719 526.45 215.218359 
+L 526.45 225.153207 
+Q 526.45 228.257847 529.972727 228.257847 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #f97316; opacity: 0.1; stroke: #f97316; stroke-width: 0.9; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_25">
+    <path d="M 689.2 229.633409 
+Q 689.2 236.948199 689.2 242.809544 
+" clip-path="url(#pb3e944fe04)" style="fill: none; stroke: #14b8a6; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 691.2 238.809544 
+L 689.2 242.809544 
+L 687.2 238.809544 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #14b8a6; stroke: #14b8a6; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_26">
+    <path d="M 592.677273 277.932087 
+L 785.722727 277.932087 
+Q 792.063636 277.932087 792.063636 272.343735 
+L 792.063636 254.336823 
+Q 792.063636 248.748471 785.722727 248.748471 
+L 592.677273 248.748471 
+Q 586.336364 248.748471 586.336364 254.336823 
+L 586.336364 272.343735 
+Q 586.336364 277.932087 592.677273 277.932087 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #14b8a6; opacity: 0.14; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_27">
+    <path d="M 689.2 280.242907 
+Q 689.2 287.092703 689.2 292.489055 
+" clip-path="url(#pb3e944fe04)" style="fill: none; stroke: #14b8a6; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 691.2 288.489055 
+L 689.2 292.489055 
+L 687.2 288.489055 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #14b8a6; stroke: #14b8a6; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="patch_28">
+    <path d="M 592.677273 322.173207 
+L 785.722727 322.173207 
+Q 792.063636 322.173207 792.063636 316.584855 
+L 792.063636 303.234903 
+Q 792.063636 297.646551 785.722727 297.646551 
+L 592.677273 297.646551 
+Q 586.336364 297.646551 586.336364 303.234903 
+L 586.336364 316.584855 
+Q 586.336364 322.173207 592.677273 322.173207 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #14b8a6; opacity: 0.14; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_29">
+    <path d="M 525.55616 221.082764 
+Q 514.823867 229.190095 505.251309 236.421346 
+" clip-path="url(#pb3e944fe04)" style="fill: none; stroke: #ec4899; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 509.648518 235.606143 
+L 505.251309 236.421346 
+L 507.237472 232.414457 
+z
+" clip-path="url(#pb3e944fe04)" style="fill: #ec4899; stroke: #ec4899; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="text_12">
+    <text style="fill: currentColor; font: 9.8px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: middle" x="653.972727" y="51.714057" transform="rotate(-0 653.972727 51.714057)">import stats_tools</text>
+   </g>
+   <g id="text_13">
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="653.972727" y="98.228344" transform="rotate(-0 653.972727 98.228344)">1. already in sys.modules?</text>
+   </g>
+   <g id="text_14">
+    <text style="fill: currentColor; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(758.493653 93.247722)">use the cached</text>
+    <text style="fill: currentColor; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(760.626185 102.877841)">module object</text>
+   </g>
+   <g id="text_15">
+    <text style="fill: #8b5cf6; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="740.279545" y="86.375799" transform="rotate(-0 740.279545 86.375799)">yes</text>
+   </g>
+   <g id="text_16">
+    <text style="fill: #3b82f6; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="659.256818" y="122.899902" transform="rotate(-0 659.256818 122.899902)">no</text>
+   </g>
+   <g id="text_17">
+    <text style="fill: currentColor; font: 700 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="653.972727" y="140.706999" transform="rotate(-0 653.972727 140.706999)">2. look in each folder of sys.path, in order:</text>
+   </g>
+   <g id="text_18">
+    <text style="fill: currentColor; font: 8.7px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="534.2" y="164.840136" transform="rotate(-0 534.2 164.840136)">1)  the script's own folder (or the current one)</text>
+   </g>
+   <g id="text_19">
+    <text style="fill: currentColor; font: 8.7px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="534.2" y="184.088904" transform="rotate(-0 534.2 184.088904)">2)  folders named in PYTHONPATH</text>
+   </g>
+   <g id="text_20">
+    <text style="fill: currentColor; font: 8.7px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="534.2" y="203.337672" transform="rotate(-0 534.2 203.337672)">3)  the standard library</text>
+   </g>
+   <g id="text_21">
+    <text style="fill: currentColor; font: 8.7px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="534.2" y="222.58644" transform="rotate(-0 534.2 222.58644)">4)  site-packages: what pip installed</text>
+   </g>
+   <g id="text_22">
+    <text style="fill: #f97316; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(786.075 159.937461)">stats_tools.py</text>
+    <text style="fill: #f97316; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(786.075 169.577248)">found here</text>
+   </g>
+   <g id="text_23">
+    <text style="fill: #14b8a6; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="694.484091" y="239.323902" transform="rotate(-0 694.484091 239.323902)">first match wins</text>
+   </g>
+   <g id="text_24">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(590.758937 260.841492)">3. run the file once, top to bottom, and store</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(629.914812 270.695567)">the module in sys.modules</text>
+   </g>
+   <g id="text_25">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="689.2" y="312.215754" transform="rotate(-0 689.2 312.215754)">4. bind the name stats_tools in your file</text>
+   </g>
+   <g id="text_26">
+    <text style="fill: #ec4899; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(467.268182 246.984193)">in none of them:</text>
+    <text style="fill: #ec4899; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(467.268182 256.390356)">ModuleNotFoundError</text>
+   </g>
+   <g id="text_27">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="653.972727" y="15.178359" transform="rotate(-0 653.972727 15.178359)">how import finds a module</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pbbd1dacf0f">
+   <rect x="7.2" y="21.178359" width="380.454545" height="310.464"/>
+  </clipPath>
+  <clipPath id="pb3e944fe04">
+   <rect x="463.745455" y="21.178359" width="380.454545" height="310.464"/>
+  </clipPath>
+ </defs>
+</svg>

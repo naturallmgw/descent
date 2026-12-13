@@ -1,0 +1,715 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Files, errors and modules
+module: p9
+meta: About 60 minutes · Reading data and surviving bad input · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Real programs read files that may be missing, half-written or full of mistakes, and they are split across many files that import each other. This lesson covers opening and writing files safely, paths with pathlib, the CSV and JSON formats, what an exception is and how to catch, raise and define one, and how import finds your code. It ends with a CSV report that keeps going past bad rows and says exactly which ones it skipped.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>When things go wrong, and where code comes from
+
+<Fig name="p9-errors-and-imports" wide caption="<b>Left:</b> the blocks of a <code>try</code> statement. If the <code>try</code> block finishes, <code>else</code> runs; if it raises an error that an <code>except</code> names, that <code>except</code> runs instead. <code>finally</code> runs on every path, and an error that no <code>except</code> names carries on up to the code that called this one. <b>Right:</b> what <code>import stats_tools</code> does. Python first checks its cache of loaded modules. If the module is not there, it searches the folders in <code>sys.path</code> in order, runs the first <code>stats_tools.py</code> it finds once, caches the result and binds the name." />
+
+Three ideas carry this lesson:
+
+1. **A file is opened, used and closed, and `with` does the closing for you.** Text files also need an encoding, the rule that turns characters into bytes. Say `encoding="utf-8"` every time and your code reads the same file the same way on every computer.
+2. **An error in Python is an object, an exception, that travels up through the calls until something handles it.** `try` and `except` handle the errors you expect, at the place where you know what to do about them. Everything else should be allowed to stop the program with a clear message.
+3. **A module is a Python file, and `import` runs it once.** Python finds it by searching a list of folders in order, and the first match wins. Understanding that order explains most "No module named …" errors and the surprising ones where the wrong file was imported.
+
+## <span class="sec-tag">The theory</span>Files, formats, errors and imports
+
+### Opening files
+
+`open(path, mode, encoding=...)` returns a file object. The mode says what you intend to do:
+
+| Mode | Meaning | If the file exists | If it does not |
+|---|---|---|---|
+| `"r"` | read (the default) | read from the start | `FileNotFoundError` |
+| `"w"` | write | **emptied first** | created |
+| `"a"` | append | writes go to the end | created |
+| `"x"` | create | `FileExistsError` | created |
+| add `"b"` | binary: bytes, not text | | |
+
+In text mode you read and write `str`; in binary mode, `"rb"` or `"wb"`, you read and write `bytes`, which is what images, model weights and other non-text files need.
+
+The usual way to read is to loop over the file: a file object is an iterator over its lines, so `for line in f` handles a file of any size while holding one line at a time. Each line keeps its `"\n"`, which `line.rstrip("\n")` removes. `f.read()` reads everything into one string, fine for small files.
+
+### Encodings
+
+A file holds bytes; a string holds characters. An **encoding** is the rule between them. ASCII covers only 128 characters, so modern files use **UTF-8**, which stores English letters in one byte each and other scripts in two to four: "ঢাকা" is 4 characters and 12 bytes. Reading a file with the wrong encoding either raises `UnicodeDecodeError` or, worse, quietly produces nonsense. Python's default encoding for `open` depends on the operating system, and on Windows it has often not been UTF-8, so pass `encoding="utf-8"` explicitly whenever you open a text file.
+
+### The with statement
+
+```python
+with open("notes.txt", encoding="utf-8") as f:
+    text = f.read()
+# here the file is closed, even if read() raised an error
+```
+
+Closing matters: writes are buffered in memory and reach the disk only when the buffer is flushed, which closing does, and every operating system limits how many files a program can hold open. `with` guarantees the close on every path out of the block, including an error, which a `f.close()` on the last line would not.
+
+<Callout kind="core" title="Under the hood">
+`with` works with any **context manager**, an object with two methods. `with x as y:` calls `x.__enter__()` and binds its result to `y`, runs the block, and then calls `x.__exit__(type, value, traceback)`, passing the error if there was one. `__exit__` runs whether the block finished, returned early or raised. Files, locks, database connections and network sessions all use this, and so does `torch.no_grad()` in the deep learning lessons, which switches gradient tracking off on entry and back on at exit. Cell 6 writes a context manager of its own.
+</Callout>
+
+### Paths with pathlib
+
+`pathlib.Path` represents a path as an object instead of a string. The `/` operator joins parts, `Path("data") / "2024" / "sales.csv"`, and it uses the right separator for the operating system, a backslash on Windows. A path has `.name` (`sales.csv`), `.stem` (`sales`), `.suffix` (`.csv`) and `.parent`. It can also do the common jobs itself:
+
+| Job | pathlib |
+|---|---|
+| Read or write a whole small file | `p.read_text(encoding="utf-8")`, `p.write_text(text, encoding="utf-8")` |
+| Does it exist? Is it a file or a folder? | `p.exists()`, `p.is_file()`, `p.is_dir()` |
+| Make a folder and any missing parents | `p.mkdir(parents=True, exist_ok=True)` |
+| Find files | `folder.glob("*.csv")` in one folder, `folder.rglob("*.csv")` in every folder below |
+| The absolute path | `p.resolve()` |
+
+A **relative** path such as `data/sales.csv` is relative to the **current working directory**, the folder the program was started from, not the folder the script is in. That is a common reason a script works from one place and fails with `FileNotFoundError` from another. `Path(__file__).parent` is the script's own folder, a reliable base for files that live beside it.
+
+### CSV: tables as text
+
+A CSV file stores one row per line with values separated by commas. When a value itself contains a comma, a quote or a line break, the value is wrapped in double quotes, and a quote inside it is written twice: `"Mitu ""Mim"" Akter"`. That is why `line.split(",")` is wrong for CSV: it splits inside quoted values. The `csv` module follows the rules:
+
+- `csv.reader(f)` gives each row as a list of strings, and `csv.DictReader(f)` as a dictionary keyed by the header row.
+- `csv.writer(f)` and `csv.DictWriter(f, fieldnames=...)` write rows and add quotes where needed.
+- Open CSV files with `newline=""`, so the csv module, not Python's line-ending translation, handles line breaks inside quoted values.
+- **Every value comes back as a string.** Converting `"88"` to a number is your job, and it is where bad data shows up.
+
+### JSON: nested data as text
+
+JSON stores the nested dictionaries and lists that a CSV table cannot: configuration files, API responses, notebook files and model metadata are all JSON. `json.dumps` turns Python values into JSON text and `json.loads` turns text back; `json.dump` and `json.load` do the same with a file.
+
+| Python | JSON | Comes back as |
+|---|---|---|
+| `dict` | object `{...}` | `dict`, but every key is now a **string** |
+| `list`, `tuple` | array `[...]` | `list` |
+| `str`, `int`, `float` | string, number | the same |
+| `True`, `False`, `None` | `true`, `false`, `null` | the same |
+| `set`, dates, NumPy arrays | not allowed | `TypeError`, unless you pass `default=` |
+
+So a round trip is not always exact: a tuple returns as a list and the key `7` returns as `"7"`. JSON is also stricter than Python: strings need double quotes, there are no comments, and a comma before `}` is an error.
+
+### Exceptions
+
+When an operation cannot do its job, Python **raises an exception**: an object that describes the problem. The current function stops at that line, and Python looks for an `except` that matches, first in the current function, then in the function that called it, and so on outwards. If it reaches the top without finding one, the program stops and prints a **traceback**: the chain of calls, outermost first, ending with the line that failed and, on the very last line, the exception's type and message. Read a traceback from the bottom up.
+
+```python
+try:
+    value = risky()
+except (ValueError, KeyError) as err:   # one or more types; err is the exception object
+    ...                                  # runs only if one of those was raised
+else:
+    ...                                  # runs only if nothing was raised
+finally:
+    ...                                  # always runs: cleanup goes here
+```
+
+`except` clauses are tested in order and only the first match runs. A clause catches its type **and every subclass**, because exceptions form a family tree:
+
+| Parent | Some children |
+|---|---|
+| `ArithmeticError` | `ZeroDivisionError`, `OverflowError` |
+| `LookupError` | `KeyError`, `IndexError` |
+| `OSError` | `FileNotFoundError`, `PermissionError`, `IsADirectoryError` |
+| `ValueError` | `UnicodeDecodeError`, `json.JSONDecodeError` |
+| `Exception` | all of the above: every ordinary error |
+
+`KeyboardInterrupt` (Ctrl+C) and `SystemExit` are deliberately **not** under `Exception`, so `except Exception` does not stop someone from interrupting your program.
+
+There are two styles for expected problems. "Look before you leap" checks first, `if key in d:`. "Easier to ask forgiveness than permission" tries the operation and catches the failure. Python code usually prefers the second, because a check can go stale between the check and the use: a file that existed when you checked can be deleted before you open it.
+
+<Callout kind="warn" title="Watch out">
+`except:` with no type, or `except Exception: pass`, hides every error, including the typo in your own code that you would have wanted to see. Catch the narrowest type you can handle, at the place where you know what to do about it, and let everything else stop the program. A crash with a clear traceback is far easier to fix than wrong results with no message.
+</Callout>
+
+### Raising your own
+
+`raise ValueError("mean() of an empty list")` signals a problem from your own code. Pick the built-in type that fits: `ValueError` for a value of the right type but the wrong content, `TypeError` for the wrong type, `KeyError` or `IndexError` for something missing. For a program with its own kinds of failure, define a family of classes:
+
+```python
+class DataError(Exception): ...          # the parent for this program's problems
+class BadRowError(DataError): ...        # a more specific kind
+```
+
+Callers can then catch `BadRowError` alone, or every `DataError` at once. Three more tools complete the picture:
+
+- `raise NewError(...) from err` inside an `except` records the original error as the cause, so the traceback shows both: "the row is bad, *because* `float('absent')` failed".
+- A bare `raise` inside an `except` re-raises the current error, after you have logged it or cleaned up.
+- `assert condition, "message"` is for checking your own assumptions while developing. Python skips asserts when run with `-O`, so never use them to validate input.
+
+### Modules and import
+
+A **module** is a `.py` file, and `import stats_tools` makes its functions available as `stats_tools.mean`. Importing does three things:
+
+1. If the name is already in `sys.modules`, the cache of loaded modules, it uses that and stops. This is why a module's top-level code runs only once, however many files import it.
+2. Otherwise it searches each folder in `sys.path`, in order: the script's own folder, the folders in the `PYTHONPATH` environment variable, the standard library, and `site-packages`, where `pip` installs packages. The first `stats_tools.py`, or `stats_tools` folder, that it finds wins.
+3. It runs that file from top to bottom in a fresh namespace, stores the module in `sys.modules` and binds the name.
+
+A **package** is a folder of modules with an `__init__.py` file, which runs when the package is imported: `from mltools import metrics` loads `mltools/__init__.py` and then `mltools/metrics.py`. `numpy`, `sklearn` and `json` are all packages. `from stats_tools import mean` binds just one name, and `import numpy as np` picks a shorter name.
+
+Every module has a `__name__`. It is the module's name when it is imported, and `"__main__"` when the file is run directly as a program. So `if __name__ == "__main__":` at the bottom of a file marks code that should run as a program, such as a quick self-test, but not when another file imports it.
+
+<Callout kind="warn" title="Watch out">
+Because the script's own folder comes first in `sys.path`, a file of yours named `random.py`, `json.py` or `numpy.py` hides the real module for every import in that folder. The symptoms are strange errors such as "module 'random' has no attribute 'randint'". Never name your files after modules you use. Module P15 covers turning your own code into an installable package.
+</Callout>
+
+## <span class="sec-tag">The code</span>Files, errors and modules in practice
+
+Run the cells in order; later cells use names from earlier ones.
+
+<Run title="1. Reading and writing text files">
+
+```python
+from pathlib import Path
+import shutil
+
+work = Path("p9_files")
+shutil.rmtree(work, ignore_errors=True)            # start from an empty folder each time
+work.mkdir()
+
+notes = work / "notes.txt"
+with open(notes, "w", encoding="utf-8") as f:     # "w" creates the file, or empties it
+    f.write("first line\n")
+    f.write("second line\n")
+    print("third line,", 3 * 4, file=f)           # print can write to a file too
+print("closed after the with block?", f.closed)
+
+with open(notes, encoding="utf-8") as f:          # "r", reading, is the default mode
+    text = f.read()
+print(repr(text))
+
+with open(notes, "a", encoding="utf-8") as f:     # "a" adds to the end
+    f.write("added later\n")
+
+with open(notes, encoding="utf-8") as f:
+    for number, line in enumerate(f, start=1):    # a file gives its lines one at a time
+        print(number, line.rstrip("\n"))
+
+city = "ঢাকা"                                     # Dhaka, written in Bangla
+data = city.encode("utf-8")
+print(len(city), "characters, but", len(data), "bytes in UTF-8:", data[:6])
+print(data.decode("utf-8") == city)
+```
+
+</Run>
+
+The cell starts by deleting and remaking a folder, `p9_files`, so it can be run again from a clean state; every later cell writes into it. Mode `"w"` creates `notes.txt`, `write` adds text exactly as given, with no newline of its own, and `print(..., file=f)` writes a line the way `print` normally would. After the `with` block, `f.closed` is `True`: the file was closed for us.
+
+`read()` returns the whole file as one string, newlines included, which `repr` makes visible. Mode `"a"` adds a fourth line without touching the first three. Looping over the file object then gives one line at a time, which is how you would read a file of millions of lines. The last lines show why encodings matter: the four Bangla letters of "ঢাকা" take three bytes each in UTF-8, and decoding those twelve bytes with the same encoding gives the word back.
+
+<Run title="2. Paths with pathlib">
+
+```python
+p = work / "data" / "2024" / "sales.csv"           # / joins path parts
+print(p)
+print("name:", p.name, "| stem:", p.stem, "| suffix:", p.suffix, "| parent:", p.parent)
+print("parts:", p.parts, "| exists?", p.exists())
+
+p.parent.mkdir(parents=True, exist_ok=True)       # make every missing folder on the way
+p.write_text("month,amount\nJan,120\nFeb,95\n", encoding="utf-8")
+print("exists now?", p.exists(), "| size:", p.stat().st_size, "bytes")
+print(p.read_text(encoding="utf-8").splitlines())
+
+for name in ["a.txt", "b.txt", "c.json"]:
+    (work / name).write_text(name.upper(), encoding="utf-8")
+print(sorted(q.name for q in work.glob("*.txt")))       # matching files in one folder
+print(sorted(q.as_posix() for q in work.rglob("*.csv"))) # and in every folder below it
+print(p.with_suffix(".json").name, "|", p.is_absolute(), p.resolve().is_absolute())
+```
+
+</Run>
+
+`work / "data" / "2024" / "sales.csv"` builds a path from parts. Its pieces are available as attributes without any string slicing. The file does not exist yet, so `mkdir(parents=True, exist_ok=True)` makes both missing folders, and `exist_ok` means running the cell twice is not an error. `write_text` and `read_text` open, write or read, and close in one call.
+
+`glob("*.txt")` finds the text files in one folder, including `notes.txt` from cell 1, and `rglob` searches every folder below, which finds the CSV two levels down. `with_suffix` makes a related name. The path is relative, so `is_absolute()` is `False` until `resolve()` joins it to the current folder. On Windows these paths print with backslashes; `as_posix()` always uses forward slashes.
+
+<Run title="3. CSV files">
+
+```python
+import csv
+
+rows = [["name", "city", "score"],
+        ["Ayesha Rahman", "Dhaka, Bangladesh", 88],
+        ["Rafi Ahmed", "Sylhet", 72],
+        ['Mitu "Mim" Akter', "Khulna", 95]]
+students_csv = work / "students.csv"
+with open(students_csv, "w", newline="", encoding="utf-8") as f:
+    csv.writer(f).writerows(rows)
+print(students_csv.read_text(encoding="utf-8"))
+
+second = students_csv.read_text(encoding="utf-8").splitlines()[1]
+print("split(',') gives", len(second.split(",")), "pieces:", second.split(","))
+
+with open(students_csv, newline="", encoding="utf-8") as f:
+    for row in csv.reader(f):                     # the csv module understands the quotes
+        print(len(row), row)
+
+with open(students_csv, newline="", encoding="utf-8") as f:
+    records = list(csv.DictReader(f))             # the header row becomes the keys
+print(records[0])
+print(type(records[0]["score"]).__name__, "->", sum(int(r["score"]) for r in records) / len(records))
+
+with open(work / "passed.csv", "w", newline="", encoding="utf-8") as f:
+    writer = csv.DictWriter(f, fieldnames=["name", "passed"])
+    writer.writeheader()
+    writer.writerows({"name": r["name"], "passed": int(r["score"]) >= 75} for r in records)
+print((work / "passed.csv").read_text(encoding="utf-8"))
+```
+
+</Run>
+
+The writer put quotes around `"Dhaka, Bangladesh"` because it contains a comma, and around Mitu's name because it contains quotes, which it doubled. Splitting that line on commas gives four pieces instead of three, cutting the city in half. `csv.reader` reads the same line correctly as three values.
+
+`DictReader` uses the header row as keys, so each row reads as `r["score"]` instead of `r[2]`. The score is still the string `"88"`: CSV has no types, so the average needs `int()`. `DictWriter` writes the summary; `True` and `False` become the text `True` and `False`, and Mitu's name is quoted again on the way out.
+
+<Run title="4. JSON">
+
+```python
+import json
+
+config = {"model": "logistic", "lr": 0.01, "epochs": 20, "scaled": True, "notes": None,
+          "features": ["age", "income"], "shape": (100, 2), 7: "seven"}
+text = json.dumps(config, indent=2)
+print(text)
+
+back = json.loads(text)
+print(back == config)
+print(back["shape"], back["7"], "7" in back, 7 in back)   # a tuple comes back as a list, 7 as "7"
+
+with open(work / "config.json", "w", encoding="utf-8") as f:
+    json.dump(config, f)
+with open(work / "config.json", encoding="utf-8") as f:
+    print(json.load(f)["features"])
+
+try:
+    json.dumps({"tags": {"a", "b"}})              # JSON has no sets
+except TypeError as err:
+    print("TypeError:", err)
+print(json.dumps({"tags": {"b", "a"}}, default=sorted))   # say how to convert what json does not know
+
+try:
+    json.loads('{"lr": 0.01,}')                   # JSON allows no comma before }
+except json.JSONDecodeError as err:
+    print("JSONDecodeError:", err.msg, "at line", err.lineno, "column", err.colno)
+```
+
+</Run>
+
+`json.dumps` with `indent=2` gives readable JSON: `True` became `true`, `None` became `null`, and both the list and the tuple became arrays. Reading it back does not give an equal dictionary, and the next line shows why: the tuple returns as the list `[100, 2]`, and the integer key `7` returns as the string `"7"`, because JSON keys are always strings.
+
+`json.dump` and `json.load` do the same through a file. A set cannot be written, because JSON has nothing like it, and the error says so. `default=sorted` tells `json` what to do with any value it does not understand, here turn it into a sorted list. Finally, a trailing comma that Python would accept is an error in JSON, and the `JSONDecodeError` reports the line and column, which is what you need to fix a large file.
+
+<Run title="5. try, except, else and finally">
+
+```python
+def divide(a, b):
+    print(f"divide({a!r}, {b!r})")
+    try:
+        result = a / b
+    except ZeroDivisionError:
+        print("  except ZeroDivisionError: cannot divide by zero")
+        return None
+    except TypeError as err:
+        print("  except TypeError:", err)
+        return None
+    else:
+        print("  else: no error, so the result is", result)
+        return result
+    finally:
+        print("  finally: runs every time")
+
+print("returned", divide(10, 4))
+print("returned", divide(10, 0))
+print("returned", divide("10", 4))
+
+print([c.__name__ for c in ZeroDivisionError.__mro__])    # its family, most specific first
+print(issubclass(ZeroDivisionError, ArithmeticError), issubclass(KeyError, LookupError),
+      issubclass(KeyboardInterrupt, Exception))
+
+ages = {"Ayesha": 21}
+age = ages["Rafi"] if "Rafi" in ages else None    # look before you leap
+try:                                              # or try it and handle the failure
+    age = ages["Rafi"]
+except KeyError:
+    age = None
+print(age)
+
+import traceback
+try:
+    int("twelve")
+except ValueError:
+    print(traceback.format_exc().strip().splitlines()[-1])
+```
+
+</Run>
+
+The three calls take the three paths of the diagram. `divide(10, 4)` raises nothing, so `else` runs and returns 2.5. `divide(10, 0)` raises `ZeroDivisionError` at the division, so the rest of the `try` block is skipped and the first `except` runs. `divide("10", 4)` raises `TypeError`, which the first `except` does not match, so the second one runs. `finally` prints on all three paths, and it runs **before** the function actually returns, even though the `return` statements come earlier in the code.
+
+`__mro__` lists the classes an exception belongs to, from most specific to most general: a `ZeroDivisionError` is also an `ArithmeticError` and an `Exception`, so an `except` naming any of those would catch it. `KeyboardInterrupt` is not an `Exception`. The two ways of reading a missing key give the same `None`. The last part keeps only the final line of a traceback, which names the exception type and gives its message.
+
+<Run title="6. Raising your own errors">
+
+```python
+class DataError(Exception):
+    """Base class for every problem with input data."""
+
+class BadRowError(DataError):
+    """One row of a file could not be used."""
+    def __init__(self, line, reason):
+        super().__init__(f"line {line}: {reason}")
+        self.line = line
+        self.reason = reason
+
+def parse_score(text, line):
+    try:
+        score = float(text)
+    except ValueError as err:
+        raise BadRowError(line, f"score {text!r} is not a number") from err
+    if not 0 <= score <= 100:
+        raise BadRowError(line, f"score {score} is outside 0 to 100")
+    return score
+
+for line, text in [(2, "88.5"), (3, "absent"), (4, "-5")]:
+    try:
+        print(line, parse_score(text, line))
+    except BadRowError as err:
+        print("rejected:", err, "| caused by:", repr(err.__cause__))
+
+try:
+    parse_score("abc", 9)
+except DataError as err:                          # catching the parent catches its children
+    print(type(err).__name__, "caught as a DataError; err.line =", err.line)
+
+def mean(values):
+    if not values:
+        raise ValueError("mean() of an empty list")
+    return sum(values) / len(values)
+
+try:
+    mean([])
+except ValueError as err:
+    print("ValueError:", err)
+
+class Announce:
+    """A context manager: with calls __enter__ first and __exit__ last, even after an error."""
+    def __enter__(self):
+        print("  __enter__")
+        return self
+    def __exit__(self, exc_type, exc, tb):
+        print("  __exit__, error:", exc_type.__name__ if exc_type else None)
+        return False                              # False: let the error carry on
+
+try:
+    with Announce():
+        print("  inside the block")
+        1 / 0
+        print("  never printed")
+except ZeroDivisionError:
+    print("the error still reached the code outside")
+```
+
+</Run>
+
+`DataError` and `BadRowError` are new exception classes. `BadRowError` stores the line number and reason as attributes, so code that catches it can use them, and passes a readable message to the parent class. `parse_score` raises it in two situations. For "absent", `float()` fails first, and `raise ... from err` keeps that original `ValueError` as `__cause__`. For −5 the conversion works but the value is impossible, so there is no earlier error and the cause is `None`.
+
+`except DataError` catches the `BadRowError` too, because it is a child class. `mean([])` raises a built-in `ValueError` with a message that says exactly what was wrong, which is better than the `ZeroDivisionError` the division would have produced. The `Announce` class is a context manager: `__exit__` runs even though the block raised, it reports the error, and returning `False` lets the error continue to the `except` outside.
+
+<Run title="7. Modules and import">
+
+```python
+import sys, importlib, runpy
+
+module_file = work / "stats_tools.py"
+module_file.write_text('''"""Small statistics helpers."""
+print("  running stats_tools.py, __name__ =", __name__)
+
+def mean(xs):
+    return sum(xs) / len(xs)
+
+def spread(xs):
+    return max(xs) - min(xs)
+
+if __name__ == "__main__":
+    print("  run as a program, so the self-test runs:", mean([1, 2, 3]))
+''', encoding="utf-8")
+
+folder = str(work.resolve())
+if folder not in sys.path:
+    sys.path.insert(0, folder)                    # import searches these folders, in order
+importlib.invalidate_caches()                     # the file is new since Python started
+sys.modules.pop("stats_tools", None)              # forget it if an earlier run imported it
+
+print("first import:")
+import stats_tools
+print("second import:")
+import stats_tools                                # already in sys.modules, so nothing runs
+print(stats_tools.mean([70, 80, 90]), stats_tools.spread([70, 80, 90]))
+print("cached?", "stats_tools" in sys.modules, "| loaded from", Path(stats_tools.__file__).name)
+
+from stats_tools import mean as average
+print(average([1, 2, 3, 4]))
+
+print("run as a program:")
+runpy.run_path(str(module_file), run_name="__main__")    # what `python stats_tools.py` does
+
+pkg = work / "mltools"
+pkg.mkdir(exist_ok=True)
+(pkg / "__init__.py").write_text('VERSION = "0.1"\n', encoding="utf-8")
+(pkg / "metrics.py").write_text(
+    "def accuracy(y, p):\n    return sum(a == b for a, b in zip(y, p)) / len(y)\n", encoding="utf-8")
+importlib.invalidate_caches()
+for name in ["mltools", "mltools.metrics"]:
+    sys.modules.pop(name, None)
+import mltools
+from mltools import metrics
+print("mltools", mltools.VERSION, "| accuracy", metrics.accuracy([1, 0, 1, 1], [1, 0, 0, 1]))
+
+print("json is a package too:", Path(json.__file__).parent.name + "/" + Path(json.__file__).name)
+print("sys is built into Python:", "sys" in sys.builtin_module_names)
+```
+
+</Run>
+
+The cell writes a module file, puts its folder at the front of `sys.path`, and imports it. `invalidate_caches` is needed only because the file was created while Python was already running; Python caches the contents of the folders it searches. The first import runs the file, so its `print` appears with `__name__` set to `stats_tools`. The second import finds it in `sys.modules` and runs nothing. `from stats_tools import mean as average` takes one function under a new name.
+
+`runpy.run_path` runs the same file the way `python stats_tools.py` would: now `__name__` is `"__main__"`, so the self-test at the bottom runs too. The `mltools` folder with an `__init__.py` is a package, and `from mltools import metrics` loads the module inside it. The standard library's `json` is a package in exactly the same way, and a few modules, such as `sys`, are built into Python itself and have no file at all.
+
+<Run title="8. Project: a CSV report that survives bad rows">
+
+```python
+import csv, json
+from collections import defaultdict
+
+raw = """date,region,product,units,unit_price
+2024-01-03,Dhaka,tea,12,425.75
+2024-01-03,Sylhet,rice,40,62.5
+2024-01-04,Dhaka,lentils,abc,140
+2024-01-04,Chattogram,tea,5,425.75
+
+2024-01-05,Sylhet,tea,8
+2024-01-05,Dhaka,rice,25,62.5
+2024-01-06,Khulna,salt,10,-38
+2024-01-06,Chattogram,rice,30,62.5
+2024-01-07,Dhaka,tea,3,425.75,extra
+2024-01-07,Khulna,lentils,6,140
+"""
+(work / "sales.csv").write_text(raw, encoding="utf-8")
+
+FIELDS = ["date", "region", "product", "units", "unit_price"]
+
+def parse_row(row, line):
+    """Turn one CSV row into a record, or raise BadRowError saying why it cannot be used."""
+    if len(row) != len(FIELDS):
+        raise BadRowError(line, f"expected {len(FIELDS)} fields, found {len(row)}")
+    record = dict(zip(FIELDS, row))
+    try:
+        record["units"] = int(record["units"])
+        record["unit_price"] = float(record["unit_price"])
+    except ValueError as err:
+        raise BadRowError(line, str(err)) from err
+    if record["units"] < 0 or record["unit_price"] < 0:
+        raise BadRowError(line, "units and price must not be negative")
+    return record
+
+def read_sales(path):
+    """Read every usable row; collect the others instead of stopping at the first."""
+    good, bad = [], []
+    with open(path, newline="", encoding="utf-8") as f:
+        reader = csv.reader(f)
+        header = next(reader)
+        if header != FIELDS:
+            raise DataError(f"{Path(path).name} has the wrong header: {header}")
+        for row in reader:
+            if not row:                           # skip blank lines
+                continue
+            try:
+                good.append(parse_row(row, reader.line_num))
+            except BadRowError as err:
+                bad.append({"line": err.line, "reason": err.reason})
+    return good, bad
+
+good, bad = read_sales(work / "sales.csv")
+print(f"read {len(good)} good rows and skipped {len(bad)}:")
+for b in bad:
+    print(f"  line {b['line']}: {b['reason']}")
+
+revenue = defaultdict(float)
+for r in good:
+    revenue[r["region"]] += r["units"] * r["unit_price"]
+report = {"rows_ok": len(good), "rows_bad": len(bad), "errors": bad,
+          "revenue_by_region": {k: round(v, 2) for k, v in sorted(revenue.items())},
+          "total": round(sum(revenue.values()), 2)}
+
+with open(work / "report.csv", "w", newline="", encoding="utf-8") as f:
+    writer = csv.writer(f)
+    writer.writerow(["region", "revenue"])
+    writer.writerows(report["revenue_by_region"].items())
+(work / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+print((work / "report.csv").read_text(encoding="utf-8"))
+print("total:", report["total"], "| written:", sorted(q.name for q in work.glob("report.*")))
+
+for path in [work / "no_such_file.csv", work / "students.csv"]:
+    try:
+        read_sales(path)
+    except FileNotFoundError as err:
+        print("FileNotFoundError:", Path(err.filename).name)
+    except DataError as err:
+        print("DataError:", err)
+```
+
+</Run>
+
+The sales file has the faults real files have: a number written as `abc`, a blank line, a row with a missing field, a negative price and a row with an extra field. `parse_row` checks one row and raises `BadRowError` with the reason. `read_sales` catches that error **per row**, records it and moves on, so one bad row costs one row, not the whole report. It uses `reader.line_num`, the line the csv module has just read, so the line numbers in the report match what you see in an editor, blank line included.
+
+Six rows were usable and four were rejected, each with its line and reason. The report adds up revenue by region, 14,015.25 taka in total, and writes it both as a CSV table and as JSON with the error list. Errors that mean the whole file is unusable are handled differently: a missing file raises `FileNotFoundError`, and a file with the wrong header raises `DataError` at once, because carrying on would only produce rows of nonsense. That split, skip and report bad rows but stop on a bad file, is the usual design for data loading, and pandas offers the same choice in `read_csv` (module T5).
+## Check yourself
+
+<div class="quiz" data-q="filesErrors"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Predict the output
+
+Without running anything, work out what each part prints.
+
+```python
+import json
+
+def f(x):
+    try:
+        print("A")
+        y = 10 / x
+        print("B")
+    except ZeroDivisionError:
+        print("C")
+        return "zero"
+    else:
+        print("D")
+        return y
+    finally:
+        print("E")
+
+print(f(2))
+print(f(0))
+print(json.loads(json.dumps({1: (2, 3)})))
+
+def g(s):
+    try:
+        return int(s)
+    except Exception:
+        return "Exception"
+    except ValueError:
+        return "ValueError"
+
+print(g("x"))
+```
+
+<details>
+<summary>Show the answer</summary>
+
+`f(2)` prints A, B, D and E on separate lines, then `5.0`: there is no error, so `else` runs, and `finally` runs before the value is returned. `f(0)` prints A, C and E, then `zero`: the division fails, so B is skipped, the `except` runs, and `finally` still runs before its return.
+
+The JSON round trip gives `{'1': [2, 3]}`: the key became a string and the tuple a list.
+
+`g("x")` returns `"Exception"`. `int("x")` raises `ValueError`, but `except` clauses are tried in order and `ValueError` is a kind of `Exception`, so the first clause matches and the second can never run. Put the more specific clause first. In our run all of this matched exactly.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>A JSON loader that never crashes
+
+Write `safe_load_json(path)` that returns `(data, None)` when the file loads, and `(None, message)` when it does not, with a message that says what went wrong. Test it on a good file, a file with a syntax error, an empty file and a file that does not exist. Which exception does the empty file raise?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import json
+from pathlib import Path
+
+def safe_load_json(path):
+    """Return (data, None) on success, or (None, a message saying what went wrong)."""
+    path = Path(path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f), None
+    except FileNotFoundError:
+        return None, f"{path.name}: no such file"
+    except json.JSONDecodeError as err:
+        return None, f"{path.name}: not valid JSON ({err.msg}, line {err.lineno})"
+
+folder = Path("p9_files")
+folder.mkdir(exist_ok=True)
+(folder / "good.json").write_text('{"lr": 0.01, "epochs": 5}', encoding="utf-8")
+(folder / "broken.json").write_text('{"lr": 0.01,\n "epochs": }', encoding="utf-8")
+(folder / "empty.json").write_text("", encoding="utf-8")
+
+for name in ["good.json", "broken.json", "empty.json", "missing.json"]:
+    data, error = safe_load_json(folder / name)
+    print(f"{name:13}", data if error is None else "ERROR " + error)
+```
+
+Only the two errors that the function knows how to describe are caught; anything else, such as a permission problem, still stops the program, which is what you want. An empty file is not valid JSON, so it raises `JSONDecodeError` like the broken one. In our run the good file gave `{'lr': 0.01, 'epochs': 5}`, the broken file "Expecting value, line 2", the empty file "Expecting value, line 1", and the missing file "no such file".
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Count words across a folder
+
+Make a folder with two UTF-8 text files, one file saved in the older Latin-1 encoding (`"café au lait".encode("latin-1")`) and one `.md` file. Write a function that counts the words in every `.txt` file with a `Counter`, skips any file that is not valid UTF-8, and reports which files it skipped and why.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from collections import Counter
+from pathlib import Path
+
+texts = Path("p9_files") / "texts"
+texts.mkdir(parents=True, exist_ok=True)
+(texts / "a.txt").write_text("the model learns\nthe data\n", encoding="utf-8")
+(texts / "b.txt").write_text("data beats a clever model\n", encoding="utf-8")
+(texts / "c.txt").write_bytes("café au lait".encode("latin-1"))   # not UTF-8
+(texts / "notes.md").write_text("not a text file for this count", encoding="utf-8")
+
+def count_words(folder):
+    total, skipped = Counter(), []
+    for path in sorted(folder.glob("*.txt")):
+        try:
+            words = path.read_text(encoding="utf-8").lower().split()
+        except UnicodeDecodeError as err:
+            skipped.append(f"{path.name} (byte {err.start} is not UTF-8)")
+            continue
+        print(f"{path.name}: {len(words)} words")
+        total.update(words)
+    return total, skipped
+
+total, skipped = count_words(texts)
+print("most common:", total.most_common(3))
+print("skipped:", skipped)
+```
+
+In Latin-1, "é" is the single byte 233, which can never start a character in UTF-8, so decoding fails at byte 3. `glob("*.txt")` leaves the `.md` file out. In our run `a.txt` and `b.txt` had 5 words each, the most common were "the", "model" and "data" with 2 each, and `c.txt` was skipped because byte 3 is not UTF-8.
+
+</details>
+</div>
+
+## Summary
+
+- Open files with `with open(path, mode, encoding="utf-8")`. `"w"` empties a file, `"a"` adds to it, `"b"` reads and writes bytes. `with` closes the file on every path out of the block, because the file object is a context manager.
+- `pathlib.Path` joins paths with `/`, gives `.name`, `.stem`, `.suffix` and `.parent`, reads and writes small files in one call, and finds files with `glob`. Relative paths are relative to the current working directory.
+- Use the `csv` module, never `split(",")`, and convert the strings it returns. Use `json` for nested data, remembering that keys come back as strings and tuples as lists.
+- An exception travels up the calls until an `except` matches its type or a parent type. `else` runs when nothing failed, `finally` always runs. Catch narrowly, where you can do something useful, and let other errors stop the program.
+- Raise built-in errors with clear messages, define an exception family for your own program, and use `raise ... from err` to keep the original cause.
+- `import` checks `sys.modules`, then searches `sys.path` in order, runs the first match once and caches it. A folder with `__init__.py` is a package, and `if __name__ == "__main__":` marks code that runs only when the file is run directly.
