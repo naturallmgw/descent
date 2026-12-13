@@ -248,16 +248,15 @@ list_us, set_us = [], []
 for n in sizes:
     items = list(range(n))
     as_set = set(items)
-    lookups = 200
     t0 = time.perf_counter()
-    for _ in range(lookups):
+    for _ in range(200):
         -1 in items                           # worst case: not there, so every item is checked
     t1 = time.perf_counter()
-    for _ in range(lookups):
+    for _ in range(100_000):                  # a set lookup is so quick that it takes many to time
         -1 in as_set
     t2 = time.perf_counter()
-    list_us.append((t1 - t0) / lookups * 1e6)
-    set_us.append((t2 - t1) / lookups * 1e6)
+    list_us.append((t1 - t0) / 200 * 1e6)
+    set_us.append((t2 - t1) / 100_000 * 1e6)
     print(f"n = {n:>7,}: list {list_us[-1]:9.2f} µs per lookup, set {set_us[-1]:6.3f} µs")
 
 fig, ax = plt.subplots(figsize=(8, 3.4))
@@ -270,7 +269,7 @@ plt.tight_layout(); plt.show()
 
 </Run>
 
-Each lookup searches for `-1`, which is never there, so the list has to check every item: the worst case. In our run on a laptop, the list took about 4 µs per lookup at 1,000 items and about 450 µs at 100,000, roughly in proportion to the size. The set stayed around 0.03 µs whatever the size. In the browser both are a few times slower, but the shape is the same. On the log–log plot, the list is a straight line rising with slope 1 and the set is flat.
+Each lookup searches for `-1`, which is never there, so the list has to check every item: the worst case. In our run on a laptop, the list took about 4 µs per lookup at 1,000 items and about 400 µs at 100,000, roughly in proportion to the size. The set stayed around 0.03 µs whatever the size. The cell times 100,000 set lookups but only 200 list searches, because a single set lookup is too quick for the clock to measure. In the browser both are a few times slower, but the shape is the same. On the log–log plot, the list is a straight line rising with slope 1 and the set is flat.
 
 At 100,000 items the set is about ten thousand times faster. That is the difference between a data-cleaning script that finishes at once and one that runs for an hour.
 
