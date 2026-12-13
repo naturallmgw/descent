@@ -264,7 +264,7 @@ print(f"words only (logistic regression):   test accuracy {acc(lr_words.predict(
 def label_propagation(A_hat, y, train, K, steps=20):           # graph only: spread the known labels along links
     F = np.zeros((len(y), K)); F[train, y[train]] = 1; F0 = F.copy()
     for _ in range(steps): F = A_hat @ F; F[train] = F0[train]
-    return F.argmax(1)
+    return F.round(9).argmax(1)                                 # round so exact ties break the same way everywhere
 print(f"links only (label propagation):     test accuracy {acc(label_propagation(Ahc, yc, train, 5), test):.1%}")
 
 t0 = time.time(); pc = train_gcn(Ahc, Xc, yc, train, h=32, steps=200, lr=0.01)
@@ -404,7 +404,7 @@ plt.tight_layout(); plt.show()
 
 Each graph comes from one of three random processes. Erdős–Rényi graphs place edges completely at random. Barabási–Albert graphs grow by attaching new nodes preferentially to nodes that already have many links, which makes hubs. Watts–Strogatz graphs start from a ring in which each node is joined to its 4 nearest neighbours and rewire each edge with probability 0.1, a "small world" of local clusters with a few shortcuts. Every graph has between 20 and 40 nodes and exactly $2m - 4$ edges for $m$ nodes (4 random edges are removed from each small-world graph to make this true), so counting nodes and edges tells you nothing, and the baseline that uses only those counts gets 38.7% of the 150 test graphs, close to the 33% of guessing.
 
-The network has no node features either: every node starts with the number 1, so everything it learns comes from the shape. Each of the three layers sums over a node and its neighbours (scaled by ¼), as in GIN, and the readout averages every layer's node vectors over the graph. `batch` builds the block-diagonal matrix that lets one multiplication process 30 graphs at once. The gradient check agrees to $4 \times 10^{-9}$. After 30 passes over the 450 training graphs, the GNN classifies 92.0% of the test graphs correctly. Every small-world graph is recognised. Ten of the 12 mistakes are hub graphs taken for random ones, the pair whose degree patterns overlap most. Training takes about a minute in the browser.
+The network has no node features either: every node starts with the number 1, so everything it learns comes from the shape. Each of the three layers sums over a node and its neighbours (scaled by ¼), as in GIN, and the readout averages every layer's node vectors over the graph. `batch` builds the block-diagonal matrix that lets one multiplication process 30 graphs at once. The gradient check agrees to $4 \times 10^{-9}$. After 30 passes over the 450 training graphs, the GNN classifies 92.0% of the test graphs correctly. Every small-world graph is recognised. Ten of the 12 mistakes are hub graphs taken for random ones, the pair whose degree patterns overlap most. Training takes about two minutes in the browser.
 ## <span class="sec-tag">PyTorch</span>A GCN with a sparse matrix
 
 PyTorch is not available in the browser, so this is for your own computer (`pip install torch`). It rebuilds the citation network of cell 3, with the same random choices, but stores the graph the way graph libraries do: as a list of edges, turned into a sparse matrix so that multiplying by $\hat A$ costs time proportional to the number of edges. The model multiplies by the weights before the adjacency, which is cheaper when the features are wider than the hidden layer. Libraries such as PyTorch Geometric provide this layer ready-made as `GCNConv`, along with GraphSAGE, GAT, GIN and many others.
