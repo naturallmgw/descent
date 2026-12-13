@@ -873,7 +873,7 @@ for old, new, what in mutants:
     (work / "stats_tools.py").write_text(original.replace(old, new))
     caught = quietly("-q", "-x", "test_suite.py") != 0
     print(f"  {'caught  ' if caught else 'SURVIVED'} {what}")
-(work / "stats_tools.py").write_text(original)
+_ = (work / "stats_tools.py").write_text(original)   # put the real file back
 ```
 
 </Run>
@@ -1147,7 +1147,7 @@ for what, (old, new) in mutants.items():
     (folder / "folds.py").write_text(code.replace(old, new))
     status, last = run("-x")
     print(f"{what:>14}: {'caught' if status else 'SURVIVED'}")
-(folder / "folds.py").write_text(code)
+_ = (folder / "folds.py").write_text(code)   # put the real file back
 ```
 
 Stacking two `parametrize` decorators runs every combination: 5 values of n times 3 values of k gives 15 items, of which two (n = 2 with k = 3 and k = 5) are skipped because k cannot be bigger than n. With the determinism test and three bad-input cases, that is 17 passed and 2 skipped. Each planted bug breaks a different property, and each is caught by a different test: losing an index breaks the partition check, an unshuffled or fixed-seed split breaks the seed test, the hand-written split puts all the leftover indices in the last fold and breaks the size check, and accepting k = 1 breaks the bad-input test. In our run all five were caught. Property tests like these are what the `hypothesis` library automates: it generates many inputs for you and, when one fails, shrinks it to the smallest failing example.
