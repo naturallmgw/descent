@@ -1,6 +1,28 @@
 from style import *
 import numpy as np
-exec(open('/tmp/codetest/d4/proto.py').read().split('def run')[0])
+# ravine
+def f(p): return 0.5*(p[0]**2 + 50*p[1]**2)
+def g(p): return np.array([p[0], 50*p[1]])
+class SGD:
+    def __init__(s, lr, momentum=0): s.lr, s.m, s.v = lr, momentum, None
+    def step(s, p, g):
+        if s.v is None: s.v=[np.zeros_like(x) for x in p]
+        for x, gi, v in zip(p, g, s.v):
+            v *= s.m; v += gi; x -= s.lr*v
+class RMSProp:
+    def __init__(s, lr, beta=0.9, eps=1e-8): s.lr,s.b,s.eps,s.s=lr,beta,eps,None
+    def step(s,p,g):
+        if s.s is None: s.s=[np.zeros_like(x) for x in p]
+        for x,gi,sq in zip(p,g,s.s):
+            sq*=s.b; sq+=(1-s.b)*gi**2; x-=s.lr*gi/(np.sqrt(sq)+s.eps)
+class Adam:
+    def __init__(s, lr, b1=0.9, b2=0.999, eps=1e-8): s.lr,s.b1,s.b2,s.eps,s.m,s.v,s.t=lr,b1,b2,eps,None,None,0
+    def step(s,p,g):
+        if s.m is None: s.m=[np.zeros_like(x) for x in p]; s.v=[np.zeros_like(x) for x in p]
+        s.t+=1
+        for x,gi,m,v in zip(p,g,s.m,s.v):
+            m*=s.b1; m+=(1-s.b1)*gi; v*=s.b2; v+=(1-s.b2)*gi**2
+            mh=m/(1-s.b1**s.t); vh=v/(1-s.b2**s.t); x-=s.lr*mh/(np.sqrt(vh)+s.eps)
 def run(opt, steps=60, start=(-9.0, 1.0)):
     p=[np.array(start)]; path=[p[0].copy()]
     for k in range(steps):

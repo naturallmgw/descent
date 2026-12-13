@@ -1,0 +1,455 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Training deep networks
+module: d5
+meta: About 70 minutes · Initialisation (Xavier, He), vanishing and exploding gradients, batch norm, layer norm, gradient clipping · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'A network with two layers trains almost no matter what you do. A network with twenty layers usually does not train at all, unless the weights start at the right size and the signal is kept at a sensible scale on the way through. This lesson shows why depth breaks training, measures the failure layer by layer, and fixes it three ways: careful initialisation, normalisation layers and gradient clipping.'
+next: { href: 'lessons/regularisation/', label: 'Next lesson: Regularisation' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Twenty multiplications in a row
+
+<Fig name="d5-signal" wide caption="<b>What happens to numbers in a 20-layer network at the start of training.</b> Left: the spread of each layer's inputs as random data passes forward. With weights too small the signal dies within a few layers; slightly too large and it grows without limit; Xavier initialisation for tanh and He initialisation for ReLU keep it roughly steady. Right: the size of each layer's weight gradient on the way back. With sigmoid, the first layer's gradient is about a trillion times smaller than the last one's, so the early layers never learn." />
+
+Every layer multiplies the signal by a weight matrix and squashes it with an activation. Twenty layers means twenty multiplications in a row, forwards and again backwards. If each one shrinks the numbers by a factor of 0.5, the result is $0.5^{20} \approx 10^{-6}$; if each grows them by 1.5, it is $1.5^{20} \approx 3{,}000$. Deep networks only train when each layer keeps the scale close to 1, and the tools in this lesson are all ways of arranging that.
+
+## <span class="sec-tag">The theory</span>Why depth breaks training
+
+### Forward: keeping the variance steady
+
+Take one layer, $z = W h$, with $n$ inputs, weights drawn independently with mean 0 and variance $\sigma_w^2$, and inputs independent of the weights. Each $z_j$ is a sum of $n$ terms, so
+
+$$
+\operatorname{Var}(z_j) = n\, \sigma_w^2\, \mathbb E[h^2].
+$$
+
+The next layer's input is $h = \phi(z)$ for the activation $\phi$. For **tanh**, which is close to the identity near zero, $\mathbb E[h^2] \approx \operatorname{Var}(z)$, so the variance stays the same from layer to layer when $n \sigma_w^2 = 1$, that is $\sigma_w = 1/\sqrt{n}$. This is **Xavier** (or Glorot) initialisation; Glorot and Bengio's version averages the fan-in and fan-out, $\sigma_w^2 = 2/(n_\text{in} + n_\text{out})$, to balance the forward and backward passes. For **ReLU**, half the inputs are set to zero, so $\mathbb E[h^2] = \tfrac12 \operatorname{Var}(z)$ and the weights must be twice as large in variance: $\sigma_w = \sqrt{2/n}$. That is **He** (or Kaiming) initialisation.
+
+Using Xavier with ReLU halves the variance at every layer, so after 20 layers the signal is $2^{-10} \approx 10^{-3}$ of its starting size in standard deviation. Using a fixed small value such as 0.01 is far worse.
+
+### Backward: vanishing and exploding gradients
+
+Backpropagation (D2) multiplies the gradient by each layer's Jacobian on the way back: by $W^\top$ and by the activation's slope $\phi'(z)$. The gradient reaching layer 1 is a product of about 20 such factors. The sigmoid's slope is at most 0.25, and it is much smaller wherever the neuron is saturated, so even with perfect weights the gradient shrinks by at least 4 per layer: $0.25^{20} \approx 10^{-12}$. This is the **vanishing gradient problem**, and it is why deep networks were thought to be untrainable until the late 2000s. ReLU's slope is exactly 1 wherever it is active, which is one big reason it replaced the sigmoid.
+
+The opposite, **exploding gradients**, happens when the factors are larger than 1: weights slightly too big, or a recurrent network (D10) multiplying by the same matrix at every time step. A gradient of size 1,000 times a learning rate of 0.01 is a step of 10, which throws the weights somewhere useless or overflows to `NaN`.
+
+<Callout kind="core" title="The rule behind all of it">
+Keep every layer's output, and every layer's gradient, at roughly the same scale as its input. Good initialisation arranges that at the start of training; normalisation layers keep arranging it during training; clipping is a safety net for when it fails anyway; residual connections (D8) give the gradient a path that skips the multiplications altogether.
+</Callout>
+
+## <span class="sec-tag">The theory</span>Normalisation layers
+
+### Batch normalisation
+
+Initialisation only fixes the scale at step 0; as the weights change, the scale of each layer's output drifts. **Batch normalisation** (Ioffe and Szegedy, 2015) re-standardises it at every step. For each feature $j$, over the $B$ examples in the mini-batch:
+
+$$
+\mu_j = \frac1B \sum_i z_{ij}, \qquad \sigma_j^2 = \frac1B \sum_i (z_{ij} - \mu_j)^2, \qquad
+\hat z_{ij} = \frac{z_{ij} - \mu_j}{\sqrt{\sigma_j^2 + \epsilon}}, \qquad y_{ij} = \gamma_j \hat z_{ij} + \beta_j .
+$$
+
+$\gamma$ and $\beta$ are learned, so the layer can still choose any scale and shift it likes; what it loses is the ability to drift there by accident. The layer usually sits between the linear layer and the activation.
+
+At test time there may be only one example, so there is no batch to average over. During training the layer keeps **running averages** of $\mu$ and $\sigma^2$ and uses those at test time. In PyTorch, `model.train()` and `model.eval()` switch between the two, and forgetting `model.eval()` is a classic bug.
+
+Why it helps is still debated. The original paper's explanation, reducing "internal covariate shift", has not held up well; later work points to a smoother loss surface, which tolerates larger learning rates. Whatever the reason, the effects are clear: deep networks train, higher learning rates work, and initialisation matters much less. Its weakness is that each example's output depends on the others in its batch, which breaks down with very small batches and is awkward for sequences.
+
+### Layer normalisation
+
+**Layer normalisation** computes the same statistics over the features of each example instead of over the batch:
+
+$$
+\mu_i = \frac1d \sum_j z_{ij}, \qquad \sigma_i^2 = \frac1d \sum_j (z_{ij} - \mu_i)^2 .
+$$
+
+No example depends on any other, training and test behave identically, and batch size does not matter. That makes it the standard in transformers (D12) and recurrent networks. Convolutional networks for images mostly use batch norm, or group norm when batches are small.
+
+## <span class="sec-tag">The theory</span>Gradient clipping
+
+**Clipping by global norm** treats all gradients as one long vector $g$ and shrinks it if it is too long:
+
+$$
+g \leftarrow g \cdot \min\!\left(1, \frac{c}{\lVert g \rVert}\right).
+$$
+
+The direction is unchanged; only the step size is capped. It costs almost nothing and is standard for recurrent networks and transformers, where a single unusual batch can produce a huge gradient. It treats the symptom, not the cause: if the gradients are always enormous, fix the initialisation or the learning rate instead.
+
+## <span class="sec-tag">The code</span>Breaking and fixing a deep network
+
+<Run title="1. A signal passing through 20 layers">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+rng = np.random.default_rng(0)
+x = rng.normal(0, 1, (1000, 256))                     # 1,000 inputs with 256 features, spread 1
+acts = {"tanh": np.tanh, "relu": lambda z: np.maximum(0, z)}
+
+def spreads(act, std, layers=20, width=256):
+    r = np.random.default_rng(1); h = x; out = []
+    for _ in range(layers):
+        z = h @ r.normal(0, std, (width, width))      # random weights, no training
+        out.append(z.std()); h = acts[act](z)
+    return np.array(out)
+
+n = 256
+print("std of z at layer          1        2        5       10       20")
+for name, act, std in [("tanh, std 1", "tanh", 1.0), ("tanh, std 0.01", "tanh", 0.01),
+                       ("tanh, Xavier", "tanh", np.sqrt(1 / n)), ("ReLU, Xavier", "relu", np.sqrt(1 / n)),
+                       ("ReLU, He", "relu", np.sqrt(2 / n)), ("ReLU, std 0.1", "relu", 0.1)]:
+    s = spreads(act, std)
+    print(f"{name:16s}" + "".join(f"{s[k]:9.2g}" for k in (0, 1, 4, 9, 19)))
+```
+
+</Run>
+
+Each row is one initialisation, with no training at all. With tanh and weights of spread 1, the inputs to each layer have a spread of 16: almost every neuron sits on the flat part of tanh, outputting $\pm 1$ with a slope near zero. With spread 0.01 the signal dies, to about $10^{-16}$ by layer 20. Xavier keeps tanh networks alive (the spread falls slowly, from 1 to 0.16, because tanh is a little below the identity). For ReLU, Xavier is not enough: the spread halves in variance at each layer and is down to 0.001 by layer 20, while He keeps it between 1.4 and 1.1. Weights with a spread of 0.1 instead of He's $\sqrt{2/256} \approx 0.088$ is only 13% too big, yet the signal grows to 13 by layer 20.
+
+<Run title="2. A deep network built from layers">
+
+```python
+class Linear:
+    def __init__(self, n_in, n_out, std, rng):
+        self.params = [rng.normal(0, std, (n_in, n_out)), np.zeros(n_out)]
+    def forward(self, x, train=True):
+        self.x = x; return x @ self.params[0] + self.params[1]
+    def backward(self, g):
+        self.grads = [self.x.T @ g, g.sum(0)]; return g @ self.params[0].T
+
+class Activation:
+    funcs = {"relu":    (lambda z: np.maximum(0, z), lambda z, h: (z > 0) * 1.0),
+             "tanh":    (np.tanh, lambda z, h: 1 - h**2),
+             "sigmoid": (lambda z: 1 / (1 + np.exp(-z)), lambda z, h: h * (1 - h))}
+    def __init__(self, name): self.f, self.df = self.funcs[name]; self.params = []
+    def forward(self, z, train=True):
+        self.z, self.h = z, self.f(z); return self.h
+    def backward(self, g):
+        self.grads = []; return g * self.df(self.z, self.h)
+
+class Sequential:
+    def __init__(self, *layers): self.layers = layers
+    def forward(self, x, train=True):
+        for layer in self.layers: x = layer.forward(x, train)
+        return x
+    def backward(self, g):
+        for layer in reversed(self.layers): g = layer.backward(g)
+    def params(self): return [p for l in self.layers for p in l.params]
+    def grads(self):  return [g for l in self.layers for g in l.grads]
+
+INIT = {"xavier": lambda n: np.sqrt(1 / n), "he": lambda n: np.sqrt(2 / n), "small": lambda n: 0.01}
+def deep_net(depth=20, width=64, act="relu", init="he", norm=None, seed=0):
+    rng = np.random.default_rng(seed); layers = []; n_in = 64
+    for _ in range(depth):
+        layers.append(Linear(n_in, width, INIT[init](n_in), rng))
+        if norm: layers.append(norm(width))           # a normalisation layer, from cell 4 on
+        layers.append(Activation(act)); n_in = width
+    layers.append(Linear(n_in, 10, np.sqrt(1 / n_in), rng))
+    return Sequential(*layers)
+
+from sklearn.datasets import load_digits
+digits = load_digits()
+X = (digits.data - digits.data.mean(0)) / (digits.data.std(0) + 1e-8); y = digits.target
+perm = np.random.default_rng(0).permutation(len(X)); tr, va = perm[:1400], perm[1400:]
+
+def softmax(z):
+    e = np.exp(z - z.max(1, keepdims=True)); return e / e.sum(1, keepdims=True)
+def loss_and_backward(net, xb, yb):
+    p = softmax(net.forward(xb)); n = len(yb)
+    g = p.copy(); g[np.arange(n), yb] -= 1
+    net.backward(g / n)
+    return -np.log(p[np.arange(n), yb] + 1e-12).mean()
+
+def weight_grad_sizes(net):
+    loss_and_backward(net, X[tr[:64]], y[tr[:64]])
+    return [np.linalg.norm(l.grads[0]) for l in net.layers if isinstance(l, Linear)]
+
+print("gradient size at layer      1        5       10       15       21 (output)")
+for name, kw in [("sigmoid, Xavier", dict(act="sigmoid", init="xavier")),
+                 ("tanh, Xavier", dict(act="tanh", init="xavier")),
+                 ("ReLU, small", dict(act="relu", init="small")),
+                 ("ReLU, He", dict(act="relu", init="he"))]:
+    g = weight_grad_sizes(deep_net(**kw))
+    print(f"{name:16s}" + "".join(f"{g[k]:9.1e}" for k in (0, 4, 9, 14, 20)))
+```
+
+</Run>
+
+The network is built from small layer objects, each with `forward` and `backward`, the same design PyTorch uses (D3). The table shows the gradient that reaches each layer's weights on the first batch of digits, for a network of 20 hidden layers of 64 units.
+
+With sigmoid, the first layer receives a gradient of $4 \times 10^{-13}$ while the output layer receives 0.83: the vanishing gradient, almost exactly the $0.25^{20}$ predicted above. A ReLU network with weights of spread 0.01 is even worse, $10^{-24}$, because both the forward signal and the backward gradient shrink. Tanh with Xavier and ReLU with He deliver gradients of similar size to every layer, between 0.2 and 0.6.
+
+<Run title="3. Training 20 layers: the failure and the first fix">
+
+```python
+def evaluate(net, idx):
+    return (net.forward(X[idx], train=False).argmax(1) == y[idx]).mean()
+
+def train(net, lr=0.01, momentum=0.9, epochs=10, clip=None, seed=0, report=(1, 5, 10)):
+    r = np.random.default_rng(seed); vel = [np.zeros_like(p) for p in net.params()]; accs = []
+    for epoch in range(1, epochs + 1):
+        order = r.permutation(tr)
+        for s in range(0, len(order), 64):
+            b = order[s:s + 64]
+            loss = loss_and_backward(net, X[b], y[b]); grads = net.grads()
+            if clip:                                  # rescale if the whole gradient is longer than clip
+                total = np.sqrt(sum((g**2).sum() for g in grads))
+                if total > clip: grads = [g * clip / total for g in grads]
+            for p, g, v in zip(net.params(), grads, vel):
+                v *= momentum; v += g; p -= lr * v
+        accs.append(evaluate(net, va))
+    return accs
+
+for name, kw in [("sigmoid, Xavier", dict(act="sigmoid", init="xavier")),
+                 ("tanh, Xavier", dict(act="tanh", init="xavier")),
+                 ("ReLU, He", dict(act="relu", init="he"))]:
+    accs = train(deep_net(**kw))
+    print(f"{name:16s} validation accuracy after epochs 1, 5, 10:", "  ".join(f"{accs[e - 1]:.1%}" for e in (1, 5, 10)))
+```
+
+</Run>
+
+The sigmoid network does not learn at all: 7.6% after 10 epochs is no better than always guessing one digit. Only the last layer gets a usable gradient, and on its own it cannot undo 20 layers of random squashing. Change the activation and the initialisation, and nothing else, and the same 20-layer network learns: 97.0% with tanh and Xavier, 89.4% with ReLU and He, which trains more slowly here.
+
+<Run title="4. Batch normalisation from scratch">
+
+```python
+class BatchNorm:
+    def __init__(self, n, momentum=0.1, eps=1e-5):
+        self.params = [np.ones(n), np.zeros(n)]       # gamma (scale) and beta (shift), learned
+        self.run_mean, self.run_var = np.zeros(n), np.ones(n)
+        self.m, self.eps = momentum, eps
+    def forward(self, z, train=True):
+        if train:                                     # statistics of this mini-batch
+            mean, var = z.mean(0), z.var(0)
+            self.run_mean += self.m * (mean - self.run_mean)
+            self.run_var += self.m * (var - self.run_var)
+        else:                                         # at test time: the running averages
+            mean, var = self.run_mean, self.run_var
+        self.std = np.sqrt(var + self.eps); self.zh = (z - mean) / self.std
+        return self.params[0] * self.zh + self.params[1]
+    def backward(self, g):
+        self.grads = [(g * self.zh).sum(0), g.sum(0)]
+        gh = g * self.params[0]                       # gradient through the normalisation itself
+        return (gh - gh.mean(0) - self.zh * (gh * self.zh).mean(0)) / self.std
+
+# check the backward pass against finite differences
+net = deep_net(depth=3, width=8, act="tanh", init="xavier", norm=BatchNorm, seed=3)
+xb, yb = X[:16], y[:16]
+loss_and_backward(net, xb, yb); W = net.layers[3].params[0]; analytic = net.layers[3].grads[0][1, 2]
+W[1, 2] += 1e-6; up = loss_and_backward(net, xb, yb); W[1, 2] -= 2e-6; down = loss_and_backward(net, xb, yb); W[1, 2] += 1e-6
+print(f"gradient check: backprop {analytic:.8f}, finite difference {(up - down) / 2e-6:.8f}")
+
+g = weight_grad_sizes(deep_net(act="sigmoid", init="xavier", norm=BatchNorm))
+print("sigmoid + batch norm, gradient size at layers 1, 10, 21:", "  ".join(f"{g[k]:.1e}" for k in (0, 9, 20)))
+for name, kw in [("sigmoid, Xavier + BN", dict(act="sigmoid", init="xavier")),
+                 ("ReLU, He + BN", dict(act="relu", init="he")),
+                 ("ReLU, small + BN", dict(act="relu", init="small"))]:
+    accs = train(deep_net(norm=BatchNorm, **kw), lr=0.03)
+    print(f"{name:21s} validation accuracy after epochs 1, 5, 10:", "  ".join(f"{accs[e - 1]:.1%}" for e in (1, 5, 10)))
+```
+
+</Run>
+
+The gradient check agrees with finite differences to all eight decimals, so the backward formula, the least obvious line in this lesson, is right. With batch norm between each linear layer and its activation, the sigmoid network's first layer now gets a gradient of 0.62 instead of $4 \times 10^{-13}$, because every layer's inputs are pulled back to mean 0 and spread 1, where the sigmoid's slope is largest.
+
+The results: the sigmoid network that learned nothing reaches 95.0%; ReLU with He reaches 93.5% at a learning rate three times higher; and even the hopeless start with weights of 0.01 now trains, to 85.4%. The accuracy after the first epoch is strangely low for all three, around 10%, although the training is going well; Exercise 2 finds out why.
+
+<Run title="5. Batch norm versus layer norm">
+
+```python
+class LayerNorm(BatchNorm):                           # same maths, statistics over each example's features
+    def forward(self, z, train=True):
+        mean, var = z.mean(1, keepdims=True), z.var(1, keepdims=True)
+        self.std = np.sqrt(var + self.eps); self.zh = (z - mean) / self.std
+        return self.params[0] * self.zh + self.params[1]
+    def backward(self, g):
+        self.grads = [(g * self.zh).sum(0), g.sum(0)]
+        gh = g * self.params[0]
+        return (gh - gh.mean(1, keepdims=True) - self.zh * (gh * self.zh).mean(1, keepdims=True)) / self.std
+
+r = np.random.default_rng(5)
+z = r.normal(3, 2, (64, 8))                           # 64 examples, 8 features
+bn, ln = BatchNorm(8), LayerNorm(8)
+a = bn.forward(z); b = ln.forward(z)
+print("batch norm: each feature (column) has mean", a.mean(0)[:3].round(3), "and std", a.std(0)[:3].round(3))
+print("layer norm: each example (row) has mean   ", b.mean(1)[:3].round(3), "and std", b.std(1)[:3].round(3))
+
+# the same example, normalised inside two different batches
+first = z[:1]
+other_batch = np.vstack([first, r.normal(6, 2, (15, 8))])
+print("example 0 after BN in batch A:", bn.forward(z[:16])[0, :3].round(2), " in batch B:", bn.forward(other_batch)[0, :3].round(2))
+print("example 0 after LN in batch A:", ln.forward(z[:16])[0, :3].round(2), " in batch B:", ln.forward(other_batch)[0, :3].round(2))
+
+accs = train(deep_net(act="tanh", init="xavier", norm=LayerNorm), lr=0.01)
+print("tanh, Xavier + LN validation accuracy after epochs 1, 5, 10:", "  ".join(f"{accs[e - 1]:.1%}" for e in (1, 5, 10)))
+```
+
+</Run>
+
+The first two lines show the two layers normalising in different directions: batch norm makes every feature (column) have mean 0 and spread 1 across the batch, layer norm does the same for every example (row) across its features. The next two show what that means in practice. Put the same example in a different batch and batch norm gives it a different output, because the batch's statistics changed; layer norm gives exactly the same output. A tanh network with layer norm trains to 95.0%.
+
+<Run title="6. Exploding gradients and clipping">
+
+```python
+def too_large_net(factor=1.3):
+    net = deep_net(act="relu", init="he")
+    for layer in net.layers[:-1]:
+        if isinstance(layer, Linear): layer.params[0] *= factor        # every weight 30% too big
+    return net
+
+g = weight_grad_sizes(too_large_net())
+print("weights 1.3 × He: gradient size at layers 1, 10, 21:", "  ".join(f"{g[k]:.1e}" for k in (0, 9, 20)))
+with np.errstate(all="ignore"):
+    for clip in (None, 5.0):
+        accs = train(too_large_net(), clip=clip)
+        label = "no clipping" if clip is None else f"clip at {clip}"
+        print(f"{label:12s} validation accuracy after epochs 1, 5, 10:", "  ".join(f"{accs[e - 1]:.1%}" for e in (1, 5, 10)))
+```
+
+</Run>
+
+Weights just 30% larger than He's make the gradient about 150 at every layer instead of about 0.5. Without clipping, the first steps throw the weights so far that the outputs overflow, and the network ends up predicting one class: 10.8%, and it never recovers. Clipping the total gradient length at 5 keeps every step bounded and the network trains, to 75.3% after 10 epochs. That is still well short of the 89.4% from simply starting with the right weights: clipping kept the run alive, but the cause was the initialisation.
+
+## <span class="sec-tag">The code</span>The same in PyTorch
+
+For your own computer (`pip install torch scikit-learn`). PyTorch's `nn.Linear` uses its own default initialisation (a uniform distribution with spread about $1/\sqrt{3n}$), so for deep networks you set it explicitly with `nn.init`. Normalisation layers are `nn.BatchNorm1d` (`BatchNorm2d` for images) and `nn.LayerNorm`, and `clip_grad_norm_` clips between `backward()` and `step()`.
+
+```python
+import torch
+from torch import nn
+from torch.utils.data import TensorDataset, DataLoader
+from sklearn.datasets import load_digits
+
+digits = load_digits()
+X = torch.tensor(digits.data, dtype=torch.float32); X = (X - X.mean(0)) / (X.std(0) + 1e-8)
+y = torch.tensor(digits.target)
+perm = torch.randperm(len(X), generator=torch.Generator().manual_seed(0))
+train_ds = TensorDataset(X[perm[:1400]], y[perm[:1400]]); Xva, yva = X[perm[1400:]], y[perm[1400:]]
+
+def deep_net(depth=20, width=64, act=nn.ReLU, init="he", norm=None):
+    layers, n_in = [], 64
+    for _ in range(depth):
+        lin = nn.Linear(n_in, width)
+        if init == "he": nn.init.kaiming_normal_(lin.weight, nonlinearity="relu")
+        elif init == "xavier": nn.init.xavier_normal_(lin.weight, gain=nn.init.calculate_gain("tanh"))
+        nn.init.zeros_(lin.bias)
+        layers += [lin] + ([norm(width)] if norm else []) + [act()]
+        n_in = width
+    return nn.Sequential(*layers, nn.Linear(n_in, 10))
+
+def train(model, lr=0.01, epochs=10, clip=None, seed=0):
+    torch.manual_seed(seed)
+    loader = DataLoader(train_ds, batch_size=64, shuffle=True)
+    opt = torch.optim.SGD(model.parameters(), lr=lr, momentum=0.9)
+    for epoch in range(epochs):
+        model.train()                                   # batch norm uses batch statistics
+        for xb, yb in loader:
+            loss = nn.functional.cross_entropy(model(xb), yb)
+            opt.zero_grad(); loss.backward()
+            if clip: nn.utils.clip_grad_norm_(model.parameters(), clip)
+            opt.step()
+    model.eval()                                        # batch norm switches to running averages
+    with torch.no_grad():
+        return (model(Xva).argmax(1) == yva).float().mean().item()
+
+torch.manual_seed(0)
+runs = {
+    "sigmoid, Xavier":          (lambda: deep_net(act=nn.Sigmoid, init="xavier"), 0.01),
+    "tanh, Xavier":             (lambda: deep_net(act=nn.Tanh, init="xavier"), 0.01),
+    "ReLU, He":                 (lambda: deep_net(act=nn.ReLU, init="he"), 0.01),
+    "ReLU, He + BatchNorm":     (lambda: deep_net(act=nn.ReLU, init="he", norm=nn.BatchNorm1d), 0.03),
+    "tanh, Xavier + LayerNorm": (lambda: deep_net(act=nn.Tanh, init="xavier", norm=nn.LayerNorm), 0.01),
+}
+for name, (make, lr) in runs.items():
+    print(f"{name:25s} lr {lr}: validation accuracy after 10 epochs {train(make(), lr=lr, clip=5.0):.1%}")
+```
+
+The pattern matches the NumPy version: the sigmoid network stays at chance, tanh with Xavier and ReLU with He train to about 90% in 10 epochs, and normalisation does better still (91.2% with batch norm, 94.0% with layer norm). The exact numbers differ because PyTorch's Xavier for tanh uses a gain of 5/3, the random split differs, and the runs are short; what carries over is which networks train and which do not.
+
+<Callout kind="warn" title="train() and eval()">
+Batch norm (and dropout, D6) behave differently in the two modes. Call `model.eval()` before validating or predicting, and `model.train()` before training again. Forgetting it gives results that depend on the batch size and on which examples happen to share a batch.
+</Callout>
+
+## Check yourself
+
+<div class="quiz" data-q="deeptrain"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Find He's constant yourself
+
+Using `spreads` from cell 1, try ReLU networks whose weights have spread $c/\sqrt{n}$ for $c$ = 1, 1.2, 1.4, $\sqrt 2$, 1.6 and 2. Which $c$ keeps the signal steady over 20 layers, and why?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+print("c      std of z at layer 20 (ReLU, weights with std c / sqrt(n))")
+for c in (1.0, 1.2, 1.4, np.sqrt(2), 1.6, 2.0):
+    print(f"{c:.3f}  {spreads('relu', c / np.sqrt(256))[-1]:.3g}")
+```
+
+</details>
+
+Only $c$ close to $\sqrt 2 \approx 1.414$ keeps the spread near 1 after 20 layers (1.08). At $c = 1.2$ it has fallen to 0.04, and at $c = 1.6$ it has grown to 13; at $c = 2$ it passes 1,000. The reason is the factor $\tfrac12$ from ReLU: the variance is multiplied by $c^2/2$ at every layer, which is 1 only when $c^2 = 2$. Any other $c$ is raised to the 20th power.
+
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>The puzzling first epoch
+
+In cell 4 every batch-norm network scored around 10% after the first epoch, then jumped to 70–95% by epoch 5. Evaluate a sigmoid batch-norm network after one epoch twice: once with the running averages (`train=False`) and once with the validation set's own statistics (`train=True`). What is going on?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+net = deep_net(act="sigmoid", init="xavier", norm=BatchNorm)
+train(net, lr=0.03, epochs=1)
+running = (net.forward(X[va], train=False).argmax(1) == y[va]).mean()
+batch = (net.forward(X[va], train=True).argmax(1) == y[va]).mean()
+print(f"after 1 epoch: {running:.1%} with the running averages, {batch:.1%} with the validation batch's own statistics")
+print("weight still on the starting values after 22 updates:", f"{0.9**22:.3f}")
+```
+
+</details>
+
+With its own statistics the network already scores 75.6%, so the weights are fine; it is the running averages that are wrong. They start at mean 0 and variance 1 and move only 10% of the way towards each batch's statistics, so after 22 batches about 10% of their value ($0.9^{22} \approx 0.098$) still comes from those arbitrary starting values. With 20 layers, those small errors compound. After a few more epochs the averages catch up. In practice this means that very short training runs, or evaluating a model right after changing the data, can give misleading results with batch norm.
+
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Is deeper better?
+
+With ReLU, He initialisation and batch norm, train networks with 1, 2, 5, 10, 20 and 40 hidden layers for 10 epochs at learning rate 0.03. Does depth help on this dataset?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for depth in (1, 2, 5, 10, 20, 40):
+    accs = train(deep_net(depth=depth, act="relu", init="he", norm=BatchNorm), lr=0.03)
+    print(f"{depth:2d} hidden layers: validation accuracy {accs[-1]:.1%}")
+```
+
+</details>
+
+Not here: 1 to 10 layers all land at 97–98%, 20 layers drops to 93.5%, and 40 layers manages only 33.8%, even with good initialisation and batch norm. The digits are a simple problem, so extra depth adds nothing to what the network can represent but makes it harder to optimise. This was the state of the art before 2015: networks beyond about 20 layers got worse, not better, even on their training data. The fix that made 100- and 1,000-layer networks trainable is the **residual connection**, $h_{l+1} = h_l + f(h_l)$, which gives the gradient a direct path through every layer. It is the core of D8.
+
+</div>
+
+## Summary
+
+- Each layer multiplies the signal forwards and the gradient backwards, so in a deep network small per-layer factors compound into **vanishing** or **exploding** values.
+- **Initialise** so that each layer keeps the variance: Xavier, $\sigma_w = 1/\sqrt n$, for tanh; He, $\sigma_w = \sqrt{2/n}$, for ReLU. A fixed small value such as 0.01 kills deep networks.
+- **Sigmoid** slopes are at most 0.25, so gradients through many sigmoid layers vanish; ReLU, with slope 1 where active, does not have this problem.
+- **Batch norm** standardises each feature over the mini-batch and learns a scale $\gamma$ and shift $\beta$; it uses running averages at test time, so switch modes with `train()` and `eval()`.
+- **Layer norm** standardises each example over its features; it ignores the batch, and it is the standard in transformers.
+- **Clip the global gradient norm** as a safety net against occasional huge gradients, but fix the cause if they are always huge. Beyond about 20 layers, plain networks need **residual connections** (D8).

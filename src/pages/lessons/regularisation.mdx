@@ -1,0 +1,407 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Regularisation
+module: d6
+meta: About 70 minutes · Overfitting, early stopping, weight decay, dropout, data augmentation, label smoothing · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'A neural network has enough parameters to memorise its training set, mistakes and all. Regularisation is everything you do to make it learn the pattern instead of the examples. This lesson trains a network on 300 handwritten digits, almost a third of them mislabelled, watches it memorise the bad labels, and then tries five standard defences, measuring what each one actually buys.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Learning, then memorising
+
+<Fig name="d6-curves" wide caption="<b>A network trained on 300 digits, 85 of them with the wrong label.</b> Left: without regularisation (orange) validation accuracy peaks at about 86% after 10 epochs and then slides to 77% while training accuracy on the given labels climbs to 100%: the network is learning the wrong labels by heart. With dropout (blue) training accuracy stays near the dotted line, where a model that learned only the real pattern would sit, and validation accuracy holds. Right: the validation loss shows the same story; early stopping keeps the weights from its lowest point." />
+
+Every model in this lesson has about 26,000 weights and sees only 300 examples, so it can fit anything, including labels that are simply wrong. That is the normal situation in deep learning: networks are far larger than their datasets, real labels contain mistakes, and the training loss alone cannot tell you when learning has turned into memorising. Only data the model never trains on can.
+
+## <span class="sec-tag">The theory</span>Five ways to fit less
+
+Overfitting means the model has learned details of the training set that do not hold in general (L6). Each technique below limits that in a different way.
+
+### 1. Early stopping
+
+Neural networks learn the broad, simple patterns first and the quirks of individual examples later. So the simplest regulariser is to stop in between: evaluate on a validation set after every epoch, remember the weights with the lowest validation loss, and stop once it has not improved for a set number of epochs (the **patience**). It costs nothing and almost always helps. The catch is that you are now choosing the model by its validation score, so the validation score is slightly optimistic; report a separate test set.
+
+### 2. Weight decay
+
+Weight decay pulls every weight towards zero at every step, $w \leftarrow w - \eta\lambda w$. With plain SGD it is identical to adding the L2 penalty $\tfrac{\lambda}{2}\lVert w\rVert^2$ to the loss, the ridge penalty of L3; with Adam, use the decoupled form, AdamW (D4). Small weights make a smoother function, which cannot bend sharply enough to pass through every individual mislabelled point. $\lambda$ is a hyperparameter: too little does nothing, too much stops the model fitting even the real pattern. Biases are usually not decayed.
+
+### 3. Dropout
+
+During training, **dropout** sets each hidden unit to zero with probability $p$, a fresh random choice for every example and every step:
+
+$$
+\tilde h = \frac{m \odot h}{1 - p}, \qquad m_j \sim \text{Bernoulli}(1-p).
+$$
+
+Dividing by $1 - p$ ("inverted dropout") keeps the expected activation the same, so at test time dropout is simply switched off and nothing needs rescaling. Because any unit may vanish, no unit can rely on a particular partner, and the network has to spread what it knows across many units, which makes it harder to dedicate a few units to memorising one odd example. Another view: each step trains a different random sub-network, and the full network at test time behaves like an average of all of them. Typical values are $p = 0.1$ to $0.5$; transformers use about 0.1.
+
+### 4. Data augmentation
+
+The best regulariser is more data. **Augmentation** makes more from what you have by applying changes that should not change the label: for photos, small shifts, crops, flips, rotations, colour changes; for audio, noise and speed changes; for text, swapping in synonyms or back-translating. The model then has to learn that those changes do not matter, which is exactly the invariance you want. The changes must be label-preserving: flipping a 6 upside down makes a 9.
+
+### 5. Label smoothing
+
+Cross-entropy with one-hot targets rewards pushing the true class's probability all the way to 1, which means pushing the logits apart without limit. **Label smoothing** replaces the target with
+
+$$
+y_k = (1 - \varepsilon)\,[k = t] + \frac{\varepsilon}{K},
+$$
+
+so with $\varepsilon = 0.1$ and $K = 10$ classes the target is 0.91 for the right class and 0.01 for each other one. The model is never asked to be completely certain, which tends to make its probabilities more honest and slightly helps accuracy on large image and language models.
+
+<Callout kind="core" title="Regularisation trades training fit for generalisation">
+Every technique here makes the training accuracy worse on purpose. That is the sign it is working. Judge it only on data the model has not trained on, and expect it to matter most when data is scarce or noisy; with plenty of clean data, a network may need almost none.
+</Callout>
+
+## <span class="sec-tag">The code</span>Memorising, and five defences
+
+The training function below has a switch for each technique, so every cell can turn one on and compare. The validation and test labels are clean, so their accuracy measures how well the network learned real digits.
+
+<Run title="1. A network that memorises bad labels">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+digits = load_digits()
+images, labels = digits.images / 16, digits.target.copy()
+perm = np.random.default_rng(0).permutation(len(labels))
+tr, va, te = perm[:300], perm[300:800], perm[800:]          # 300 to train, 500 to validate, 997 to test
+true_train = labels[tr].copy()
+r = np.random.default_rng(1)
+relabel = r.random(len(tr)) < 0.3
+labels[tr[relabel]] = r.integers(0, 10, relabel.sum())       # careless labelling: some labels now wrong
+wrong = labels[tr] != true_train
+print(f"{wrong.sum()} of 300 training labels are wrong ({wrong.mean():.0%}); validation and test labels are clean")
+
+def softmax(z):
+    e = np.exp(z - z.max(1, keepdims=True)); return e / e.sum(1, keepdims=True)
+def init(seed, sizes=(64, 128, 128, 10)):
+    r = np.random.default_rng(seed)
+    return [a for n_in, n_out in zip(sizes[:-1], sizes[1:])
+            for a in (r.normal(0, np.sqrt(2 / n_in), (n_in, n_out)), np.zeros(n_out))]
+def predict(P, x):                                            # no dropout at prediction time
+    h = x.reshape(len(x), -1)
+    for i in range(0, len(P) - 2, 2): h = np.maximum(0, h @ P[i] + P[i + 1])
+    return softmax(h @ P[-2] + P[-1])
+
+def loss_and_grads(P, x, t, drop=0.0, smooth=0.0, rng=None):
+    h = x.reshape(len(x), -1); inputs, cache = [h], []
+    for i in range(0, len(P) - 2, 2):
+        z = h @ P[i] + P[i + 1]; h = np.maximum(0, z)
+        mask = (rng.random(h.shape) > drop) / (1 - drop) if drop > 0 else None   # dropout (cell 4)
+        if mask is not None: h = h * mask
+        cache.append((z, mask)); inputs.append(h)
+    p = softmax(h @ P[-2] + P[-1]); n = len(t)
+    target = np.full((n, 10), smooth / 10); target[np.arange(n), t] += 1 - smooth  # smoothing (cell 6)
+    loss = -(target * np.log(p + 1e-12)).sum(1).mean()
+    dz = (p - target) / n; G = [None] * len(P)
+    for i in range(len(P) - 2, -1, -2):
+        G[i], G[i + 1] = inputs[i // 2].T @ dz, dz.sum(0)
+        if i > 0:
+            z, mask = cache[i // 2 - 1]
+            dh = dz @ P[i].T
+            if mask is not None: dh = dh * mask
+            dz = dh * (z > 0)
+    return loss, G
+
+def accuracy(P, idx, x=None):
+    return (predict(P, images[idx] if x is None else x).argmax(1) == labels[idx]).mean()
+def val_loss(P):
+    p = predict(P, images[va]); return -np.log(p[np.arange(len(va)), labels[va]] + 1e-12).mean()
+
+def train(epochs=100, lr=1e-3, wd=0.0, drop=0.0, augment=None, smooth=0.0, patience=None, seed=0):
+    P = init(seed); r = np.random.default_rng(seed)
+    m = [np.zeros_like(p) for p in P]; v = [np.zeros_like(p) for p in P]; step = 0
+    hist, best = [], (np.inf, None, 0)
+    for epoch in range(1, epochs + 1):
+        order = r.permutation(tr)
+        for s in range(0, len(order), 32):
+            b = order[s:s + 32]; xb = images[b] if augment is None else augment(images[b], r)
+            _, G = loss_and_grads(P, xb, labels[b], drop, smooth, r); step += 1
+            for i, (p, g, mi, vi) in enumerate(zip(P, G, m, v)):         # AdamW
+                if wd and i % 2 == 0: p -= lr * wd * p                     # decoupled weight decay (cell 3)
+                mi *= 0.9; mi += 0.1 * g; vi *= 0.999; vi += 0.001 * g * g
+                p -= lr * (mi / (1 - 0.9**step)) / (np.sqrt(vi / (1 - 0.999**step)) + 1e-8)
+        hist.append((accuracy(P, tr), accuracy(P, va), val_loss(P)))
+        if patience:                                                       # early stopping (cell 2)
+            if hist[-1][2] < best[0]: best = (hist[-1][2], [p.copy() for p in P], epoch)
+            elif epoch - best[2] >= patience: return np.array(hist), best[1], best[2]
+    return np.array(hist), P, epochs
+
+hist, P_base, _ = train()
+print("epoch  train acc (given labels)  val acc  val loss")
+for e in (1, 10, 25, 50, 100):
+    print(f"{e:5d}  {hist[e - 1, 0]:24.1%}  {hist[e - 1, 1]:7.1%}  {hist[e - 1, 2]:8.3f}")
+pred = predict(P_base, images[tr]).argmax(1)
+print(f"on the {wrong.sum()} mislabelled training images it predicts the wrong label {(pred[wrong] == labels[tr][wrong]).mean():.0%} of the time")
+print(f"test accuracy after 100 epochs: {accuracy(P_base, te):.1%}")
+
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 3.5))
+a1.plot(hist[:, 0], label="train (given labels)"); a1.plot(hist[:, 1], label="validation"); a1.set_title("accuracy"); a1.legend()
+a2.plot(hist[:, 2], color="C1"); a2.set_title("validation loss"); a1.set_xlabel("epoch"); a2.set_xlabel("epoch"); plt.show()
+```
+
+</Run>
+
+The training accuracy is measured against the labels the network was given, wrong ones included. A network that learned real digits perfectly and ignored the bad labels would score only about 72% on them, since 215 of the 300 labels are right. This one climbs past that point and reaches 99.7% by epoch 100: on the 85 mislabelled images it predicts the wrong label it was taught 99% of the time. Meanwhile validation accuracy peaks around epoch 10 at 85.8% and falls to 76.8%, and the validation loss is lowest at epoch 37 and rises after it. The test accuracy, 76.1%, is the cost of all that memorising.
+
+<Run title="2. Early stopping">
+
+```python
+hist_es, P_es, stopped = train(epochs=300, patience=10)
+best_epoch = hist_es[:, 2].argmin() + 1
+print(f"stopped at epoch {stopped + 10 if stopped < 300 else 300}, restored the weights from epoch {best_epoch}")
+print(f"validation loss {hist_es[best_epoch - 1, 2]:.3f} (against {hist[-1, 2]:.3f} after 100 epochs without stopping)")
+print(f"test accuracy {accuracy(P_es, te):.1%} (against {accuracy(P_base, te):.1%})")
+```
+
+</Run>
+
+The validation loss stopped improving after epoch 37, so after ten epochs of patience the run ends at epoch 47 and restores the weights from epoch 37. Test accuracy rises from 76.1% to 86.1%, ten points, for no extra computation; the run is even shorter. The only cost is the 500 validation examples set aside to decide when to stop.
+
+<Run title="3. Weight decay">
+
+```python
+def weight_size(P): return np.sqrt(sum((w**2).sum() for w in P[0::2]))
+print("weight decay   train acc   test acc   size of the weights")
+for wd in (0.0, 0.3, 1.0, 3.0):
+    h, P, _ = train(wd=wd)
+    print(f"{wd:12.1f}   {h[-1, 0]:8.1%}   {accuracy(P, te):8.1%}   {weight_size(P):8.1f}")
+```
+
+</Run>
+
+Each step of weight decay costs a little training accuracy and buys test accuracy. At $\lambda = 3$ the weights are less than a third of their undecayed size (8.7 against 29.1), the network can no longer fit the bad labels (71.0%, close to the 72% that the real pattern alone would give), and test accuracy reaches 85.8%. A small amount, 0.3, barely changes anything, which is why the value has to be tuned.
+
+<Run title="4. Dropout">
+
+```python
+r = np.random.default_rng(0)
+h = np.full(100_000, 2.0)                                     # one layer's activations, all equal to 2
+mask = (r.random(h.shape) > 0.5) / (1 - 0.5)                  # keep half, double the survivors
+print(f"kept {np.mean(mask > 0):.1%} of the units; mean activation {h.mean():.2f} before, {(h * mask).mean():.3f} after")
+
+for p in (0.2, 0.5):
+    h_d, P_d, _ = train(drop=p)
+    print(f"dropout {p}: train acc {h_d[-1, 0]:.1%}, best val acc {h_d[:, 1].max():.1%}, "
+          f"final val acc {h_d[-1, 1]:.1%}, test acc {accuracy(P_d, te):.1%}")
+```
+
+</Run>
+
+The first line checks the inverted scaling: half the units are dropped and the survivors doubled, so the mean activation is unchanged (2.00 before, 1.996 after). Dropout of 0.5 gives the best test accuracy so far, 88.6%, with training accuracy on the noisy labels down to 77.7%, just above the 72% that the real pattern alone would give, and validation accuracy no longer collapses: 87.4% at its best, 86.6% at the end. Dropout of 0.2 only slows the memorising down; by epoch 100 the network has fit 94.7% of the given labels and test accuracy is 81.6%.
+
+<Run title="5. Data augmentation">
+
+```python
+def shift_one_pixel(batch, rng):
+    """Move each 8x8 image up to one pixel in each direction, filling the gap with blank pixels."""
+    out = np.zeros_like(batch)
+    for k, img in enumerate(batch):
+        dy, dx = rng.integers(-1, 2, 2)
+        padded = np.pad(img, 1)
+        out[k] = padded[1 - dy:9 - dy, 1 - dx:9 - dx]
+    return out
+
+shifted_test = shift_one_pixel(images[te], np.random.default_rng(7))     # the same test digits, off-centre
+h_aug, P_aug, _ = train(augment=shift_one_pixel)
+print("                     test acc   test acc on off-centre digits")
+for name, P in [("no augmentation", P_base), ("shift augmentation", P_aug)]:
+    print(f"{name:20s} {accuracy(P, te):8.1%}   {accuracy(P, te, shifted_test):8.1%}")
+
+fig, axes = plt.subplots(1, 6, figsize=(9, 1.8))
+for ax, img in zip(axes, [images[tr[0]]] + list(shift_one_pixel(np.repeat(images[tr[:1]], 5, 0), np.random.default_rng(3)))):
+    ax.imshow(img, cmap="gray_r"); ax.axis("off")
+axes[0].set_title("original"); plt.show()
+```
+
+</Run>
+
+Shifting the training digits by up to one pixel lifts ordinary test accuracy from 76.1% to 85.3%. The second column is the more striking one. Real digits are not always centred, so the test images were shifted too, once each, by up to a pixel. The unaugmented network collapses to 29.1% on them: a one-pixel move on an 8×8 image changes most of its 64 inputs, and the network never saw one. The augmented network barely notices, at 84.8%. Augmentation teaches the model what should not matter, and nothing else in this lesson can do that.
+
+<Run title="6. Label smoothing, and putting it together">
+
+```python
+models = {"nothing": P_base, "early stopping": P_es}
+for name, kw in {"label smoothing 0.1":           dict(smooth=0.1),
+                 "dropout 0.5 + smoothing 0.1":   dict(drop=0.5, smooth=0.1),
+                 "dropout 0.3 + shifts + wd 0.3": dict(drop=0.3, augment=shift_one_pixel, wd=0.3),
+                 "dropout 0.5 + shifts":          dict(drop=0.5, augment=shift_one_pixel)}.items():
+    models[name] = train(**kw)[1]
+print("                               train acc   test acc   off-centre test acc")
+for name, P in models.items():
+    print(f"{name:30s} {accuracy(P, tr):8.1%}   {accuracy(P, te):8.1%}   {accuracy(P, te, shifted_test):8.1%}")
+```
+
+</Run>
+
+The table puts it together, with the rows from earlier cells for comparison:
+
+- **Label smoothing alone** does nothing for accuracy here (75.9%): the network still memorises, just less confidently. Exercise 3 shows what it does change.
+- **Dropout 0.5 with smoothing 0.1** is the best on centred test digits, 89.1%.
+- **Dropout 0.3, shifts and weight decay 0.3** is close behind at 87.4% and keeps 79.8% on off-centre digits; it is the best all-round choice.
+- **Dropout 0.5 with shifts** is too much at once: training accuracy falls to 62.3%, below what the real pattern alone would give, so the network is now underfitting and test accuracy drops to 81.4%.
+
+Regularisers combine, but their strengths add up, so when you stack several, each one usually needs to be weaker.
+
+## <span class="sec-tag">The code</span>The same in PyTorch
+
+For your own computer (`pip install torch scikit-learn`). Each technique is one argument or one line: `nn.Dropout(p)` as a layer, `weight_decay` in `torch.optim.AdamW`, `label_smoothing` in `nn.CrossEntropyLoss`, and augmentation as a function applied to each batch (for images, `torchvision.transforms` has dozens ready-made, such as `RandomCrop`, `RandomHorizontalFlip` and `ColorJitter`). Early stopping is a few lines in the loop.
+
+```python
+import torch
+from torch import nn
+from sklearn.datasets import load_digits
+import numpy as np
+
+digits = load_digits()
+images = torch.tensor(digits.images / 16, dtype=torch.float32).unsqueeze(1)   # (1797, 1, 8, 8)
+labels = torch.tensor(digits.target)
+perm = torch.tensor(np.random.default_rng(0).permutation(len(labels)))
+tr, va, te = perm[:300], perm[300:800], perm[800:]
+g = torch.Generator().manual_seed(1)
+relabel = torch.rand(300, generator=g) < 0.3
+noisy = labels.clone(); noisy[tr[relabel]] = torch.randint(0, 10, (int(relabel.sum()),), generator=g)
+
+def random_shift(x):                                    # data augmentation: move up to one pixel
+    dy, dx = torch.randint(-1, 2, (2,)).tolist()
+    padded = nn.functional.pad(x, (1, 1, 1, 1))
+    return padded[..., 1 - dy:9 - dy, 1 - dx:9 - dx]
+
+def make_model(p_drop):
+    return nn.Sequential(nn.Flatten(), nn.Linear(64, 128), nn.ReLU(), nn.Dropout(p_drop),
+                         nn.Linear(128, 128), nn.ReLU(), nn.Dropout(p_drop), nn.Linear(128, 10))
+
+def accuracy(model, idx):
+    model.eval()                                        # switches dropout off
+    with torch.no_grad():
+        return (model(images[idx]).argmax(1) == labels[idx]).float().mean().item()
+
+def train(p_drop=0.0, weight_decay=0.0, smoothing=0.0, augment=False, patience=None, epochs=100, seed=0):
+    torch.manual_seed(seed)
+    model = make_model(p_drop)
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=weight_decay)
+    loss_fn = nn.CrossEntropyLoss(label_smoothing=smoothing)
+    best, best_state, since_best = float("inf"), None, 0
+    for epoch in range(epochs):
+        model.train()                                   # switches dropout on
+        for b in tr[torch.randperm(len(tr))].split(32):
+            x = images[b]
+            if augment: x = torch.stack([random_shift(img) for img in x])
+            loss = loss_fn(model(x), noisy[b])
+            opt.zero_grad(); loss.backward(); opt.step()
+        if patience:                                    # early stopping on validation loss
+            model.eval()
+            with torch.no_grad(): v = nn.functional.cross_entropy(model(images[va]), labels[va]).item()
+            if v < best: best, best_state, since_best = v, {k: t.clone() for k, t in model.state_dict().items()}, 0
+            else:
+                since_best += 1
+                if since_best >= patience: break
+    if best_state: model.load_state_dict(best_state)
+    return accuracy(model, te)
+
+for name, kw in [("nothing", {}), ("early stopping", dict(patience=10, epochs=300)),
+                 ("weight decay 3", dict(weight_decay=3.0)), ("dropout 0.5", dict(p_drop=0.5)),
+                 ("shifts", dict(augment=True)), ("dropout 0.5 + smoothing 0.1", dict(p_drop=0.5, smoothing=0.1))]:
+    print(f"{name:28s} test accuracy {train(**kw):.1%}")
+```
+
+All five defences lift test accuracy from 70% to between 84% and 87%. The exact numbers differ from the NumPy runs because the random relabelling, the initialisation and the batch order differ, and with only 300 noisy training examples a few points either way is normal; run several seeds before trusting a difference of one or two points. Notice the `model.train()` and `model.eval()` calls: they are what switch dropout on and off.
+
+## Check yourself
+
+<div class="quiz" data-q="regular"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>When there is nothing to fix
+
+Put the correct training labels back and train with and without dropout 0.5. How large is the gap between training and test accuracy now, and does dropout still help?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+noisy = labels[tr].copy()
+labels[tr] = true_train                                       # put the correct labels back
+for name, kw in [("no regularisation", {}), ("dropout 0.5", dict(drop=0.5))]:
+    h, P, _ = train(**kw)
+    print(f"clean labels, {name:17s}: train acc {h[-1, 0]:.1%}, test acc {accuracy(P, te):.1%}")
+labels[tr] = noisy                                            # and the noisy ones again, for the other exercises
+```
+
+</details>
+
+With clean labels the network reaches 100% training accuracy and 95.9% test accuracy without any regularisation, and dropout changes nothing that matters (95.5%). The labels here are all right, so fitting them perfectly is not harmful, and a network this size, trained with Adam for 100 epochs, already generalises well on clean digits. Regularisation is not a free improvement to add everywhere; it pays off when the data is scarce, noisy or different from what the model will meet, as in the cells above.
+
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Forgetting to switch dropout off
+
+Take a network trained with dropout 0.5 and predict the test set with dropout still on, as happens when you forget `model.eval()`. Do it five times. Then average the probabilities from 30 such noisy passes.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def predict_with_dropout(P, x, drop, rng):                    # the bug: dropout still on at test time
+    h = x.reshape(len(x), -1)
+    for i in range(0, len(P) - 2, 2):
+        h = np.maximum(0, h @ P[i] + P[i + 1]) * (rng.random((len(x), P[i].shape[1])) > drop) / (1 - drop)
+    return softmax(h @ P[-2] + P[-1])
+
+P_drop = train(drop=0.5)[1]
+rng = np.random.default_rng(0)
+once = [(predict_with_dropout(P_drop, images[te], 0.5, rng).argmax(1) == labels[te]).mean() for _ in range(5)]
+avg = np.mean([predict_with_dropout(P_drop, images[te], 0.5, rng) for _ in range(30)], axis=0)
+print(f"dropout off (correct):      {accuracy(P_drop, te):.1%}")
+print(f"dropout left on, 5 tries:   {', '.join(f'{a:.1%}' for a in once)}")
+print(f"average of 30 noisy passes: {(avg.argmax(1) == labels[te]).mean():.1%}")
+```
+
+</details>
+
+With dropout left on, accuracy falls from 88.6% to between 72.8% and 77.0%, and it changes on every run, because each pass uses a different random half of the network. That instability is the giveaway for this bug. Averaging 30 noisy passes recovers 87.7%, close to the correct answer, which is the averaging view of dropout from the theory. Doing this on purpose is called **Monte Carlo dropout**; the spread between the passes is a cheap estimate of how unsure the model is.
+
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>What label smoothing changes
+
+Label smoothing did not raise accuracy in cell 6. Compare the models' confidence instead: the mean top probability on test digits they get right and on ones they get wrong, and the number of wrong answers given with over 99% confidence.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+for name in ("nothing", "label smoothing 0.1", "dropout 0.5 + smoothing 0.1"):
+    p = predict(models[name], images[te]); pred = p.argmax(1); conf = p.max(1)
+    right = pred == labels[te]
+    print(f"{name:28s} mean confidence when right {conf[right].mean():.2f}, when wrong {conf[~right].mean():.2f}, "
+          f"wrong answers given with over 99% confidence: {(conf[~right] > 0.99).sum()}")
+```
+
+</details>
+
+Without smoothing, the network is 62% confident on average even when it is wrong, and two of its mistakes come with over 99% confidence. With smoothing 0.1 its confidence on mistakes drops to 48% and no mistake is above 99%; with dropout as well, it drops to 36%. The accuracy barely moved, but the probabilities became more honest: a wrong answer now looks less sure than a right one by a wider margin. That matters whenever the probabilities are used, for example to decide which predictions a person should check (L18 on calibration).
+
+</div>
+
+## Summary
+
+- Large networks can **memorise** their training set, including wrong labels; only held-out data shows when learning has turned into memorising.
+- **Early stopping** keeps the weights with the best validation loss; it is free and almost always worth doing.
+- **Weight decay** shrinks weights towards zero for a smoother function; use **AdamW** with Adam, and tune $\lambda$.
+- **Dropout** zeroes random units during training and is switched off at test time; inverted scaling keeps the expected activation unchanged. Call `model.eval()` before predicting.
+- **Data augmentation** creates label-preserving variations, which teaches the model what should not matter; it is the only defence here that helped on off-centre digits.
+- **Label smoothing** makes targets slightly less than certain, giving more honest probabilities.
+- Regularisers **combine**, but too much at once underfits; when you stack them, make each one weaker.
