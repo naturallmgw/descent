@@ -212,7 +212,7 @@ print("first value:", next(lazy))
 
 </Run>
 
-The list of a million squares takes megabytes before you use a single value, while the generator takes a couple of hundred bytes, however long the range. The exact sizes depend on the computer: in our run on a 64-bit laptop the list took 8,448,728 bytes. In the browser, Python is a 32-bit program, so pointers are half the size and the list is about half as big. Both give the same sum.
+The list of a million squares takes megabytes before you use a single value, while the generator takes a hundred or two bytes, however long the range. The exact sizes depend on the computer: in our run on a 64-bit laptop the list took 8,448,728 bytes. In the browser, Python is a 32-bit program, so pointers are half the size and both numbers come out about half as big, roughly 4.2 MB and 104 bytes. Both give the same sum.
 
 `next` asks a generator for one value at a time. Once it is used up, it stays empty: the second `list(gen)` is `[]`. The `noisy` example shows the laziness directly. Making the generator prints nothing; only asking for the first value runs `noisy(0)`, and `noisy(1)` and `noisy(2)` never run at all.
 
