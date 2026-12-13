@@ -1,0 +1,535 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Functions
+module: p7
+meta: About 55 minutes · Calls and scope explained · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'A function gives a piece of work a name, so you can run it again with different inputs and stop thinking about how it works inside. This lesson covers how to define and call functions, every kind of parameter, where Python looks up names, docstrings and type hints, and recursion, and ends with a small statistics library that later lessons test and package.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Inside a function
+
+<Fig name="p7-functions" wide caption="<b>Left:</b> the parts of a function. The <code>def</code> line names it and lists its parameters; the docstring says what it does; names made inside are local to each call; <code>return</code> sends a value back. A call binds arguments to parameters, by position or by name. <b>Right:</b> when code uses a name, Python looks in the local scope first, then in any enclosing function, then in the module, then among the built-ins, and uses the first one it finds." />
+
+Three ideas carry this lesson:
+
+1. **A function is a named, reusable piece of work.** You give it inputs, called **arguments**, and it gives back one value with `return`. Inside, it can be as complicated as it needs; outside, only its name, its parameters and what it returns matter.
+2. **Each call gets its own local names.** Names made inside a function exist only during that call and cannot clash with names elsewhere. Python finds a name by looking outward through the scopes: local, enclosing, global, built-in.
+3. **Arguments are passed by assignment.** A parameter is a new name for the object the caller passed. If the object is mutable, such as a list, changes made through the parameter are seen by the caller.
+
+## <span class="sec-tag">The theory</span>Defining and calling functions
+
+### def and return
+
+```python
+def area(width, height):
+    """Return the area of a rectangle."""
+    return width * height
+```
+
+`def` creates a function object and binds it to a name, just as `=` binds a value. The names in brackets are the **parameters**. Calling `area(3, 4)` binds `width` to 3 and `height` to 4, runs the body, and the call evaluates to the value after `return`. A `return` ends the call at once, even inside a loop. A function that reaches its end without a `return` gives back `None`. To give back several values, return a tuple and unpack it: `low, high = min_max(values)`.
+
+Because a function is an object, you can assign it to another name, put it in a list or pass it to another function: `sorted(names, key=len)` passes the built-in `len` so that `sorted` can call it. Module P12 builds on this.
+
+### Parameters and arguments
+
+| Kind | Written as | Called as |
+| --- | --- | --- |
+| Positional or keyword | `def f(a, b)` | `f(1, 2)` or `f(a=1, b=2)` or `f(1, b=2)` |
+| With a default | `def f(a, b=10)` | `f(1)` or `f(1, 20)` |
+| Any number of positional | `def f(*args)` | `f(1, 2, 3)`; inside, `args` is a tuple |
+| Any number of keyword | `def f(**kwargs)` | `f(x=1, y=2)`; inside, `kwargs` is a dict |
+| Keyword-only | `def f(a, *, flag=False)` | `f(1, flag=True)`; names after `*` must be given by name |
+| Positional-only | `def f(a, b, /)` | `f(1, 2)`; names before `/` cannot be given by name |
+
+Keyword arguments make calls readable, `price(1000, discount=0.1)`, and let you skip defaults you do not want to change. Keyword-only parameters force that readability for options whose meaning would be unclear from a bare number. At the call, `*` and `**` work the other way: `f(*items)` spreads a list into positional arguments and `f(**options)` spreads a dictionary into keyword arguments.
+
+<Callout kind="warn">
+
+Default values are worked out **once**, when the `def` runs, not at each call. A mutable default such as `def add(item, basket=[])` is therefore one list shared by every call that uses the default, and it keeps growing. Use `None` as the default and make a new list inside: `if basket is None: basket = []`.
+
+</Callout>
+
+### Passing by assignment
+
+When you call `f(data)`, the parameter inside `f` becomes a second name for the same object `data` names. Two consequences follow, and they are the same rules as in module P3:
+
+- **Mutating** the object, `numbers.append(4)` or `numbers[0] = 9`, changes the object the caller sees.
+- **Rebinding** the parameter, `numbers = [0, 0]`, only points the local name at a new object; the caller's name is untouched.
+
+A function that changes its argument should say so in its docstring. Most functions are easier to trust if they leave their inputs alone and return a new value.
+
+### Scope and the LEGB rule
+
+A **scope** is a region of code with its own names. Each call of a function has a fresh **local** scope. When code uses a name, Python searches four scopes in order and takes the first match:
+
+| | Scope | Holds |
+| --- | --- | --- |
+| L | Local | Names assigned in the current function call, including its parameters |
+| E | Enclosing | Names in any function that the current one is defined inside |
+| G | Global | Names assigned at the top level of the module (the file) |
+| B | Built-in | `len`, `print`, `range` and the other built-ins |
+
+The rule that surprises people: if a function **assigns** to a name anywhere in its body, that name is local for the whole function. So `counter += 1` inside a function, with `counter` defined outside, raises `UnboundLocalError`, because the read happens before the local name has a value. `global counter` says "this name means the module's"; `nonlocal count` says "the enclosing function's". Use them rarely: a function that returns a value is easier to follow than one that changes names outside itself.
+
+Assigning a name that a built-in uses, such as `list = [1, 2]` or `sum = 0`, hides the built-in in that scope. It is legal and a common source of confusing errors later.
+
+### Docstrings and type hints
+
+A **docstring** is a string written as the first line of the body. `help(f)` and editors show it. Say what the function does, what each parameter means and what it returns.
+
+**Type hints** say what types the parameters and result are meant to have: `def bmi(weight_kg: float, height_m: float) -> float:`. Python stores them in `f.__annotations__` but does not check them when the code runs. Editors and tools such as mypy (module P13) read them to catch mistakes before the code runs.
+
+### Recursion
+
+A function may call itself. Each call gets its own local names, so `factorial(4)` calling `factorial(3)` does not overwrite `n`. A recursive function needs a **base case** that returns without calling itself, and every other case must move towards it. Python keeps a frame for each unfinished call and refuses to go deeper than a limit, usually 1,000, raising `RecursionError`. For deep problems, a loop is safer; recursion shines on naturally nested data, such as folders inside folders or the trees of module L10.
+
+<Callout kind="core">
+
+A call creates a **frame**: a small object holding the function's local names and the point it has reached. Frames sit on a **call stack**. A call pushes a new frame; a `return` pops it and hands the value to the frame below. A traceback is a printout of that stack at the moment of an error, read from the bottom up. CPython stores a function's local names in a fixed array, found by position rather than by a dictionary lookup, which is one reason code runs a little faster inside a function than at the top level of a script.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Functions in practice
+
+Run the cells in order; later cells use names from earlier ones.
+
+<Run title="1. def, return and None">
+
+```python
+def area(width, height):
+    """Return the area of a rectangle."""
+    return width * height
+
+print(area(3, 4), area(2.5, 2))
+
+def greet(name):
+    print("Hello,", name)          # no return statement
+
+result = greet("Mitu")
+print("greet returned", result)
+
+def divide(a, b):
+    if b == 0:
+        return None                # a return ends the function at once
+    return a / b
+print(divide(7, 2), divide(7, 0))
+
+shape = area                       # a function is an object like any other
+print(shape(5, 6), shape.__name__, shape.__doc__)
+help(area)
+```
+
+</Run>
+
+`area` takes two arguments and returns their product. `greet` has no `return`, so calling it gives `None` after it prints. `divide` shows that `return` ends the call at once: for `b == 0` the second `return` is never reached.
+
+A function is an object. `shape = area` gives the same function a second name, and its name and docstring travel with it. `help` prints the signature and the docstring, which is why every function worth keeping should have one.
+
+<Run title="2. Positional, keyword and default arguments">
+
+```python
+def price(amount, tax_rate=0.15, discount=0.0):
+    return round(amount * (1 - discount) * (1 + tax_rate), 2)
+
+print(price(1000))                          # both defaults
+print(price(1000, 0.05))                    # positional
+print(price(1000, discount=0.1))            # keyword: skip tax_rate
+print(price(discount=0.1, amount=1000))     # keywords in any order
+
+def connect(host, port=5432, *, timeout=10):    # after *, keyword-only
+    return f"{host}:{port} (timeout {timeout}s)"
+print(connect("db.local", timeout=3))
+
+def power(base, exponent, /):                   # before /, positional-only
+    return base ** exponent
+print(power(2, 10))
+
+for bad in ["price()", "price(1000, rate=0.05)", "connect('db', 5432, 3)", "power(base=2, exponent=3)"]:
+    try:
+        eval(bad)
+    except TypeError as err:
+        print(f"{bad:28} TypeError: {err}")
+```
+
+</Run>
+
+`price` has one required parameter and two with defaults. Arguments can be given by position, by name, or both, and names can come in any order; `discount=0.1` skips `tax_rate`, which keeps its default. 1000 less 10 percent is 900, and 15 percent tax makes 1035.
+
+After `*`, parameters are keyword-only, so `connect("db", 5432, 3)` is refused: a bare `3` would not say it means a timeout. Before `/`, parameters are positional-only. The error messages name exactly what went wrong; read them before searching the web.
+
+<Run title="3. *args and **kwargs">
+
+```python
+def total(*numbers):                   # any number of positional arguments
+    print("numbers is", numbers)
+    return sum(numbers)
+print(total(), total(4), total(1, 2, 3))
+
+def describe(name, **details):         # any number of keyword arguments
+    extras = ", ".join(f"{k}={v}" for k, v in details.items())
+    return f"{name} ({extras})" if extras else name
+print(describe("Ayesha"))
+print(describe("Ayesha", city="Dhaka", year=3))
+
+def log(message, *args, level="INFO", **context):
+    print(f"[{level}] {message.format(*args)} {context}")
+log("loaded {} rows in {:.2f} s", 1200, 0.347, level="DEBUG", file="data.csv")
+
+values = [3, 1, 4]
+options = {"tax_rate": 0.05, "discount": 0.2}
+print(total(*values), price(1000, **options))   # unpack at the call
+```
+
+</Run>
+
+`*numbers` collects every positional argument into a tuple, which is empty when there are none, so `total()` returns 0. `**details` collects keyword arguments into a dictionary. `log` uses both, plus a keyword-only `level` between them.
+
+The last line uses the stars the other way round: `*values` spreads a list into separate positional arguments, and `**options` spreads a dictionary into keyword arguments, so `price(1000, **options)` means `price(1000, tax_rate=0.05, discount=0.2)`, which is 840.
+
+<Run title="4. The mutable default trap, and passing by assignment">
+
+```python
+def add_item(item, basket=[]):             # the bug: one list, made once
+    basket.append(item)
+    return basket
+
+print(add_item("rice"))
+print(add_item("tea"))                     # surprise: rice is still there
+print(add_item.__defaults__)
+
+def add_item_fixed(item, basket=None):     # the fix: make a new list each call
+    if basket is None:
+        basket = []
+    basket.append(item)
+    return basket
+
+print(add_item_fixed("rice"), add_item_fixed("tea"))
+
+def double_all(numbers):
+    for i in range(len(numbers)):
+        numbers[i] *= 2                    # changes the caller's list
+
+def rebind(numbers):
+    numbers = [0, 0, 0]                    # only changes the local name
+
+data = [1, 2, 3]
+double_all(data); print("after double_all:", data)
+rebind(data); print("after rebind:   ", data)
+```
+
+</Run>
+
+The default list in `add_item` is made once, when `def` runs, and stored in `add_item.__defaults__`. Every call that uses the default appends to that same list, so the second call still contains rice. The fixed version uses `None` and makes a new list inside each call.
+
+`double_all` mutates the list it was given, and the caller sees the change because both names refer to one list. `rebind` only points its local name at a new list; `data` outside is untouched.
+
+<Run title="5. Scope: local, enclosing, global, built-in">
+
+```python
+x = "global x"
+
+def outer():
+    x = "enclosing x"
+    def inner():
+        x = "local x"
+        print("inner sees:", x)
+    inner()
+    print("outer sees:", x)
+
+outer()
+print("module sees:", x)
+print("len comes from builtins:", len)
+
+counter = 0
+def bump_wrong():
+    try:
+        counter += 1                       # assignment makes counter local here
+    except UnboundLocalError as err:
+        print("UnboundLocalError:", err)
+
+def bump_right():
+    global counter
+    counter += 1
+
+bump_wrong(); bump_right(); bump_right()
+print("counter =", counter)
+
+def make_counter():
+    count = 0
+    def step():
+        nonlocal count                     # the enclosing function's name
+        count += 1
+        return count
+    return step
+
+tick = make_counter()
+print(tick(), tick(), tick())
+```
+
+</Run>
+
+Each function has its own `x`, so the three prints show three different objects, found by the LEGB search starting where each `print` runs. `len` is found in the last scope, the built-ins.
+
+`bump_wrong` assigns to `counter`, which makes `counter` local to the whole function, so reading it in `counter += 1` fails with `UnboundLocalError`. `global counter` fixes it. `make_counter` returns an inner function that keeps using its enclosing `count`; `nonlocal` lets it change that name, so each call to `tick` counts up. That pattern, a function that remembers values from where it was made, is a **closure**, the subject of module P12.
+
+<Run title="6. Docstrings and type hints">
+
+```python
+import inspect
+
+def bmi(weight_kg: float, height_m: float, *, digits: int = 1) -> float:
+    """Body-mass index: weight divided by height squared.
+
+    Args:
+        weight_kg: weight in kilograms.
+        height_m: height in metres.
+        digits: how many decimals to keep.
+
+    Returns:
+        The BMI, rounded.
+    """
+    return round(weight_kg / height_m ** 2, digits)
+
+print(bmi(68, 1.72))
+print(inspect.signature(bmi))
+print(bmi.__annotations__)
+print(bmi.__doc__.splitlines()[0])
+print("Hints are not checked when the code runs, so a string gets through:")
+try:
+    bmi("68", 1.72)
+except TypeError as err:
+    print("TypeError:", err)
+```
+
+</Run>
+
+`inspect.signature` shows the parameters, defaults and hints, and `__annotations__` holds the hints as a dictionary. A BMI of 68 kg at 1.72 m is 23.0.
+
+The hints say `weight_kg` should be a float, but nothing enforces it: passing the string `"68"` gets into the function and only fails at the division. Type hints are for readers and for checking tools that run before the program does.
+
+<Run title="7. Recursion">
+
+```python
+def factorial(n):
+    """n! = n × (n − 1) × ... × 1, written recursively."""
+    if n <= 1:                     # the base case stops the recursion
+        return 1
+    return n * factorial(n - 1)
+
+print([factorial(n) for n in range(8)])
+
+def show_calls(n, depth=0):
+    print("  " * depth + f"factorial({n})")
+    if n <= 1:
+        return 1
+    result = n * show_calls(n - 1, depth + 1)
+    print("  " * depth + f"= {result}")
+    return result
+show_calls(4)
+
+import sys
+print("recursion limit:", sys.getrecursionlimit())
+try:
+    factorial(100_000)
+except RecursionError as err:
+    print("RecursionError:", err)
+```
+
+</Run>
+
+`factorial` calls itself on a smaller number until it reaches the base case, `n <= 1`. `show_calls` prints each call indented by its depth: four calls go down, then the results come back up, each frame multiplying the answer from the frame below.
+
+Python refuses to nest calls without limit. Asking for `factorial(100_000)` would need 100,000 frames at once, so it stops at the recursion limit with `RecursionError` instead of running out of memory. A loop computes the same factorial with no limit.
+
+<Run title="8. Project: a small statistics library">
+
+```python
+import math
+import random
+import statistics
+from collections import Counter
+import matplotlib.pyplot as plt
+
+def mean(xs):
+    """Arithmetic mean: the sum divided by the count."""
+    if not xs:
+        raise ValueError("mean of an empty list")
+    return sum(xs) / len(xs)
+
+def median(xs):
+    """The middle value; the average of the two middle values for an even count."""
+    s = sorted(xs)
+    n = len(s)
+    if n == 0:
+        raise ValueError("median of an empty list")
+    mid = n // 2
+    return s[mid] if n % 2 == 1 else (s[mid - 1] + s[mid]) / 2
+
+def modes(xs):
+    """Every value that appears most often."""
+    counts = Counter(xs)
+    top = max(counts.values())
+    return [x for x, c in counts.items() if c == top]
+
+def variance(xs, *, sample=True):
+    """Average squared distance from the mean; divide by n - 1 for a sample."""
+    m = mean(xs)
+    squares = sum((x - m) ** 2 for x in xs)
+    return squares / (len(xs) - 1 if sample else len(xs))
+
+def stdev(xs, *, sample=True):
+    return math.sqrt(variance(xs, sample=sample))
+
+scores = [72, 85, 85, 90, 64, 78, 85, 91, 70, 78]
+print("mean", mean(scores), " median", median(scores), " modes", modes(scores))
+print(f"stdev {stdev(scores):.4f}  statistics module {statistics.stdev(scores):.4f}")
+print(f"population stdev {stdev(scores, sample=False):.4f}  statistics module {statistics.pstdev(scores):.4f}")
+
+random.seed(3)
+incomes = [round(random.lognormvariate(10.3, 0.6)) for _ in range(2000)]   # taka per month
+m, md = mean(incomes), median(incomes)
+print(f"incomes: mean {m:,.0f}, median {md:,.0f}, stdev {stdev(incomes):,.0f}")
+
+fig, ax = plt.subplots(figsize=(8, 3.4))
+ax.hist(incomes, bins=60, alpha=0.7)
+ax.axvline(m, color="C1", lw=2, label=f"mean {m:,.0f}")
+ax.axvline(md, color="C2", lw=2, ls="--", label=f"median {md:,.0f}")
+ax.set_xlabel("monthly income (taka)"); ax.set_ylabel("people")
+ax.set_title("A long right tail pulls the mean above the median"); ax.legend()
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The library has five functions with docstrings, errors for empty input, and a keyword-only `sample` option. `variance` divides by n − 1 for a sample and by n for a whole population; module M9 explains why the sample version divides by one less. Each result matches Python's own `statistics` module to every printed digit.
+
+For the test scores, the mean is 79.8 and the median 81.5: a couple of low scores pull the mean down. The incomes are drawn from a skewed distribution with a long right tail, as real incomes are. There the mean is well above the median, about 34,800 against 29,100 taka in our run, because a few large incomes pull it up. When a distribution is skewed, the median describes a typical value better. Modules P13 and P15 write tests for this library and turn it into an installable tool.
+
+## Check yourself
+
+<div class="quiz" data-q="functions"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Predict the calls
+
+Write down what each line prints, then run it. The first one tests when a default value is worked out.
+
+```python
+n = 10
+def f(n, m=n * 2):
+    n = n + 1
+    return n, m
+n = 99
+print(f(1))
+print(f(1, 5), n)
+
+def g(items=()):
+    return len(items)
+print(g(), g([1, 2]), g(items="abc"))
+
+def h(*args, **kwargs):
+    return args, kwargs
+print(h(1, 2, x=3))
+```
+
+<details>
+<summary>Show the answer</summary>
+
+`(2, 20)`: the default `m=n * 2` was computed when `def` ran, while the global `n` was 10, so changing `n` to 99 afterwards does not affect it. Inside, `n` is the parameter, so `n + 1` is 2. Then `(2, 5) 99`: the function's `n` is local and never touched the global one. Then `0 2 3`; an empty tuple is a safe default because it cannot be changed. Last, `((1, 2), {'x': 3})`.
+
+In our run every line matched.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Add percentile to the library
+
+Write `percentile(xs, p)` for p from 0 to 100. Sort the values, find the position `(n − 1) × p / 100`, and when it falls between two values, interpolate linearly between them. Raise `ValueError` for an empty list or a p outside 0 to 100. Compare with `numpy.percentile`, which uses the same method by default.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+
+def percentile(xs, p):
+    """The p-th percentile (0 to 100) by linear interpolation between sorted values."""
+    if not xs:
+        raise ValueError("percentile of an empty list")
+    if not 0 <= p <= 100:
+        raise ValueError("p must be between 0 and 100")
+    s = sorted(xs)
+    pos = (len(s) - 1) * p / 100        # a position between 0 and n - 1
+    lo = int(pos)
+    hi = min(lo + 1, len(s) - 1)
+    frac = pos - lo
+    return s[lo] + (s[hi] - s[lo]) * frac
+
+scores = [72, 85, 85, 90, 64, 78, 85, 91, 70, 78]
+for p in [0, 25, 50, 90, 100]:
+    print(f"p = {p:3}: ours {percentile(scores, p):6.2f}   numpy {np.percentile(scores, p):6.2f}")
+```
+
+For the 90th percentile of 10 values, the position is 9 × 0.9 = 8.1, so the answer is the 9th sorted value, 90, plus a tenth of the gap to the 10th, 91: 90.1. The 50th percentile is the median. The `min` keeps `hi` inside the list when p is 100.
+
+In our run every value matched NumPy: 64, 73.5, 81.5, 90.1 and 91.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Flatten nested lists
+
+Write a recursive `flatten(items)` that turns `[1, [2, [3, 4], []], 5, [[[6]]]]` into `[1, 2, 3, 4, 5, 6]`, however deep the nesting goes, and a recursive `depth(items)` that says how many levels of lists there are. What are the base cases?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def flatten(items):
+    """Turn nested lists into one flat list."""
+    flat = []
+    for item in items:
+        if isinstance(item, list):
+            flat.extend(flatten(item))      # the recursive case
+        else:
+            flat.append(item)               # the base case: a plain value
+    return flat
+
+def depth(items):
+    """How many levels of lists deep the nesting goes."""
+    if not isinstance(items, list):
+        return 0
+    return 1 + max((depth(x) for x in items), default=0)
+
+nested = [1, [2, [3, 4], []], 5, [[[6]]]]
+print(flatten(nested), depth(nested))
+print(flatten([]), depth([]), depth(7))
+```
+
+A plain value is the base case for both: `flatten` appends it and `depth` counts it as 0. A list is one level deeper than its deepest item; `default=0` handles an empty list, which is one level with nothing inside.
+
+In our run: `[1, 2, 3, 4, 5, 6]` and a depth of 4, because 6 sits inside three lists inside the outer one; then `[] 1 0`.
+
+</details>
+</div>
+
+## Summary
+
+- `def` makes a function object and names it. **return** ends the call and gives back one value; with no `return`, the result is `None`. Return a tuple to give back several values.
+- Parameters can be **positional** or **keyword**, have **defaults**, collect extras with **\*args** and **\*\*kwargs**, and be made **keyword-only** with `*` or **positional-only** with `/`.
+- **Defaults are computed once**, when `def` runs, so never use a mutable default; use `None`.
+- Arguments are passed **by assignment**: mutating a passed list changes the caller's list, rebinding the parameter does not.
+- Names are found by the **LEGB** rule: local, enclosing, global, built-in. Assigning to a name inside a function makes it local for the whole function.
+- **Docstrings** document a function for `help()`; **type hints** document types for readers and tools, and are not checked at run time.
+- A **recursive** function needs a base case; Python stops very deep recursion with `RecursionError`.

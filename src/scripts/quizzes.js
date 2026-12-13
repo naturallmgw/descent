@@ -399,4 +399,11 @@ export const QUIZ = {
   ["a = {1, 2, 3} and b = {3, 4}. What is a ^ b?", ["{3}", "{1, 2}", "{1, 2, 4}", "{1, 2, 3, 4}"], 2, "^ is the symmetric difference: items in exactly one of the two sets. 3 is in both, so it is left out."],
   ["A loop runs if word in stop_words for each of a million words, and stop_words is a list of 500 words. What is the simplest big speed-up?", ["Sort the list first", "Use a while loop instead of for", "Convert stop_words to a set once, before the loop", "Make every word lowercase"], 2, "Each test on a list checks up to 500 items. On a set it is one hash lookup, so the loop does about 500 times less work."],
   ],
+  functions: [
+["What does a function return if it reaches its end without a return statement?", ["0", "None", "An empty string", "It raises an error"], 1, "Every call evaluates to something; with no return, the value is None. That is why greet(\"Mitu\") prints and then gives back None."],
+  ["def add(x, items=[]): items.append(x); return items. What does the second call add(2) return after a first call add(1)?", ["[2]", "[1, 2]", "[2, 1]", "An error"], 1, "The default list is created once, when def runs, and every call that uses the default shares it. Use items=None and make a new list inside."],
+  ["Inside a function, counter += 1 raises UnboundLocalError, though counter exists at the top of the file. Why?", ["counter is a built-in name", "Integers cannot be changed", "Assigning to counter anywhere in the function makes it local for the whole function", "+= only works on lists"], 2, "Python decides at compile time that a name assigned in the function is local. The read in counter += 1 then finds a local name with no value yet. Declare global counter, or better, return the new value."],
+  ["def f(a, *, b): ... Which call works?", ["f(1, 2)", "f(a=1, 2)", "f(1)", "f(1, b=2)"], 3, "Parameters after * are keyword-only, so b must be given by name. f(1) fails because b has no default."],
+  ["You pass a list to a function that runs data = [0, 0] on its parameter. What happens to the caller's list?", ["Nothing: the parameter is rebound to a new list", "It becomes [0, 0]", "It is emptied", "Python raises TypeError"], 0, "Rebinding a parameter only moves the local name. Mutating the object, as with data.append, is what the caller would see."],
+  ],
 };
