@@ -1,0 +1,876 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Closures, decorators and context managers
+module: p12
+meta: About 60 minutes · Functions that build and wrap other functions · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'In Python a function is an object like any other: you can store it, pass it and return it. That one fact gives closures, functions that remember the variables around them; decorators, which wrap a function to add timing, caching, logging or checks without touching its code; and context managers, which guarantee that setup is always followed by cleanup. All three appear on almost every page of ML code. The lesson ends with a timing decorator and four ways to compute Fibonacci numbers.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Functions that hold on and wrap around
+
+<Fig name="p12-wrapping" wide caption="<b>Left:</b> a closure. The inner function keeps a <b>cell</b> for each variable it uses from the enclosing function, so the value lives on after that call has returned. <b>Middle:</b> a decorator. <code>@timed</code> rebinds the name <code>fib</code> to a wrapper that holds the original in its closure; every call now runs the wrapper's code around the original. <b>Right:</b> a <code>with</code> block. <code>__enter__</code> runs first, then the body, and <code>__exit__</code> runs whether the body finished or raised, which is why files get closed and locks released." />
+
+Three ideas carry this lesson:
+
+1. **Functions are values.** A `def` creates a function object and binds a name to it. The object can be given another name, put in a dictionary, passed to another function or returned from one. Functions that take or return functions are called **higher-order functions**, and `sorted(key=...)`, `map` and every decorator are examples.
+2. **A closure is a function plus the variables it uses from where it was defined.** An inner function that refers to a variable of its enclosing function keeps that variable alive, so a function can carry private state without a class.
+3. **Wrapping is how Python adds behaviour from the outside.** A decorator replaces a function with a wrapper that runs extra code around each call. A context manager runs setup code before a block and cleanup code after it, guaranteed. Both keep the extra concern, such as timing, caching or closing a file, out of the code it serves.
+
+## <span class="sec-tag">The theory</span>Scopes, closures, decorators and with
+
+### Functions as values
+
+`def area(w, h): ...` does two things: it builds a function object, and it binds the name `area` to it, exactly as `x = 5` binds `x`. So `f = area` makes a second name for the same object with no call involved, and `area` without brackets is the function itself while `area(2, 3)` is its result. A function object also carries information: `__name__`, `__doc__`, the default values in `__defaults__` and the type hints in `__annotations__`. You can even attach your own attributes to it.
+
+Passing functions around replaces a lot of branching. A dictionary that maps names to functions, a **dispatch table**, turns `if kind == "mean": ... elif kind == "median": ...` into `summaries[kind](data)`, and adding a case means adding one entry. Scikit-learn's `scoring="accuracy"` strings and PyTorch's activation lookups work this way.
+
+### Scope: where Python looks for a name
+
+When a function uses a name, Python searches four scopes in order, called **LEGB**:
+
+| Scope | What it holds |
+|---|---|
+| **L**ocal | names assigned in the current function, including its parameters |
+| **E**nclosing | locals of any function the current one is defined inside |
+| **G**lobal | names at the top level of the module |
+| **B**uilt-in | `len`, `print`, `range` and the rest |
+
+The rule that surprises people is how Python decides a name is local: **any assignment to the name anywhere in a function makes it local for the whole function**. So `count += 1` inside an inner function makes `count` local there, and reading it before it is assigned raises `UnboundLocalError`. The declarations `nonlocal count` and `global count` tell Python to assign to the enclosing or module-level variable instead. Changing a mutable object, as in `items.append(x)`, is not an assignment to the name and needs neither.
+
+### Closures
+
+A **closure** is an inner function that uses variables from its enclosing function, together with those variables. When `make_multiplier(3)` returns `multiply`, the call's frame is gone, but `k` is not: Python stored it in a **cell** that the function object points to through `__closure__`. Each call of `make_multiplier` makes a new cell, so `double` and `triple` carry different values of `k`.
+
+A closure captures the **variable**, not its value at the time. Lambdas made in a loop all see the loop variable's final value when they are called later. The usual fix is a default argument, `lambda i=i: i`, because defaults are evaluated when the function is created.
+
+Closures and classes overlap. A closure is the lighter choice for one function with a little private state, such as a counter, a running mean or a configured multiplier. A class is better once there are several methods or the state needs to be inspected.
+
+### Decorators
+
+A **decorator** is a function that takes a function and returns a replacement, usually a wrapper that calls the original:
+
+```python
+def timed(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        start = time.perf_counter()
+        result = func(*args, **kwargs)
+        print(func.__name__, time.perf_counter() - start)
+        return result
+    return wrapper
+
+@timed            # exactly the same as writing  fit = timed(fit)  after the def
+def fit(X, y): ...
+```
+
+Four details make decorators work properly:
+
+- **`*args, **kwargs`** lets the wrapper accept whatever the original accepts and pass it all through.
+- **Return the result.** A wrapper that forgets `return` turns every decorated function into one that returns `None`.
+- **`functools.wraps(func)`** copies `__name__`, `__doc__`, the annotations and more onto the wrapper and stores the original in `__wrapped__`. Without it, every decorated function is called `wrapper`, which breaks help text, logging and debugging.
+- **Arguments need one more level.** `@retry(times=3)` first calls `retry(times=3)`, which must return the decorator. So a decorator with options is a function that returns a decorator that returns a wrapper: three nested `def`s.
+
+Decorators **stack**, and the one nearest the `def` is applied first, so `@bold @italic def f` means `bold(italic(f))`. They also run **once, at definition time**: the decorator's own body runs when the module is loaded, and only the wrapper runs on each call. That is how registration decorators such as Flask's `@app.route` or a metric registry work: they record the function and return it unchanged.
+
+You have already used several decorators from the standard library: `@property`, `@classmethod`, `@staticmethod` and `@dataclass` from lesson P10, and `@functools.total_ordering`. PyTorch adds `@torch.no_grad()` and `@torch.compile`, and pytest's fixtures and parametrisation in lesson P13 are decorators too.
+
+### Caching with lru_cache
+
+A function whose result depends only on its arguments can remember its answers. `@functools.lru_cache(maxsize=128)` keeps a dictionary from arguments to results. A call with arguments it has seen returns the stored result at once; otherwise it computes, stores and, when the cache is full, throws out the **least recently used** entry. `@functools.cache` is the same with no size limit. `cache_info()` reports hits, misses and size, and `cache_clear()` empties it.
+
+Two rules come with it. The arguments must be **hashable**, so a list argument raises `TypeError`; pass a tuple instead. And the function must be **pure**: if it reads a file, a clock or a global that changes, the cache will keep returning stale answers. For a value computed once per object, `@functools.cached_property` runs the method on first access and stores the result on the instance.
+
+<Callout kind="core" title="Under the hood">
+Memoising the recursive Fibonacci function changes its cost from exponential to linear. The plain version recomputes the same values again and again: the number of calls grows like 1.6ⁿ, reaching 242,785 for n = 25. With a cache, each `fib(k)` is computed once and every repeat is a dictionary lookup, so `fib(n)` needs about 2n calls. The same idea, storing the answers to overlapping subproblems, is called **dynamic programming**, and it is behind the Viterbi algorithm, edit distance and the Bellman equations of reinforcement learning in lesson D18.
+</Callout>
+
+### Context managers and with
+
+Some resources must always be released: a file closed, a lock unlocked, a database transaction committed or rolled back, a global setting put back. A `with` statement guarantees it:
+
+```python
+with open("data.csv") as f:      # f is whatever __enter__ returned
+    rows = f.readlines()
+# here the file is closed, even if readlines() raised
+```
+
+The object after `with` is a **context manager**: anything with `__enter__` and `__exit__` methods. Python calls `__enter__()` first and binds its return value to the name after `as`. Then the body runs. Then `__exit__(exc_type, exc, traceback)` runs, whether the body finished normally or raised. The three arguments are all `None` after a normal exit and describe the exception otherwise. If `__exit__` returns a true value, the exception is **suppressed**; if it returns `False` or `None`, the exception carries on after the cleanup. Written out, `with` is a `try ... finally` that you cannot forget to write.
+
+The `contextlib` module saves writing a class. `@contextmanager` turns a generator into a context manager: the code before `yield` is the setup, the value yielded goes to `as`, and the code after it, placed in a `finally`, is the cleanup. It also offers ready-made ones: `suppress` ignores chosen exceptions, `redirect_stdout` captures printed output, `ExitStack` manages a number of context managers decided at run time, and `ContextDecorator` makes a context manager usable as a decorator too.
+
+<Callout kind="warn" title="Watch out">
+In a `@contextmanager` generator, put the cleanup in `try ... finally`. If the body of the `with` block raises, the exception is thrown into the generator at the `yield`; without the `finally`, the code after `yield` never runs and the setting or resource is never restored. The same goes for writing your own `__exit__`: return `True` only when you really mean to swallow the exception, because a swallowed error leaves no trace.
+</Callout>
+
+In ML code, context managers mark **modes** that must not leak: `torch.no_grad()` turns off gradient recording for evaluation, `torch.autocast` switches to lower precision, `np.errstate` changes how NumPy reports divide-by-zero, and experiment trackers open and close a run. Each restores the previous state on exit, so blocks can nest safely.
+
+## <span class="sec-tag">The code</span>Closures, decorators and context managers in practice
+
+Run the cells in order; later cells use names from earlier ones. Timings will differ from the ones quoted, and are slower in the browser.
+
+<Run title="1. Functions are values">
+
+```python
+def shout(text):
+    return text.upper() + "!"
+
+yell = shout                         # no brackets, no call: a second name for the same function
+print(yell("hello"), "|", yell is shout, "|", type(shout).__name__, "|", shout.__name__)
+
+def apply_twice(f, x):
+    return f(f(x))
+
+def compose(f, g):
+    """Return a new function that computes f(g(x))."""
+    def h(x):
+        return f(g(x))
+    return h
+
+print(apply_twice(lambda n: n * 3, 2), "|", apply_twice(shout, "hi"))
+inc_then_double = compose(lambda n: n * 2, lambda n: n + 1)
+print("compose:", inc_then_double(5), "| the new function is called:", inc_then_double.__name__)
+
+# functions stored in a dictionary: a dispatch table instead of a long if/elif chain
+import statistics as st
+summaries = {"mean": st.mean, "median": st.median, "max": max, "range": lambda xs: max(xs) - min(xs)}
+marks = [72, 88, 95, 61, 88]
+for name, f in summaries.items():
+    print(f"{name:>6}: {f(marks)}")
+
+# a function object carries information about itself
+def area(w: float, h: float = 1.0) -> float:
+    """Area of a rectangle."""
+    return w * h
+
+print(area.__doc__, "|", area.__defaults__, "|", area.__annotations__)
+area.calls = 0                       # and you can attach your own attributes
+print("custom attribute:", area.calls)
+words = ["banana", "apple", "Cherry", "date"]
+print(sorted(words), sorted(words, key=str.lower), sorted(words, key=len), sep="\n")
+```
+
+</Run>
+
+`yell = shout` has no brackets, so nothing is called: it binds a second name to the same function object, and `yell is shout` is `True`. The object's type is `function` and it remembers the name it was defined with. `apply_twice` takes a function as an argument, and `compose` builds and returns a brand-new function, `h`, that runs one function after another: (5 + 1) × 2 = 12.
+
+The dictionary `summaries` maps names to functions, so one loop computes every summary of the marks: mean 80.8, median 88, maximum 95 and range 95 − 61 = 34. Adding a summary is one more entry, with no new `if`. A function object also carries its docstring, its default values and its type hints, and it accepts new attributes. The three sorts show the most common use of passing a function: `key=` tells `sorted` what to compare. Plain sorting puts capitals first, `key=str.lower` ignores case, and `key=len` sorts by length, keeping the original order for the two six-letter words.
+
+<Run title="2. Scope and closures">
+
+```python
+x = "global"
+
+def outer():
+    x = "enclosing"
+    def inner():
+        print("inner sees:", x)      # not local, so Python looks in the enclosing function
+    inner()
+
+outer()
+print("module sees:", x)
+
+def make_multiplier(k):
+    def multiply(n):
+        return n * k                 # k belongs to make_multiplier's call, which has already returned
+    return multiply
+
+double, triple = make_multiplier(2), make_multiplier(3)
+print(double(10), triple(10))
+print("free variables:", triple.__code__.co_freevars, "| the cell holds:", triple.__closure__[0].cell_contents)
+
+def make_counter():
+    count = 0
+    def counter():
+        nonlocal count               # without this line, count += 1 makes count local
+        count += 1
+        return count
+    return counter
+
+a, b = make_counter(), make_counter()
+print(a(), a(), a(), "|", b(), "| each closure has its own count")
+
+def broken_counter():
+    count = 0
+    def counter():
+        count += 1
+        return count
+    return counter
+
+try:
+    broken_counter()()
+except UnboundLocalError as e:
+    print("without nonlocal:", type(e).__name__)
+
+# the late-binding trap: a closure captures the variable, not its value at the time
+funcs = [lambda: i for i in range(3)]
+print("late binding:", [f() for f in funcs])
+funcs = [lambda i=i: i for i in range(3)]        # a default value is evaluated immediately
+print("fixed with a default:", [f() for f in funcs])
+
+def running_mean():
+    total = n = 0
+    def add(value):
+        nonlocal total, n
+        total += value
+        n += 1
+        return total / n
+    return add
+
+avg = running_mean()
+print("running mean:", [avg(v) for v in [10, 20, 60, 10]])
+```
+
+</Run>
+
+`inner` assigns nothing, so its `x` is not local, and Python finds it in the **enclosing** function before reaching the global `x`. `make_multiplier` shows the step that makes a closure: it returns `multiply`, and `multiply` still uses `k` after `make_multiplier` has returned. Python kept `k` in a cell, which you can see in `__code__.co_freevars` and `__closure__`. Each call made its own cell, so `double` and `triple` differ.
+
+`make_counter` gives each counter its own private `count`. The `nonlocal` line matters: in `broken_counter`, `count += 1` is an assignment, which makes `count` local to the inner function, so reading it first fails with `UnboundLocalError`. The lambdas in the list comprehension all refer to the same variable `i`, which is 2 by the time they are called, so they all return 2; binding `i=i` as a default copies the value at creation time. `running_mean` keeps a total and a count between calls and returns the mean so far: 10, then 15, then (10 + 20 + 60) / 3 = 30, then 25.
+
+<Run title="3. Writing decorators">
+
+```python
+import functools
+
+def logged(func):
+    def wrapper(*args, **kwargs):
+        print(f"  calling {func.__name__}{args}")
+        result = func(*args, **kwargs)
+        print(f"  {func.__name__} returned {result!r}")
+        return result
+    return wrapper
+
+def add(a, b):
+    return a + b
+
+add = logged(add)                    # what @logged does, written out by hand
+add(2, 3)
+
+@logged                              # the same thing, written on top of the def
+def mul(a, b):
+    """Multiply two numbers."""
+    return a * b
+
+mul(4, 5)
+print("after decorating, mul is called", repr(mul.__name__), "and its docstring is", mul.__doc__)
+
+def logged2(func):
+    @functools.wraps(func)            # copy __name__, __doc__ and more from func onto wrapper
+    def wrapper(*args, **kwargs):
+        return func(*args, **kwargs)
+    return wrapper
+
+@logged2
+def mul2(a, b):
+    """Multiply two numbers."""
+    return a * b
+
+print("with functools.wraps:", repr(mul2.__name__), "|", mul2.__doc__, "| the original is kept:", mul2.__wrapped__(3, 4))
+
+def repeat(times):
+    """A decorator factory: repeat(3) builds and returns the decorator."""
+    def decorator(func):
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            return [func(*args, **kwargs) for _ in range(times)]
+        return wrapper
+    return decorator
+
+@repeat(3)
+def greet(name):
+    return f"hi {name}"
+
+print(greet("Ayesha"))
+
+def bold(func):
+    @functools.wraps(func)
+    def wrapper(*args):
+        return "<b>" + func(*args) + "</b>"
+    return wrapper
+
+def italic(func):
+    @functools.wraps(func)
+    def wrapper(*args):
+        return "<i>" + func(*args) + "</i>"
+    return wrapper
+
+@bold
+@italic                              # the decorator nearest the def is applied first
+def label(text):
+    return text
+
+print(label("loss"), "| the same as bold(italic(label))")
+```
+
+</Run>
+
+`logged` takes a function and returns `wrapper`, which prints, calls the original with whatever arguments it was given, prints again and returns the result. `add = logged(add)` does by hand what `@logged` does on top of `mul`. The catch shows on the next line: after decorating, `mul` reports its name as `wrapper` and has lost its docstring, because the name now points at the wrapper. `functools.wraps(func)` fixes that by copying the name, docstring and other details across, and it keeps the original reachable as `__wrapped__`.
+
+`repeat(3)` is a **decorator factory**: calling it with the option returns the actual decorator, which then wraps `greet`, so the call returns a list of three greetings. With two decorators stacked, the one nearest the `def` wraps first, so `label` becomes `bold(italic(label))` and the italic tags end up inside the bold ones.
+
+<Run title="4. Decorators that earn their keep">
+
+```python
+import functools, time
+
+# 1. registration: record the function and hand it back unchanged
+METRICS = {}
+
+def metric(func):
+    METRICS[func.__name__] = func
+    return func
+
+@metric
+def accuracy(y, p):
+    return sum(a == b for a, b in zip(y, p)) / len(y)
+
+@metric
+def error_rate(y, p):
+    return 1 - accuracy(y, p)
+
+y_true, y_pred = [1, 0, 1, 1, 0, 1], [1, 0, 0, 1, 0, 1]
+print("registered:", list(METRICS), "|", {name: round(f(y_true, y_pred), 3) for name, f in METRICS.items()})
+
+# 2. state kept on the wrapper: count the calls
+def counted(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        wrapper.calls += 1
+        return func(*args, **kwargs)
+    wrapper.calls = 0
+    return wrapper
+
+@counted
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+print("fib(20) =", fib(20), "and it took", f"{fib.calls:,}", "calls")
+
+# 3. retry a flaky operation
+def retry(times=3, delay=0.0, on=(Exception,)):
+    def decorator(func):
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            for attempt in range(1, times + 1):
+                try:
+                    return func(*args, **kwargs)
+                except on as e:
+                    print(f"  attempt {attempt} failed: {e!r}")
+                    if attempt == times:
+                        raise                  # out of attempts: let the error through
+                    time.sleep(delay)
+        return wrapper
+    return decorator
+
+replies = iter([ConnectionError("timeout"), ConnectionError("timeout"), "the data"])
+
+@retry(times=3, on=(ConnectionError,))
+def download():
+    reply = next(replies)
+    if isinstance(reply, Exception):
+        raise reply
+    return reply
+
+print("download returned:", download())
+
+# 4. check arguments before the function runs
+def check_range(**limits):
+    def decorator(func):
+        @functools.wraps(func)
+        def wrapper(**kwargs):
+            for name, (lo, hi) in limits.items():
+                if not lo <= kwargs[name] <= hi:
+                    raise ValueError(f"{name}={kwargs[name]} is outside [{lo}, {hi}]")
+            return func(**kwargs)
+        return wrapper
+    return decorator
+
+@check_range(lr=(1e-6, 1.0), dropout=(0.0, 0.9))
+def train(lr, dropout):
+    return f"training with lr={lr}, dropout={dropout}"
+
+print(train(lr=0.01, dropout=0.2))
+try:
+    train(lr=3.0, dropout=0.2)
+except ValueError as e:
+    print("refused:", e)
+```
+
+</Run>
+
+Four patterns cover most real decorators. **Registration**: `metric` records each function in a dictionary and returns it unchanged, so defining a new metric is enough to include it; accuracy is 5/6 = 0.833. **State on the wrapper**: `counted` stores a call count as an attribute of the wrapper. Because the recursive calls inside `fib` look up the name `fib`, they go through the wrapper too, and the count shows how wasteful plain recursion is: 21,891 calls for `fib(20)`.
+
+**Retry**: `retry` re-runs a function when it raises one of the listed exceptions, and re-raises after the last attempt. Here the fake download fails twice and succeeds on the third try. Real versions wait longer after each failure, called **exponential backoff**, and are used for network calls and cloud APIs. **Checking arguments**: `check_range` refuses out-of-range hyperparameters before the training function starts, so a learning rate of 3.0 fails at once with a clear message instead of after an hour of diverging training.
+
+<Run title="5. Caching with lru_cache">
+
+```python
+from functools import lru_cache, cache, cached_property
+import time
+
+def fib_plain(n):
+    return n if n < 2 else fib_plain(n - 1) + fib_plain(n - 2)
+
+@lru_cache(maxsize=None)
+def fib_cached(n):
+    return n if n < 2 else fib_cached(n - 1) + fib_cached(n - 2)
+
+t0 = time.perf_counter(); r1 = fib_plain(27); plain_ms = (time.perf_counter() - t0) * 1000
+t0 = time.perf_counter(); r2 = fib_cached(27); cached_ms = (time.perf_counter() - t0) * 1000
+print(f"fib(27) = {r1:,} | plain: {plain_ms:.0f} ms | cached: {cached_ms:.2f} ms | same answer: {r1 == r2}")
+print(fib_cached.cache_info())
+print("fib(150) =", fib_cached(150))
+print(fib_cached.cache_info())
+
+@lru_cache(maxsize=2)                   # keep only the 2 most recently used results
+def slow_square(n):
+    print(f"  computing {n}^2")
+    return n * n
+
+for n in [1, 2, 1, 3, 1, 2]:
+    slow_square(n)
+print(slow_square.cache_info())
+
+@cache                                  # the same as lru_cache(maxsize=None)
+def total(xs):
+    return sum(xs)
+
+try:
+    total([1, 2, 3])
+except TypeError as e:
+    print("a list cannot be a cache key:", e)
+print("a tuple can:", total((1, 2, 3)))
+
+class Dataset:
+    def __init__(self, n):
+        self.n = n
+
+    @cached_property                    # computed on first use, then stored on the object
+    def stats(self):
+        print("  computing stats (only once)")
+        data = range(self.n)
+        return {"mean": sum(data) / self.n, "max": max(data)}
+
+d = Dataset(1_000_000)
+print(d.stats["mean"], d.stats["max"], "| stored in the instance:", "stats" in vars(d))
+```
+
+</Run>
+
+`fib_plain(27)` makes 635,621 calls; `fib_cached(27)` computes each `fib(k)` once, for 28 misses, and answers the other 25 calls from the cache. The time drops from milliseconds to a few microseconds, and the answer is the same. `fib(150)` then reuses the 28 stored values and adds 123 more, so even a 31-digit Fibonacci number costs almost nothing.
+
+With `maxsize=2`, only the two most recently used results are kept. The sequence 1, 2, 1, 3, 1, 2 computes 1 and 2, finds 1 in the cache, computes 3 and drops 2, which was the least recently used, finds 1 again, and then has to compute 2 again: four misses and two hits. Lists are mutable and so not hashable, which is why they cannot be cache keys; a tuple works. `cached_property` runs `stats` once, on first access, and stores the result in the instance's own dictionary, so the second access is a plain attribute lookup.
+
+<Run title="6. Context managers">
+
+```python
+import time
+
+class Timer:
+    def __init__(self, label):
+        self.label = label
+
+    def __enter__(self):
+        self.start = time.perf_counter()
+        return self                      # this is what "as t" receives
+
+    def __exit__(self, exc_type, exc, tb):
+        self.ms = (time.perf_counter() - self.start) * 1000
+        status = "ok" if exc_type is None else f"failed with {exc_type.__name__}"
+        print(f"  [{self.label}] {status}")
+        return False                     # False: let any exception carry on
+
+with Timer("sum of squares") as t:
+    total = sum(i * i for i in range(200_000))
+print("total:", f"{total:,}", "| t.ms was set:", t.ms > 0)
+
+try:
+    with Timer("division"):
+        1 / 0
+except ZeroDivisionError:
+    print("the error still reached us, and __exit__ ran before it did")
+
+class Ignore:
+    def __init__(self, *kinds):
+        self.kinds = kinds
+    def __enter__(self):
+        return self
+    def __exit__(self, exc_type, exc, tb):
+        return exc_type is not None and issubclass(exc_type, self.kinds)   # True swallows it
+
+with Ignore(KeyError):
+    {}["missing"]
+    print("never printed")
+print("carried on after the KeyError")
+
+from contextlib import contextmanager, suppress, redirect_stdout, ExitStack
+import io, os, tempfile
+
+@contextmanager
+def working_directory(path):
+    old = os.getcwd()
+    os.chdir(path)
+    try:
+        yield path                       # the body of the with block runs here
+    finally:
+        os.chdir(old)                    # runs even if the body raised
+
+here = os.getcwd()
+tmp = tempfile.mkdtemp()
+with working_directory(tmp):
+    with open("note.txt", "w") as f:
+        f.write("hi")
+    print("inside, the files here are:", os.listdir("."))
+print("back where we started:", os.getcwd() == here)
+
+with suppress(FileNotFoundError):
+    os.remove("does-not-exist.txt")
+print("suppress: no error raised")
+
+buffer = io.StringIO()
+with redirect_stdout(buffer):
+    print("this line goes into the buffer")
+print("captured:", repr(buffer.getvalue()))
+
+with ExitStack() as stack:
+    files = [stack.enter_context(open(os.path.join(tmp, f"part{i}.txt"), "w")) for i in range(3)]
+    for i, f in enumerate(files):
+        f.write(f"part {i}")
+print("ExitStack closed all", len(files), "files:", all(f.closed for f in files))
+```
+
+</Run>
+
+`Timer.__enter__` records the start time and returns the timer itself, which `as t` receives, so the elapsed time can be read after the block. `__exit__` runs after the body in both cases: after the sum of squares it reports "ok", and after `1 / 0` it reports the failure and returns `False`, so the `ZeroDivisionError` still reaches the `except` outside. `Ignore` returns `True` for the kinds of exception it was given, which **suppresses** them: the line after the `KeyError` never runs, and the program carries on after the block.
+
+`@contextmanager` writes the same thing as a generator. `working_directory` changes into a folder, `yield`s to let the body run, and changes back in a `finally`, so the old directory is restored even if the body fails. `suppress`, `redirect_stdout` and `ExitStack` are ready-made context managers from `contextlib`: the last one handles a number of files chosen at run time and closes all three on the way out.
+
+<Run title="7. Context managers in ML code">
+
+```python
+import random
+import numpy as np
+from contextlib import contextmanager, ContextDecorator
+
+# 1. a global switch, the way torch.no_grad() works
+GRAD_ENABLED = True
+
+class no_grad(ContextDecorator):
+    def __enter__(self):
+        global GRAD_ENABLED
+        self.previous, GRAD_ENABLED = GRAD_ENABLED, False
+        return self
+    def __exit__(self, *exc):
+        global GRAD_ENABLED
+        GRAD_ENABLED = self.previous     # restore what it was, not simply True
+        return False
+
+def forward(x):
+    return f"forward({x}) records gradients: {GRAD_ENABLED}"
+
+print(forward(1))
+with no_grad():
+    print(forward(2))
+    with no_grad():                      # nested blocks restore the right value on the way out
+        print(forward(3))
+    print(forward(4))
+print(forward(5))
+
+@no_grad()                               # ContextDecorator: the same class works as a decorator
+def evaluate(x):
+    return forward(x)
+
+print("decorated:", evaluate(6), "| afterwards:", GRAD_ENABLED)
+
+# 2. fix the randomness for one block, then put the old state back
+@contextmanager
+def seeded(seed):
+    py_state, np_state = random.getstate(), np.random.get_state()
+    random.seed(seed)
+    np.random.seed(seed)
+    try:
+        yield
+    finally:
+        random.setstate(py_state)
+        np.random.set_state(np_state)
+
+with seeded(42):
+    first = (random.random(), np.random.rand())
+with seeded(42):
+    second = (random.random(), np.random.rand())
+print("same numbers in both seeded(42) blocks:", first == second, [round(v, 4) for v in first])
+
+# 3. numpy's own context managers
+with np.errstate(divide="ignore"):
+    print("log of [1, 0] without a warning:", np.log(np.array([1.0, 0.0])))
+with np.printoptions(precision=2, suppress=True):
+    print("printed with 2 decimals:", np.array([3.14159, 0.000012, 2.71828]))
+print("and back to normal:", np.array([3.14159]))
+```
+
+</Run>
+
+`no_grad` imitates PyTorch's `torch.no_grad()`: it switches a global flag off on entry and, on exit, restores the **previous** value rather than simply setting `True`. That is what makes nesting safe: after the inner block ends, the flag is still off for line 4, and only the outer block's exit turns it back on. Because `no_grad` inherits from `ContextDecorator`, the same class also works as a decorator, so `evaluate` always runs with gradients off and leaves the flag as it found it.
+
+`seeded(42)` saves the state of both random generators, seeds them, and puts the old states back in a `finally`, so two seeded blocks give identical numbers, 0.6394 from `random` and 0.3745 from NumPy, without disturbing the randomness of the rest of the program. NumPy's own `errstate` silences the divide-by-zero warning from `log(0)` for one block, and `printoptions` changes how arrays print and then restores the default.
+
+<Run title="8. Project: a timing decorator and a memoised Fibonacci">
+
+```python
+import functools, time
+from collections import defaultdict
+
+TIMINGS = defaultdict(list)
+
+def timed(func=None, *, unit="ms", report=True):
+    """Time each outermost call. Use it as @timed or as @timed(unit="us", report=False)."""
+    if func is None:                         # called with options: return the real decorator
+        return lambda f: timed(f, unit=unit, report=report)
+    scale = {"s": 1, "ms": 1e3, "us": 1e6}[unit]
+    depth = calls = 0
+    start = 0.0
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        nonlocal depth, calls, start
+        if depth == 0:                       # an outermost call: start the clock
+            start, calls = time.perf_counter(), 0
+        depth += 1
+        calls += 1
+        try:
+            return func(*args, **kwargs)
+        finally:                             # runs whether func returned or raised
+            depth -= 1
+            if depth == 0:                   # recursive calls inside are counted, not timed separately
+                elapsed = (time.perf_counter() - start) * scale
+                TIMINGS[func.__name__].append(elapsed)
+                if report:
+                    print(f"  {func.__name__}({args[0]}) took {elapsed:.2f} {unit} over {calls:,} call" + "s" * (calls != 1))
+    return wrapper
+
+def memoize(func):
+    """Our own cache: remember the result for every n already seen."""
+    cache = {}
+    @functools.wraps(func)
+    def wrapper(n):
+        if n in cache:
+            wrapper.hits += 1
+        else:
+            cache[n] = func(n)
+        return cache[n]
+    wrapper.cache, wrapper.hits = cache, 0
+    return wrapper
+
+@timed
+def fib_naive(n):
+    return n if n < 2 else fib_naive(n - 1) + fib_naive(n - 2)
+
+@timed
+@memoize
+def fib_memo(n):
+    return n if n < 2 else fib_memo(n - 1) + fib_memo(n - 2)
+
+@timed
+@functools.lru_cache(maxsize=None)
+def fib_lru(n):
+    return n if n < 2 else fib_lru(n - 1) + fib_lru(n - 2)
+
+@timed(unit="us")
+def fib_loop(n):
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a
+
+print("First call, n = 25:")
+answers = [f(25) for f in (fib_naive, fib_memo, fib_lru, fib_loop)]
+print("  all four agree:", len(set(answers)) == 1, "| fib(25) =", answers[0])
+
+print("Second call, n = 25, the memoised versions answer from their caches:")
+fib_memo(25); fib_lru(25)
+print("  fib_memo cache size:", len(fib_memo.__wrapped__.cache), "| hits so far:", fib_memo.__wrapped__.hits)
+
+print("n = 200, too big for the naive version:")
+big = [f(200) for f in (fib_memo, fib_lru, fib_loop)]
+print("  agree:", len(set(big)) == 1, "| fib(200) has", len(str(big[0])), "digits:", str(big[0])[:12] + "...")
+
+print("Every timing so far:")
+for name, times in TIMINGS.items():
+    unit = "us" if name == "fib_loop" else "ms"
+    print(f"  {name:<9} calls timed: {len(times)} | " + ", ".join(f"{t:.2f}" for t in times), unit)
+```
+
+</Run>
+
+`timed` works both bare, `@timed`, and with options, `@timed(unit="us")`: with options, `func` is `None`, so it returns a decorator that remembers them. The wrapper keeps a `depth` counter in its closure. A recursive function calls itself through the decorated name, so without the counter every one of the 242,785 inner calls would be timed and printed; with it, only the outermost call is timed, while `calls` still counts every call. The time is recorded in a `finally`, so a call that raises is timed too. `memoize` is our own version of `lru_cache`: a dictionary in the closure and a hit counter on the wrapper.
+
+The four versions agree on fib(25) = 75,025. The naive one makes 242,785 calls; both memoised versions make 49, about 2n, and on the second call they answer from the cache in one call. The loop needs no cache at all. At n = 200 the naive version would need about 10⁴² calls, which is why it is left out, while the other three give the 42-digit answer in under a millisecond. In our run, `fib_naive(25)` took about 33 ms, roughly twice as long as `fib_plain(27)` in cell 5, which makes 2.6 times as many calls: the wrapper runs its own Python code around every call. Decorators are cheap, but not free, on a function called hundreds of thousands of times.
+## Check yourself
+
+<div class="quiz" data-q="closuresDecorators"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Predict the output
+
+Without running anything, write down every line this prints, in order. Pay attention to **when** each piece of code runs.
+
+```python
+def deco(f):
+    print("decorating", f.__name__)
+    def w(*a):
+        print("before")
+        r = f(*a)
+        print("after")
+        return r
+    return w
+
+@deco
+def hello(name):
+    print("hello", name)
+    return len(name)
+
+print("defined")
+print(hello("Mitu"))
+
+fs = []
+for k in range(3):
+    def f(x):
+        return x + k
+    fs.append(f)
+print([f(10) for f in fs])
+
+def make():
+    items = []
+    def add(x):
+        items.append(x)
+        return len(items)
+    return add
+
+add = make()
+add("a")
+print(add("b"), make()("c"))
+```
+
+<details>
+<summary>Show the answer</summary>
+
+`decorating hello` comes first, before `defined`: a decorator runs once, when the `def` is executed, not when the function is called. The call `hello("Mitu")` runs the wrapper, which prints `before`, then calls the original, which prints `hello Mitu`, then prints `after` and returns 4, which the outer `print` shows.
+
+The three functions in `fs` all read the variable `k` when they are called, and by then the loop has left it at 2, so the list is `[12, 12, 12]`. The fix is the same as for the lambdas in cell 2: `def f(x, k=k)`.
+
+`add` changes the list `items` without assigning to the name, so it needs no `nonlocal`. The second call returns 2. `make()("c")` builds a brand-new closure with its own empty list, so it returns 1: the last line is `2 1`. In our run every line matched.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>A tracing decorator
+
+Write a decorator `trace` that prints each call with its arguments and each return value, indented by how deep the recursion is, so a recursive function draws its own call tree. Keep the depth in the decorator's closure, and make sure it is restored even if the function raises. Apply it to `fib(3)` and to a fast power function that computes x to the n by squaring.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import functools
+
+def trace(func):
+    depth = 0
+    @functools.wraps(func)
+    def wrapper(*args):
+        nonlocal depth
+        shown = ", ".join(map(repr, args))
+        print("|  " * depth + f"{func.__name__}({shown})")
+        depth += 1
+        try:
+            result = func(*args)
+        finally:
+            depth -= 1
+        print("|  " * depth + f"-> {result!r}")
+        return result
+    return wrapper
+
+@trace
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+fib(3)
+
+@trace
+def power(x, n):
+    """x to the n with about log2(n) multiplications."""
+    if n == 0:
+        return 1
+    half = power(x, n // 2)
+    return half * half * (x if n % 2 else 1)
+
+print("power(3, 10) =", power(3, 10))
+```
+
+The depth lives in the closure, one counter per decorated function, and `nonlocal` lets the wrapper change it. It goes up before the call and down in a `finally`, so an exception cannot leave the indentation wrong for later calls. The output makes the waste in plain `fib` visible: `fib(3)` calls `fib(1)` twice. In our run `fib(3)` printed ten lines ending in `-> 2`. `power` needs only five calls for n = 10, because each call halves n: 3⁵ = 243 is squared to give 3¹⁰ = 59,049. That is the idea behind fast exponentiation in cryptography, and behind the fast-doubling method in the next exercise.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Fibonacci of 5,000, two ways
+
+The memoised `fib_lru` from cell 8 fails on `fib(5000)` with a `RecursionError`, because the first call has to recurse 5,000 levels deep before anything is cached, and Python stops at about 1,000. Fix it in two ways. First, keep the function and **warm the cache** from the bottom up, so no single call recurses far. Second, use the identities F(2k) = F(k)·(2F(k+1) − F(k)) and F(2k+1) = F(k)² + F(k+1)² to write a cached `fib_pair(n)` that returns (F(n), F(n+1)) and recurses only about log₂ n deep. How many entries does each cache need?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import functools, sys
+
+@functools.lru_cache(maxsize=None)
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+try:
+    fib(5000)
+except RecursionError:
+    print("fib(5000): RecursionError at a recursion limit of", sys.getrecursionlimit())
+
+for k in range(0, 5001, 200):        # fill the cache from the bottom: no call recurses more than ~200 deep
+    fib(k)
+print("warmed up: fib(5000) has", len(str(fib(5000))), "digits | cache size:", fib.cache_info().currsize)
+
+@functools.lru_cache(maxsize=None)
+def fib_pair(n):
+    """Return (F(n), F(n+1)) using F(2k) = F(k)(2F(k+1) - F(k)) and F(2k+1) = F(k)^2 + F(k+1)^2."""
+    if n == 0:
+        return (0, 1)
+    a, b = fib_pair(n // 2)
+    c = a * (2 * b - a)
+    d = a * a + b * b
+    return (d, c + d) if n % 2 else (c, d)
+
+print("fast doubling agrees:", fib_pair(5000)[0] == fib(5000), "| cache size:", fib_pair.cache_info().currsize)
+import math
+big = fib_pair(1_000_000)[0]
+print("F(1,000,000) has", math.floor(math.log10(big)) + 1, "digits | cache size:", fib_pair.cache_info().currsize)
+```
+
+Warming the cache calls `fib(0)`, `fib(200)`, `fib(400)` and so on. Each call finds the value 200 below it already stored, so it recurses only about 200 deep, and by the time it asks for `fib(5000)` the answer is one step away. The cache ends up holding all 5,001 values. Fast doubling halves n at every step, so `fib_pair(5000)` needs only 14 cache entries, and even F(1,000,000), a number with 208,988 digits, needs 33. In our run both methods gave the same 1,045-digit F(5000). Python refuses by default to turn integers of more than 4,300 digits into strings, as a guard against slow conversions, which is why the digits of the millionth number are counted with `log10` instead of `len(str(...))`.
+
+</details>
+</div>
+
+## Summary
+
+- A function is an **object**: `def` creates it and binds a name. Functions can be stored, passed as arguments, returned and given attributes. `sorted(key=...)` and dispatch tables are everyday uses.
+- Names are looked up **Local, Enclosing, Global, Built-in**. Any assignment makes a name local for the whole function, so changing an outer variable needs `nonlocal` or `global`.
+- A **closure** is an inner function together with the variables it uses from its enclosing function, kept in cells after that function returns. It captures variables, not values, which causes the late-binding trap in loops.
+- A **decorator** takes a function and returns a replacement; `@d` above a `def` means `f = d(f)`, run once at definition time. A good wrapper takes `*args, **kwargs`, returns the result and uses `functools.wraps`. Options need a decorator factory, and stacked decorators apply from the bottom up.
+- **`lru_cache`** and **`cache`** remember results of pure functions with hashable arguments, turning repeated work into lookups; memoised recursion is dynamic programming. `cached_property` does the same for one value per object.
+- A **context manager** has `__enter__` and `__exit__`, and `with` guarantees `__exit__` runs, after success or an exception. `@contextmanager` builds one from a generator with the cleanup in `finally`, and `contextlib` adds `suppress`, `redirect_stdout`, `ExitStack` and `ContextDecorator`.
+- ML code relies on all of this: `@torch.no_grad()`, `torch.autocast`, `np.errstate`, seeding blocks, timing decorators and metric registries.
