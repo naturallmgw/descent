@@ -194,12 +194,12 @@ for i, folder in enumerate(sys.path[:6]):
 import numpy
 print("\nnumpy", md.version("numpy"), "was found at", numpy.__file__)
 names = sorted({d.metadata["Name"].lower() for d in md.distributions()})
-print(len(names), "packages are installed here, for example:", names[:8])
+print(f"{len(names)} package(s) installed here, for example:", names[:8])
 ```
 
 </Run>
 
-The first folder is the one cell 4 added. After it come the standard library and then site-packages, where NumPy was found. `importlib.metadata` reads the small records that `pip` leaves next to every package it installs; it is how tools know what is installed and at what version.
+The first folder is the one cell 4 added. After it come the standard library and then site-packages, where NumPy was found. `importlib.metadata` reads the small records that `pip` leaves next to every package it installs; it is how tools know what is installed and at what version. In the browser the list is short, because Pyodide installs a package only when a cell first imports it. On your own computer it lists everything in the environment.
 
 <Run title="6. What a virtual environment really does">
 
