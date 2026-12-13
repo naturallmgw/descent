@@ -1,0 +1,590 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Making decisions and loops
+module: p5
+meta: About 50 minutes · Control flow explained · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'A program that runs every line once, top to bottom, can only do one thing. Control flow lets it choose between paths with if, and repeat work with while and for. This lesson covers both, plus break, continue, the loop''s else clause and the match statement, and ends with three small programs built from nothing else.'
+next: { href: 'lessons/dictionaries-sets-and-tuples/', label: 'Next lesson: dictionaries, sets and tuples' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Branches and loops
+
+<Fig name="p5-flow" wide caption="<b>Left:</b> an <code>if</code>/<code>elif</code>/<code>else</code> chain tests its conditions from the top and runs only the first branch whose test is True. <b>Middle:</b> a <code>while</code> loop checks its test before every pass; <code>continue</code> jumps back to the test and <code>break</code> leaves the loop. <b>Right:</b> <code>for</code> walks through the values a <code>range</code> produces; the stop value is never included." />
+
+Two ideas carry this lesson:
+
+1. **A condition picks a path.** `if` runs a block only when its test is true, and `elif` and `else` add other paths. Exactly one branch of a chain runs.
+2. **A loop repeats a block.** `while` repeats as long as a test stays true, so you use it when you do not know in advance how many passes you need. `for` repeats once for each item of a sequence, so you use it when you have the items.
+
+## <span class="sec-tag">The theory</span>Control flow in Python
+
+### Blocks and indentation
+
+A line that ends with a colon, such as `if x > 0:`, starts a **block**: the indented lines under it. The block ends where the indentation goes back. Python uses indentation where other languages use braces, so it is part of the meaning, not decoration. Use four spaces per level, and never mix tabs and spaces.
+
+```python
+if temperature > 30:
+    print("hot")          # inside the if
+    print("drink water")  # still inside
+print("done")             # always runs
+```
+
+### if, elif and else
+
+```python
+if test_1:
+    ...                   # runs if test_1 is true
+elif test_2:
+    ...                   # runs if test_1 is false and test_2 is true
+else:
+    ...                   # runs if every test above was false
+```
+
+The tests are checked in order and the first true one wins, so the order matters. In the grade example in the figure, `score >= 65` is only reached when `score >= 80` was false, so the second branch means "65 up to but not including 80" without saying so. You can have any number of `elif` branches, and both `elif` and `else` are optional.
+
+A test can be any expression. Python calls `bool()` on it, so the truthiness rules from module P2 apply: `if items:` means "if the list is not empty". Comparisons chain, `0 <= x < 10`, and `in` tests membership, `if word in stop_words:`.
+
+When you only need to pick between two values, a **conditional expression** fits on one line:
+
+```python
+label = "pass" if score >= 50 else "fail"
+```
+
+### while loops
+
+```python
+while test:
+    body
+```
+
+Python checks the test; if it is true, it runs the body and goes back to check again. When the test is false, the loop ends and the program carries on below it. Something in the body has to change the test eventually, or the loop runs forever. Three patterns cover most uses:
+
+| Pattern | Example |
+| --- | --- |
+| Repeat until something happens | `while balance < goal:` |
+| Repeat until an answer is good enough | `while abs(error) > 1e-12:` |
+| Repeat until a special "stop" value arrives | `while line != "quit":` |
+
+Training a model is the second pattern: keep taking gradient steps until the loss stops improving.
+
+### for loops and range
+
+```python
+for item in collection:
+    body
+```
+
+A `for` loop runs its body once for each item, with the name `item` bound to each in turn. The collection can be a list, a string (one character at a time), a dictionary (its keys), a file (one line at a time) or anything else Python can step through, which is called an **iterable**.
+
+`range` produces whole numbers:
+
+| Call | Values | How many |
+| --- | --- | --- |
+| `range(5)` | 0, 1, 2, 3, 4 | 5 |
+| `range(2, 10)` | 2, 3, …, 9 | 8 |
+| `range(2, 10, 3)` | 2, 5, 8 | 3 |
+| `range(10, 0, -3)` | 10, 7, 4, 1 | 4 |
+
+As with slices, the start is included and the stop is not, so `range(n)` has exactly `n` values and is the natural way to repeat something `n` times. A `range` does not build a list: it stores only start, stop and step and works each value out when asked, so `range(10**9)` uses no more memory than `range(3)`.
+
+Two helpers make `for` loops clearer. `enumerate(items)` gives pairs `(index, item)`, so you never write `for i in range(len(items))`. `zip(a, b)` walks two sequences side by side and stops at the end of the shorter one.
+
+### break, continue and the loop's else
+
+| Statement | Effect |
+| --- | --- |
+| `break` | Leave the loop at once; skip the rest of the body and any remaining passes |
+| `continue` | Skip the rest of this pass and go on to the next one |
+| `else:` after a loop | Run once when the loop ends **without** a `break` |
+
+The loop `else` reads oddly but answers a common question: "did the search find anything?" Put `break` where you find it, and put the "not found" code in `else`. In nested loops, `break` and `continue` affect only the innermost loop.
+
+<Callout kind="core">
+
+A `for` loop is a `while` loop in disguise. `for x in items:` asks `items` for an **iterator** with `iter(items)`, then calls `next()` on it before each pass, and stops when the iterator raises `StopIteration`. That is why `for` works on so many kinds of object, and why a file can be read line by line without loading it all. Module P11 builds iterators of your own.
+
+</Callout>
+
+### The match statement
+
+Python 3.10 added `match`, which compares a value against **patterns** and runs the first case that fits:
+
+```python
+match command.split():
+    case ["go", direction]:        # a two-item list starting with "go"
+        ...
+    case ["quit" | "exit"]:        # either word
+        ...
+    case _:                        # anything else
+        ...
+```
+
+A pattern can be a literal (`"quit"`), alternatives joined with `|`, a **capture name** that binds whatever is in that place (`direction`), a sequence (`[a, b, *rest]`), a mapping (`{"type": "click", "x": x}`), or `_`, which matches anything. A case can add a **guard**, `case [x, y] if x == y:`, which must also be true. `match` is not just a longer `if` chain: it checks shape and pulls out parts in one step. For a plain choice between values, `if`/`elif` is still simpler.
+
+### How many times does it run?
+
+The cost of a loop is the number of passes times the cost of the body. One loop over `n` items does about `n` steps. A loop inside a loop over the same `n` items does about `n²`, so going from 1,000 to 10,000 items makes it 100 times slower, not 10. Before you nest loops over large data, ask whether a dictionary lookup (module P6) or a NumPy operation (module T2) could replace the inner loop.
+
+<Callout kind="warn">
+
+Two classic mistakes. Changing a list while a `for` loop walks through it, for example removing items, makes the loop skip items; loop over a copy, `for x in items[:]`, or build a new list. And `=` assigns while `==` compares, so `if x = 5:` is a syntax error; Python catches it, but it is worth knowing why.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Control flow in practice
+
+Run the cells in order; later cells use names from earlier ones.
+
+<Run title="1. if, elif and else">
+
+```python
+def grade(score):
+    if score >= 80:
+        return "A"
+    elif score >= 65:
+        return "B"
+    elif score >= 50:
+        return "C"
+    else:
+        return "F"
+
+for s in [92, 80, 79.5, 65, 51, 50, 12]:
+    print(f"{s:>5} -> {grade(s)}")
+
+temp = 31
+print("\nhot" if temp > 30 else "fine")          # a conditional expression
+label = "even" if 14 % 2 == 0 else "odd"
+print(label)
+
+name = ""
+if name:
+    print("hello,", name)
+else:
+    print("no name given")                       # "" is falsy
+
+x = 7
+print(0 < x <= 10, x in (1, 3, 5, 7), x not in range(5))
+```
+
+</Run>
+
+The grade function tests from the top and returns from the first branch that is true. 80 gets an A because the test is `>=`, and 79.5 falls through to the second test and gets a B. The order is what makes each branch a range: `score >= 65` is only checked once `score >= 80` has failed.
+
+A conditional expression picks between two values on one line. The empty string is falsy, so `if name:` sends it to the `else` branch. The last line shows a chained comparison and two membership tests; `x not in range(5)` is True because 7 is not among 0 to 4.
+
+<Run title="2. while loops">
+
+```python
+n = 27
+steps = 0
+while n != 1:                     # the Collatz rule: halve evens, 3n + 1 for odds
+    n = n // 2 if n % 2 == 0 else 3 * n + 1
+    steps += 1
+print("27 reaches 1 after", steps, "steps")
+
+target = 2.0                      # Newton's method for the square root of 2
+guess = 1.0
+rounds = 0
+while abs(guess * guess - target) > 1e-12:
+    guess = (guess + target / guess) / 2
+    rounds += 1
+    print(f"round {rounds}: {guess:.15f}")
+
+balance, rate, years = 1000.0, 0.07, 0
+while balance < 2000:             # how long until money doubles at 7 percent?
+    balance *= 1 + rate
+    years += 1
+print(f"doubled after {years} years: {balance:.2f}")
+```
+
+</Run>
+
+Each of these loops runs until something becomes true, and none of them knows in advance how many passes that takes. The Collatz rule takes 27 on a long trip: 111 steps before it reaches 1. Newton's method for √2 roughly doubles the number of correct digits each round and is within `1e-12` after 5 rounds. At 7 percent a year, money doubles after 11 years.
+
+The second loop is the shape of most training loops in machine learning: improve a guess, measure how far off it is, and stop when it is close enough.
+
+<Run title="3. for loops, range, enumerate and zip">
+
+```python
+print(list(range(5)), list(range(2, 10)), list(range(2, 10, 3)), list(range(10, 0, -3)))
+print(len(range(0, 1_000_000_000, 7)), range(0, 10**9, 7)[5])   # ranges are lazy
+
+total = 0
+for k in range(1, 101):
+    total += k
+print("1 + 2 + ... + 100 =", total, "and Gauss says", 100 * 101 // 2)
+
+fruits = ["mango", "jackfruit", "lychee"]
+for fruit in fruits:
+    print(fruit, len(fruit))
+for i, fruit in enumerate(fruits, start=1):
+    print(f"{i}. {fruit}")
+prices = [120, 300, 250]
+for fruit, price in zip(fruits, prices):
+    print(f"{fruit:>10}: {price} taka")
+for ch in "loop":
+    print(ch, end=" ")
+print()
+```
+
+</Run>
+
+`range(2, 10, 3)` gives 2, 5 and 8, and a negative step counts down. `len(range(0, 1_000_000_000, 7))` is answered at once, because a range works its values out when asked instead of storing a billion numbers.
+
+The loop over 1 to 100 gives 5050, matching Gauss's formula n(n + 1)/2. A `for` loop can walk any iterable: a list, a string one character at a time, or the pairs that `enumerate` and `zip` produce. `enumerate(fruits, start=1)` numbers the items from 1; `zip` pairs each fruit with its price.
+
+<Run title="4. break, continue and else">
+
+```python
+def first_divisor(n):
+    for d in range(2, int(n ** 0.5) + 1):
+        if n % d == 0:
+            return d
+    return None
+
+for n in [91, 97, 221, 7919]:
+    d = first_divisor(n)
+    print(n, "is prime" if d is None else f"= {d} x {n // d}")
+
+for n in [12, 13]:
+    for d in range(2, n):
+        if n % d == 0:
+            print(n, "has a divisor:", d)
+            break
+    else:                          # runs only if the loop did not break
+        print(n, "is prime")
+
+readings = [21.5, 22.0, -999, 23.1, None, 22.8, 23.4]
+clean = []
+for r in readings:
+    if r is None or r == -999:     # skip bad readings
+        continue
+    clean.append(r)
+print("clean readings:", clean)
+
+pairs = 0
+for i in range(100):
+    for j in range(100):
+        pairs += 1
+print("nested loops over 100 and 100 run", pairs, "times")
+```
+
+</Run>
+
+`first_divisor` returns as soon as it finds a divisor, which ends the loop just as `break` would. It only tries divisors up to √n: if n = a × b with both a and b bigger than √n, their product would be bigger than n. That cuts the work for 7919 from about 7,900 tries to 87.
+
+The second loop shows `for`…`else`: 12 hits `break` at the divisor 2, so its `else` is skipped; 13 never breaks, so its `else` reports a prime. `continue` skips the bad readings, `-999` and `None`, without nesting the rest of the body in an `if`. Two loops of 100 nested inside each other run the body 10,000 times.
+
+<Run title="5. Watching a while loop">
+
+```python
+import matplotlib.pyplot as plt
+
+def collatz_steps(n):
+    steps = 0
+    while n != 1:
+        n = n // 2 if n % 2 == 0 else 3 * n + 1
+        steps += 1
+    return steps
+
+N = 10_000
+starts = range(1, N + 1)
+steps = [collatz_steps(n) for n in starts]
+longest = steps.index(max(steps)) + 1          # steps[0] is for n = 1
+print(f"checked {N:,} starting numbers; all reached 1")
+print(f"longest: {longest} needs {steps[longest - 1]} steps")
+print("average steps:", round(sum(steps) / N, 1))
+
+fig, ax = plt.subplots(figsize=(8, 3.4))
+ax.scatter(starts, steps, s=1, alpha=0.5)
+ax.scatter([longest], [steps[longest - 1]], s=30, color="C3", label=f"n = {longest}")
+ax.set_xlabel("starting number n"); ax.set_ylabel("steps to reach 1")
+ax.set_title("How many times the while loop runs"); ax.legend()
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+This cell runs the Collatz loop for every starting number from 1 to 10,000 and plots how many passes each one needs. Every one of them reaches 1, which is what the Collatz conjecture predicts; nobody has proved it for all numbers, so in general there is no way to know beforehand how long the loop runs. That is exactly the situation a `while` loop is for.
+
+Below 10,000, the longest trip starts at 6171 and takes 261 steps; the average is 85. The striking pattern of bands comes from numbers whose trips merge into the same path.
+
+<Run title="6. The match statement">
+
+```python
+def run(command):
+    match command.split():
+        case []:
+            return "say something"
+        case ["quit" | "exit"]:
+            return "bye"
+        case ["go", ("north" | "south" | "east" | "west") as direction]:
+            return f"you walk {direction}"
+        case ["go", other]:
+            return f"there is no way {other}"
+        case ["add", *numbers] if all(n.lstrip("-").isdigit() for n in numbers):
+            return f"sum = {sum(int(n) for n in numbers)}"
+        case ["add", *_]:
+            return "add needs whole numbers"
+        case _:
+            return f"unknown command: {command!r}"
+
+for c in ["", "quit", "go north", "go up", "add 4 5 -2", "add 4 five", "dance"]:
+    print(f"{c!r:14} -> {run(c)}")
+
+def describe(point):
+    match point:
+        case (0, 0):
+            return "the origin"
+        case (0, y):
+            return f"on the y axis at {y}"
+        case (x, 0):
+            return f"on the x axis at {x}"
+        case (x, y) if x == y:
+            return f"on the diagonal at {x}"
+        case (x, y):
+            return f"at ({x}, {y})"
+
+for p in [(0, 0), (0, 5), (3, 0), (2, 2), (4, 1)]:
+    print(p, describe(p))
+```
+
+</Run>
+
+`match` splits each command into words and compares the list with each pattern in turn. `["quit" | "exit"]` matches a one-word list containing either word. In `["go", ("north" | "south" | "east" | "west") as direction]`, the alternatives restrict the second word and `as` captures it. `["add", *numbers]` captures any number of words after "add", and its guard, the `if` after the pattern, checks they are all whole numbers; when the guard fails, matching carries on to the next case. `_` matches anything, so it catches the rest.
+
+The second function matches tuples by shape. `(0, y)` means "a pair whose first item is 0" and binds the second item to `y`. Cases are tried in order, so `(0, 0)` must come before `(0, y)`.
+
+<Run title="7. FizzBuzz and a times table">
+
+```python
+for i in range(1, 16):
+    if i % 15 == 0:
+        print("FizzBuzz", end=" ")
+    elif i % 3 == 0:
+        print("Fizz", end=" ")
+    elif i % 5 == 0:
+        print("Buzz", end=" ")
+    else:
+        print(i, end=" ")
+print("\n")
+
+size = 9
+print("    " + "".join(f"{c:4}" for c in range(1, size + 1)))
+for r in range(1, size + 1):
+    row = f"{r:2} |"
+    for c in range(1, size + 1):
+        row += f"{r * c:4}"
+    print(row)
+```
+
+</Run>
+
+FizzBuzz is a classic first program: count from 1, but say Fizz for multiples of 3, Buzz for multiples of 5 and FizzBuzz for both. The test for 15 has to come first; if `i % 3 == 0` came first, 15 would print Fizz and never reach the FizzBuzz branch.
+
+The times table is two nested `for` loops. The inner loop builds one row as a string, and the format spec `:4` gives every number the same width so the columns line up. `print(..., end=" ")` replaces the usual line break with a space.
+
+<Run title="8. A number-guessing game">
+
+```python
+import random
+
+def play(secret, low=1, high=100, show=False):
+    """The computer guesses by halving the range it still believes in."""
+    guesses = 0
+    while True:
+        guess = (low + high) // 2
+        guesses += 1
+        if show:
+            print(f"  guess {guesses}: {guess}", end="")
+        if guess == secret:
+            if show:
+                print("  correct!")
+            return guesses
+        elif guess < secret:
+            if show:
+                print("  too low")
+            low = guess + 1
+        else:
+            if show:
+                print("  too high")
+            high = guess - 1
+
+random.seed(7)
+secret = random.randint(1, 100)
+print("secret number:", secret)
+play(secret, show=True)
+
+counts = [play(s) for s in range(1, 101)]
+print("\nover every secret from 1 to 100:")
+print("  most guesses ever needed:", max(counts))
+print("  average guesses:", sum(counts) / len(counts))
+for k in range(1, max(counts) + 1):
+    word = "guess " if k == 1 else "guesses"
+    print(f"  {k} {word}: {counts.count(k):3} secrets  " + "#" * counts.count(k))
+```
+
+</Run>
+
+The computer plays the guessing game against itself. It keeps a range, `low` to `high`, that must contain the secret, guesses the middle, and throws away the half that the answer rules out. `while True` with a `return` inside is a common way to write "loop until something inside decides to stop".
+
+Over every secret from 1 to 100, it never needs more than 7 guesses and averages 5.8. That is no accident: each guess halves the range, and 2⁷ = 128 is the first power of two above 100. This idea, **binary search**, finds an item among a million sorted ones in at most 20 steps.
+
+### Playing it yourself
+
+The browser cells cannot wait for you to type, so the version above lets the computer guess. On your own computer, save this as `guess.py` and run `python guess.py` to play the other side: the computer picks and you guess. `input()` always returns text, so the guess is converted with `int()`, and a `try` block, covered in module P9, catches answers that are not numbers.
+
+```python
+import random
+
+secret = random.randint(1, 100)
+tries = 0
+while True:
+    answer = input("Your guess (1 to 100): ")
+    try:
+        guess = int(answer)
+    except ValueError:
+        print("Please type a whole number.")
+        continue
+    tries += 1
+    if guess < secret:
+        print("Too low.")
+    elif guess > secret:
+        print("Too high.")
+    else:
+        print(f"Correct! You needed {tries} tries.")
+        break
+```
+
+## Check yourself
+
+<div class="quiz" data-q="loops"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Predict the loops
+
+Write down what each piece prints, then run it.
+
+```python
+for k in range(10, 0, -3):
+    print(k, end=" ")
+print()
+for k in range(5):
+    if k % 2 == 1:
+        continue
+    print(k, end=" ")
+print()
+n = 0
+while n < 5:
+    n += 2
+print(n)
+for k in range(4):
+    if k == 2:
+        break
+else:
+    print("finished without break")
+print(k)
+x = 15
+print("big" if x > 10 else "small", "odd" if x % 2 else "even")
+```
+
+<details>
+<summary>Show the answer</summary>
+
+`10 7 4 1`, then `0 2 4` (`continue` skips the odd numbers), then `6`: the loop adds 2 while n is below 5, so it stops at 6, not 5. The fourth loop breaks at 2, so its `else` does not run, and `k` keeps its last value, `2`. The last line prints `big odd`, because `15 % 2` is 1, which is truthy.
+
+In our run every line matched.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Leap years
+
+A year is a leap year if it divides by 4, except years that divide by 100, except years that divide by 400. Write `is_leap(year)` with `if`, `elif` and `else`, test it on 1900, 2000, 2023, 2024 and 2100, then count the leap years from 1901 to 2100. Think about the order of the tests.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def is_leap(year):
+    if year % 400 == 0:
+        return True
+    elif year % 100 == 0:
+        return False
+    elif year % 4 == 0:
+        return True
+    else:
+        return False
+
+for y in [1900, 2000, 2023, 2024, 2100]:
+    print(y, is_leap(y))
+
+count = 0
+for y in range(1901, 2101):
+    if is_leap(y):
+        count += 1
+print("leap years from 1901 to 2100:", count)
+```
+
+The most specific rule goes first. If `year % 4 == 0` came first, 1900 would be a leap year, because it divides by 4 and the test for 100 would never be reached.
+
+In our run: 1900 False, 2000 True, 2023 False, 2024 True, 2100 False, and 49 leap years from 1901 to 2100. That is 50 multiples of 4 in the range minus 2100.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Pythagorean triples
+
+Use three nested loops to find every triple of whole numbers with a < b < c ≤ 30 and a² + b² = c². Count how many times the innermost test runs. Then remove the innermost loop: for each c and b, work out what a would have to be and check it. How many checks does that need?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+triples = []
+checks = 0
+for c in range(1, 31):
+    for b in range(1, c):
+        for a in range(1, b):
+            checks += 1
+            if a * a + b * b == c * c:
+                triples.append((a, b, c))
+print(len(triples), "triples, after", checks, "checks:", triples)
+
+found, checks2 = 0, 0
+for c in range(1, 31):
+    for b in range(1, c):
+        checks2 += 1
+        a2 = c * c - b * b
+        a = round(a2 ** 0.5)
+        if 0 < a < b and a * a == a2:
+            found += 1
+print("the faster version finds", found, "after", checks2, "checks")
+```
+
+The three loops try every choice of a < b < c, which is 4,060 combinations for c up to 30. Working out a from b and c removes a whole loop: 435 checks find the same triples. The `a * a == a2` test is done in whole numbers, so no rounding error can sneak in.
+
+In our run: 11 triples, from (3, 4, 5) to (18, 24, 30), after 4,060 checks; the faster version also finds 11, after 435.
+
+</details>
+</div>
+
+## Summary
+
+- An **if**/**elif**/**else** chain tests its conditions from the top and runs only the first true branch, so the order of the tests matters.
+- A **conditional expression**, `a if test else b`, picks between two values in one line.
+- **while** repeats as long as its test is true; use it when you do not know how many passes you need, and make sure the body moves towards the end.
+- **for** runs once per item of any iterable. **range(start, stop, step)** includes the start and excludes the stop; **enumerate** and **zip** add indexes and pair sequences.
+- **break** leaves a loop, **continue** skips to the next pass, and a loop's **else** runs only when no `break` happened.
+- **match** compares a value with patterns by shape and pulls out parts; guards add extra conditions.
+- Nested loops multiply: two loops over n items cost about n² steps.

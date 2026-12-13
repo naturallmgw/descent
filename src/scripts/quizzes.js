@@ -385,4 +385,11 @@ export const QUIZ = {
   ["You read a file and see cafÃ© where you expected café. What is the most likely cause?", ["The file is corrupted", "Python cannot store accented letters", "The text was typed incorrectly", "UTF-8 bytes were decoded with another encoding, such as Latin-1"], 3, "é is two bytes in UTF-8, C3 A9. Decoded as Latin-1, each byte becomes its own character, Ã and ©. Open text files with encoding=\"utf-8\"."],
   ["What does \" \".join(\"  too   many  spaces \".split()) return?", ["\"too many spaces\"", "\"  too   many  spaces \"", "[\"too\", \"many\", \"spaces\"]", "\"toomanyspaces\""], 0, "split() with no argument splits on any run of whitespace and drops empty pieces; join puts one space between the words."],
   ],
+  loops: [
+["score = 72, and the code is: if score >= 50, print A; elif score >= 65, print B; else print C. What is printed?", ["B, because 72 is at least 65", "A, because the first true test wins", "A and then B", "C"], 1, "The tests are checked from the top and only the first true branch runs. 72 >= 50 is true, so A runs and the elif is never checked. Put the stricter test first."],
+  ["How many numbers does range(3, 15, 4) produce?", ["4", "2", "3", "12"], 2, "It gives 3, 7 and 11. The next value, 15, is the stop, and the stop is never included."],
+  ["When does the else block after a for loop run?", ["When the loop body raises an error", "When the loop's collection is empty, and only then", "After every pass of the loop", "When the loop finishes without hitting break"], 3, "A loop's else runs once when the loop ends normally. A break skips it, which makes for…else a neat way to write 'not found'."],
+  ["Which loop fits 'keep halving the learning rate until the loss stops going up'?", ["A while loop, because the number of passes is not known in advance", "A for loop over range(10)", "A match statement", "An if/elif chain"], 0, "while repeats as long as a test holds and suits loops whose length you cannot know beforehand. for suits walking through items you already have."],
+  ["Two nested for loops each run over a list of n items. Roughly how many times does the inner body run when n goes from 1,000 to 10,000?", ["10 times more", "100 times more", "The same", "1,000 times more"], 1, "Nested loops multiply: n × n passes. Making n 10 times bigger makes n² 100 times bigger."],
+  ],
 };
