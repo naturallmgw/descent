@@ -1,0 +1,503 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Convolutional networks
+module: d7
+meta: About 75 minutes · Convolution, channels, padding and stride, pooling, translation equivariance, receptive fields, a CNN from scratch · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'A dense layer treats an image as a list of unrelated numbers, so it has to learn every pattern again at every position. A convolutional layer slides one small set of weights across the whole image instead. This lesson builds convolution from a loop, makes it fast, writes a convolutional network with its backward pass in NumPy, and shows where it beats a dense network: digits that turn up anywhere on the page, including places it never saw in training.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>One small window, slid everywhere
+
+<Fig name="d7-conv" wide caption="<b>A 3×3 kernel sliding over a digit.</b> At each position the nine weights are multiplied by the nine pixels under them and added up, giving one number of the feature map. This kernel answers &quot;does the ink get darker to the right here?&quot;: orange where a stroke starts, purple where it ends. The same nine weights are used at every position, so the layer finds that pattern wherever it is." />
+
+A picture has structure that a list of numbers does not. Pixels next to each other belong together, and a pattern means the same thing wherever it appears: the loop of a 6 is a loop whether it is in the top-left corner or the middle. A convolutional layer builds both facts in. Each output looks only at a small neighbourhood (**locality**), and every neighbourhood is examined with the same weights (**weight sharing**). Those two assumptions cut the number of weights by orders of magnitude and let what is learned in one place work in every other place.
+
+## <span class="sec-tag">The theory</span>Convolution, pooling and receptive fields
+
+### What goes wrong with a dense layer
+
+Feed a 16×16 image to a dense layer and every one of its 256 pixels gets its own weight in every unit. A unit that learned to spot a stroke in the top-left corner knows nothing about the same stroke one pixel to the right; that is a different set of weights, and it has to be learned from examples that put the stroke there. With a few thousand images that means the network can only recognise digits in roughly the places it has seen them, which cell 6 shows dramatically.
+
+### Convolution
+
+A convolutional layer with a $k \times k$ kernel $w$ and bias $b$ turns an image $x$ into a **feature map** $y$:
+
+$$y_{i,j} = b + \sum_{u=0}^{k-1} \sum_{v=0}^{k-1} w_{u,v}\, x_{i+u,\, j+v}.$$
+
+Each output is a dot product between the kernel and the $k \times k$ patch whose top-left corner is at $(i, j)$; sliding the patch over every position gives the whole map. Strictly this is **cross-correlation**; the mathematician's convolution flips the kernel first. Since the kernel is learned, the flip makes no difference, and every deep learning library computes the unflipped version and calls it convolution.
+
+**Channels.** A colour image has 3 input channels, and a layer usually produces many output channels, one feature map per kernel. With $C_\text{in}$ input channels each kernel has shape $C_\text{in} \times k \times k$ and sums over all channels at once, so a layer's weights form a tensor of shape $C_\text{out} \times C_\text{in} \times k \times k$ and it has
+
+$$C_\text{out} \cdot C_\text{in} \cdot k^2 + C_\text{out}$$
+
+parameters. That number does not depend on the image size at all. A layer with 16 kernels of size 3×3 on a greyscale image has $16 \cdot 1 \cdot 9 + 16 = 160$ parameters whether the image is 16×16 or 1000×1000.
+
+**Padding and stride.** Without padding a $k \times k$ kernel fits $H - k + 1$ times along a side of length $H$, so every layer shrinks the image and the border pixels take part in fewer outputs. **Padding** adds $p$ rows and columns of zeros around the edge; $p = (k-1)/2$ (1 for a 3×3 kernel) keeps the size unchanged, which is called *same* padding. **Stride** $s$ moves the window $s$ pixels at a time, shrinking the output about $s$ times. In general
+
+$$H_\text{out} = \left\lfloor \frac{H + 2p - k}{s} \right\rfloor + 1.$$
+
+### Equivariance, and where invariance comes from
+
+Convolution is **translation equivariant**: shift the input and the feature map shifts by the same amount, because the same weights look at the shifted pattern in its new place. Writing $T$ for a shift, $\text{conv}(Tx) = T\,\text{conv}(x)$ (away from the borders). Equivariance is not yet what a classifier needs. "This is a 3" should not change at all when the digit moves, which is **invariance**. Two operations turn one into the other:
+
+- **Max pooling** keeps the largest value in each 2×2 window and halves the width and height. A feature that moves by a pixel inside its window gives the same output, so pooling adds a little invariance, and it shrinks the maps so later layers see more of the image for the same cost.
+- **Global average pooling** averages each feature map over all positions, leaving one number per channel: "how much of this feature is there anywhere in the image". That is fully invariant to where the feature was. A final linear layer on those numbers then classifies.
+
+Exercise 2 shows how much the second one matters: replace it with a plain flatten and most of the benefit disappears.
+
+### Receptive fields
+
+A unit in the first 3×3 layer sees a 3×3 patch of the input. A unit in the second layer sees a 3×3 patch of the first layer's map, and each of those saw 3×3 pixels, so together it sees 5×5. Pooling makes the growth faster, because after it each step on the map is two pixels of the input. If $j$ is the number of input pixels per step on the current map (the **jump**), a layer with kernel $k$ and stride $s$ updates the receptive field $r$ as
+
+$$r \leftarrow r + (k - 1)\, j, \qquad j \leftarrow j \cdot s.$$
+
+Deep networks recognise large objects because their late layers have receptive fields as large as the image, built from small kernels stacked up. Two 3×3 layers see as far as one 5×5 layer, with $2 \cdot 9 = 18$ weights per channel pair instead of 25, and an extra nonlinearity in between; that is why modern networks use almost nothing but 3×3 kernels (D8).
+
+### Training a convolutional layer
+
+The trick that makes convolution fast also makes its gradient easy. **im2col** copies every $C_\text{in} \times k \times k$ patch into one row of a matrix; the layer is then a single matrix product of that matrix with the reshaped weights, exactly like a dense layer applied to each patch. So the backward pass is the dense layer's backward pass (D2): the weight gradient is $G^\top X_\text{cols}$, summed over every position, and the gradient for the patches is $G W$. **col2im** then adds each patch's gradient back onto the pixels it came from; a pixel that sat in nine patches gets nine contributions. Max pooling's backward pass sends each gradient to the one input that won its window and zero to the others.
+
+### The shape of a typical network
+
+A classic convolutional network alternates convolutions and pooling, halving the size and usually doubling the channels at each stage, so the early layers find many small, simple features (edges, stroke ends) and the later ones fewer, larger, more abstract ones (loops, crossings). The network in this lesson is
+
+conv 3×3, 16 channels → ReLU → max pool → conv 3×3, 32 → ReLU → max pool → conv 3×3, 32 → ReLU → global average pool → linear to 10 classes.
+
+The first network of this kind to work at scale, Yann LeCun's LeNet-5 for reading cheques in 1998, had the same plan: two convolution and pooling stages, then dense layers. The PyTorch section trains it on MNIST.
+
+<Callout kind="core">
+A convolutional layer is a dense layer with two constraints: each output is connected only to a small patch of the input, and every patch uses the same weights. Fewer free weights means less to learn from the same data, and the sharing means a pattern learned in one place is recognised in every place.
+</Callout>
+
+## <span class="sec-tag">The code</span>A convolutional network from scratch
+
+The six cells share one namespace, so run them in order. Cells 4 and 6 train two networks each and take a while in the browser, about half a minute each.
+
+<Run title="1. Convolution by hand">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+digits = load_digits()
+images, labels = digits.images / 16, digits.target
+
+def conv2d_loop(img, kernel, padding=0, stride=1):
+    """Slide the kernel over the image; each output is a dot product of the kernel with one patch."""
+    k = kernel.shape[0]
+    img = np.pad(img, padding)
+    out_h = (img.shape[0] - k) // stride + 1; out_w = (img.shape[1] - k) // stride + 1
+    out = np.zeros((out_h, out_w))
+    for i in range(out_h):
+        for j in range(out_w):
+            patch = img[i * stride:i * stride + k, j * stride:j * stride + k]
+            out[i, j] = (patch * kernel).sum()
+    return out
+
+kernels = {"vertical edges":   np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]]),
+           "horizontal edges": np.array([[-1, -2, -1], [0, 0, 0], [1, 2, 1]]),
+           "blur":             np.ones((3, 3)) / 9}
+img = images[0]                                            # a 0
+fig, axes = plt.subplots(1, 4, figsize=(10, 2.6))
+axes[0].imshow(img, cmap="gray_r"); axes[0].set_title("input, 8×8")
+for ax, (name, k) in zip(axes[1:], kernels.items()):
+    ax.imshow(conv2d_loop(img, k, padding=1), cmap="RdBu_r"); ax.set_title(name)
+for ax in axes: ax.axis("off")
+plt.show()
+
+for padding, stride in [(0, 1), (1, 1), (1, 2), (0, 2)]:
+    out = conv2d_loop(img, kernels["blur"], padding, stride)
+    print(f"3×3 kernel, padding {padding}, stride {stride}: 8×8 -> {out.shape[0]}×{out.shape[1]}"
+          f"   (formula: ({8} + 2·{padding} - 3) // {stride} + 1 = {(8 + 2 * padding - 3) // stride + 1})")
+```
+
+</Run>
+
+The loop is the definition written out: one dot product per position. The edge kernels light up where the ink starts and stops, and the blur kernel averages each pixel with its neighbours. The printed sizes follow the formula: without padding a 3×3 kernel trims a pixel from each side (8 → 6); padding 1 keeps 8; stride 2 halves it.
+
+<Run title="2. Fast convolution, parameter sharing and equivariance">
+
+```python
+from numpy.lib.stride_tricks import sliding_window_view
+
+def im2col(x, k, pad):
+    """(N, C, H, W) -> one row per output position, holding the C·k·k inputs that position sees."""
+    N, C, H, W = x.shape
+    xp = np.pad(x, ((0, 0), (0, 0), (pad, pad), (pad, pad)))
+    windows = sliding_window_view(xp, (k, k), axis=(2, 3))            # (N, C, H', W', k, k), no copying
+    Ho, Wo = windows.shape[2], windows.shape[3]
+    return windows.transpose(0, 2, 3, 1, 4, 5).reshape(N * Ho * Wo, C * k * k), (N, C, H, W, Ho, Wo)
+
+def conv2d(x, W, b, pad):                                    # W: (out channels, in channels, k, k)
+    cols, (N, C, H, Wd, Ho, Wo) = im2col(x, W.shape[2], pad)
+    out = cols @ W.reshape(len(W), -1).T + b                 # one matrix product does every position
+    return out.reshape(N, Ho, Wo, -1).transpose(0, 3, 1, 2)
+
+k = kernels["vertical edges"].astype(float)
+fast = conv2d(img[None, None], k[None, None], np.zeros(1), pad=1)[0, 0]
+print("im2col result equals the loop:", np.allclose(fast, conv2d_loop(img, k, padding=1)))
+
+n_in = 16 * 16
+print(f"16×16 image -> 16 feature maps of 16×16: a conv layer with 3×3 kernels has {16 * 9 + 16} parameters;")
+print(f"a dense layer with the same input and output sizes would have {n_in * n_in * 16 + n_in * 16:,}")
+
+canvas = np.zeros((1, 1, 16, 16)); canvas[0, 0, 2:10, 2:10] = img
+moved = np.roll(canvas, (3, 4), axis=(2, 3))                 # the same digit, 3 down and 4 right
+f1, f2 = conv2d(canvas, k[None, None], np.zeros(1), 1), conv2d(moved, k[None, None], np.zeros(1), 1)
+print("feature map of the moved digit = moved feature map:", np.allclose(np.roll(f1, (3, 4), axis=(2, 3)), f2))
+```
+
+</Run>
+
+`sliding_window_view` gives every 3×3 window of the image without copying anything, and one matrix product then computes every output at once. It agrees with the loop exactly. The parameter count is the point of the whole lesson: 160 weights in the convolutional layer against over a million for a dense layer with the same input and output sizes. The last line checks equivariance: moving the digit 3 down and 4 right moves its feature map 3 down and 4 right, and nothing else changes.
+
+<Run title="3. Layers for a convolutional network">
+
+```python
+def col2im(cols, shape, k, pad):                             # the reverse of im2col: add each row back to its patch
+    N, C, H, W, Ho, Wo = shape
+    cols = cols.reshape(N, Ho, Wo, C, k, k).transpose(0, 3, 4, 5, 1, 2)
+    xp = np.zeros((N, C, H + 2 * pad, W + 2 * pad))
+    for i in range(k):
+        for j in range(k):
+            xp[:, :, i:i + Ho, j:j + Wo] += cols[:, :, i, j]
+    return xp[:, :, pad:pad + H, pad:pad + W]
+
+class Conv:
+    def __init__(self, c_in, c_out, k, pad, rng):
+        self.k, self.pad = k, pad
+        self.params = [rng.normal(0, np.sqrt(2 / (c_in * k * k)), (c_out, c_in, k, k)), np.zeros(c_out)]
+    def forward(self, x):
+        W = self.params[0]; self.cols, self.shape = im2col(x, self.k, self.pad)
+        out = self.cols @ W.reshape(len(W), -1).T + self.params[1]
+        N, _, _, _, Ho, Wo = self.shape
+        return out.reshape(N, Ho, Wo, -1).transpose(0, 3, 1, 2)
+    def backward(self, g):
+        W = self.params[0]; g = g.transpose(0, 2, 3, 1).reshape(-1, len(W))
+        self.grads = [(g.T @ self.cols).reshape(W.shape), g.sum(0)]
+        return col2im(g @ W.reshape(len(W), -1), self.shape, self.k, self.pad)
+
+class MaxPool:                                               # 2×2 windows, stride 2
+    params = []
+    def forward(self, x):
+        N, C, H, W = x.shape; xr = x.reshape(N, C, H // 2, 2, W // 2, 2)
+        out = xr.max(axis=(3, 5)); self.mask = xr == out[:, :, :, None, :, None]; self.shape = x.shape
+        return out
+    def backward(self, g):                                   # the gradient goes only to the winner of each window
+        self.grads = []; return (self.mask * g[:, :, :, None, :, None]).reshape(self.shape)
+
+class GlobalAvgPool:                                         # one number per channel: its average over the image
+    params = []
+    def forward(self, x): self.shape = x.shape; return x.mean(axis=(2, 3))
+    def backward(self, g):
+        self.grads = []; N, C, H, W = self.shape
+        return np.broadcast_to(g[:, :, None, None] / (H * W), self.shape).copy()
+
+class ReLU:
+    params = []
+    def forward(self, x): self.x = x; return np.maximum(0, x)
+    def backward(self, g): self.grads = []; return g * (self.x > 0)
+
+class Flatten:
+    params = []
+    def forward(self, x): self.shape = x.shape; return x.reshape(len(x), -1)
+    def backward(self, g): self.grads = []; return g.reshape(self.shape)
+
+class Linear:
+    def __init__(self, n_in, n_out, rng): self.params = [rng.normal(0, np.sqrt(2 / n_in), (n_in, n_out)), np.zeros(n_out)]
+    def forward(self, x): self.x = x; return x @ self.params[0] + self.params[1]
+    def backward(self, g): self.grads = [self.x.T @ g, g.sum(0)]; return g @ self.params[0].T
+
+class Net:
+    def __init__(self, *layers): self.layers = layers
+    def forward(self, x):
+        for layer in self.layers: x = layer.forward(x)
+        return x
+    def backward(self, g):
+        for layer in reversed(self.layers): g = layer.backward(g)
+    def params(self): return [p for l in self.layers for p in l.params]
+    def grads(self): return [g for l in self.layers for g in l.grads]
+
+def softmax(z):
+    e = np.exp(z - z.max(1, keepdims=True)); return e / e.sum(1, keepdims=True)
+def loss_and_backward(net, x, t):
+    p = softmax(net.forward(x)); n = len(t); g = p.copy(); g[np.arange(n), t] -= 1
+    net.backward(g / n); return -np.log(p[np.arange(n), t]).mean()
+
+def make_cnn(seed=0):
+    r = np.random.default_rng(seed)
+    return Net(Conv(1, 16, 3, 1, r), ReLU(), MaxPool(),           # 16×16 -> 8×8
+               Conv(16, 32, 3, 1, r), ReLU(), MaxPool(),          # 8×8 -> 4×4
+               Conv(32, 32, 3, 1, r), ReLU(), GlobalAvgPool(),    # 4×4 -> 32 numbers
+               Linear(32, 10, r))
+
+net = make_cnn(3); x, t = np.zeros((4, 1, 16, 16)), labels[:4]
+x[:, 0, 4:12, 4:12] = images[:4]
+loss_and_backward(net, x, t); W = net.layers[3].params[0]; analytic = net.layers[3].grads[0][2, 1, 0, 2]
+W[2, 1, 0, 2] += 1e-6; up = loss_and_backward(net, x, t); W[2, 1, 0, 2] -= 2e-6; down = loss_and_backward(net, x, t)
+W[2, 1, 0, 2] += 1e-6
+print(f"gradient check: backprop {analytic:.8f}, finite difference {(up - down) / 2e-6:.8f}")
+print(f"the network has {sum(p.size for p in net.params()):,} parameters")
+```
+
+</Run>
+
+Each layer has a `forward` that remembers what its `backward` will need, and a `backward` that stores the gradients for its own parameters and returns the gradient for its input, the same design as the networks in D2 to D6. The finite-difference check on one weight of the second convolution agrees with backpropagation to 8 decimal places, so the convolution, pooling and global pooling gradients are right. The whole network has 14,378 parameters, most of them in the two 32-channel convolutions.
+
+<Run title="4. Digits anywhere on the page: MLP versus CNN">
+
+```python
+def scatter(batch, rng, size=16):
+    """Put each 8×8 digit at a random position on a blank 16×16 canvas."""
+    out = np.zeros((len(batch), size, size))
+    for k, im in enumerate(batch):
+        dy, dx = rng.integers(0, size - 7, 2); out[k, dy:dy + 8, dx:dx + 8] = im
+    return out
+
+canvases = scatter(images, np.random.default_rng(1))[:, None]          # (1797, 1, 16, 16)
+perm = np.random.default_rng(0).permutation(len(labels)); tr, va = perm[:1400], perm[1400:]
+
+def accuracy(net, X, idx): return (net.forward(X[idx]).argmax(1) == labels[idx]).mean()
+def train(net, X, epochs, lr=3e-3, seed=0):                  # Adam, batches of 32
+    r = np.random.default_rng(seed); P = net.params()
+    m = [np.zeros_like(p) for p in P]; v = [np.zeros_like(p) for p in P]; step = 0
+    for epoch in range(epochs):
+        order = r.permutation(tr)
+        for s in range(0, len(order), 32):
+            b = order[s:s + 32]; loss_and_backward(net, X[b], labels[b]); step += 1
+            for p, g, mi, vi in zip(P, net.grads(), m, v):
+                mi *= 0.9; mi += 0.1 * g; vi *= 0.999; vi += 0.001 * g * g
+                p -= lr * (mi / (1 - 0.9**step)) / (np.sqrt(vi / (1 - 0.999**step)) + 1e-8)
+    return net
+
+def make_mlp(seed=0, n_in=256):
+    r = np.random.default_rng(seed)
+    return Net(Flatten(), Linear(n_in, 128, r), ReLU(), Linear(128, 128, r), ReLU(), Linear(128, 10, r))
+
+mlp = train(make_mlp(), canvases, epochs=30)
+print(f"MLP, {sum(p.size for p in mlp.params()):,} parameters, 30 epochs: "
+      f"train {accuracy(mlp, canvases, tr):.1%}, validation {accuracy(mlp, canvases, va):.1%}")
+cnn = train(make_cnn(), canvases, epochs=10)
+print(f"CNN, {sum(p.size for p in cnn.params()):,} parameters, 10 epochs: "
+      f"train {accuracy(cnn, canvases, tr):.1%}, validation {accuracy(cnn, canvases, va):.1%}")
+
+fig, axes = plt.subplots(1, 6, figsize=(9, 1.8))
+for ax, i in zip(axes, va[:6]):
+    ax.imshow(canvases[i, 0], cmap="gray_r"); ax.set_title(f"CNN says {cnn.forward(canvases[i:i + 1]).argmax()}"); ax.axis("off")
+plt.show()
+```
+
+</Run>
+
+Each 8×8 digit is dropped at a random place on a 16×16 canvas, so a digit can be anywhere in a 9×9 range of positions. The dense network has three and a half times as many parameters as the CNN and fits its training images perfectly, yet gets only 68.5% of new ones right: it has learned each digit at the positions it happened to see. The CNN reaches 88.9% after a third as many epochs. Its training accuracy is lower than the MLP's, which here is good news: it cannot memorise, so what it learns has to be the shapes.
+
+<Run title="5. What the network sees: filters, feature maps and receptive fields">
+
+```python
+W1 = cnn.layers[0].params[0][:, 0]                            # the 16 first-layer 3×3 filters
+example = canvases[va[0]:va[0] + 1]
+maps = cnn.layers[1].forward(cnn.layers[0].forward(example))[0] # their feature maps after ReLU
+fig, axes = plt.subplots(2, 8, figsize=(10, 2.8))
+for k in range(8):
+    axes[0, k].imshow(W1[k], cmap="RdBu_r"); axes[0, k].set_title(f"filter {k}", fontsize=8)
+    axes[1, k].imshow(maps[k], cmap="magma")
+for ax in axes.flat: ax.axis("off")
+plt.show()
+
+# receptive field: which input pixels can change one unit in the third conv layer?
+probe = make_cnn(); x = np.random.default_rng(0).normal(size=(1, 1, 32, 32))   # a big input, so no edge cuts it off
+for layer in probe.layers[:7]: x = layer.forward(x)            # up to the third conv layer: an 8×8 map
+g = np.zeros_like(x); g[0, :, 4, 4] = 1                        # one position in the middle, every channel
+for layer in reversed(probe.layers[:7]): g = layer.backward(g)
+rows, cols = np.nonzero(np.abs(g[0, 0]) > 0)
+print(f"one unit of the third conv layer depends on a {rows.max() - rows.min() + 1}×{cols.max() - cols.min() + 1} patch of the input")
+rf = 1
+for name, k, jump in [("conv 3×3", 3, 1), ("pool 2×2", 2, 1), ("conv 3×3", 3, 2), ("pool 2×2", 2, 2), ("conv 3×3", 3, 4)]:
+    rf += (k - 1) * jump
+    print(f"  after {name}: receptive field {rf}×{rf}")
+```
+
+</Run>
+
+The top row shows eight of the first layer's learned 3×3 filters, and the bottom row what each finds in one validation digit. Several look like edge detectors at different angles, a light band beside a dark one, much like the hand-written kernels of cell 1, although nobody told the network to make them. The receptive-field check backpropagates from a single unit of the third convolution and counts which input pixels can affect it: an 18×18 patch, exactly what the formula from the theory gives. The input is 32×32 here so that the patch is not cut off by the edge of the image.
+
+<Run title="6. Digits in places the network never saw">
+
+```python
+def scatter_columns(batch, rng, lo, hi, size=16):              # random row, but column only between lo and hi
+    out = np.zeros((len(batch), size, size))
+    for k, im in enumerate(batch):
+        dy, dx = rng.integers(0, size - 7), rng.integers(lo, hi + 1); out[k, dy:dy + 8, dx:dx + 8] = im
+    return out
+
+r = np.random.default_rng(2)
+left = scatter_columns(images, r, 0, 2)[:, None]                # training: digits on the left
+right = scatter_columns(images, r, 6, 8)[:, None]               # testing: the same kind of digits on the right
+mlp_l = train(make_mlp(), left, epochs=30)
+cnn_l = train(make_cnn(), left, epochs=10)
+print("trained on the left     validation, left   validation, right")
+for name, net in [("MLP", mlp_l), ("CNN", cnn_l)]:
+    print(f"{name:22s} {accuracy(net, left, va):10.1%}   {accuracy(net, right, va):12.1%}")
+```
+
+</Run>
+
+This is the hardest test. Every training digit sits in the left part of the canvas (its left edge in columns 0 to 2), and the second validation set uses the same digits shifted to the right (columns 6 to 8), where the networks have never seen ink. The dense network is good on the left and at chance on the right, 9.6%: the weights for the right-hand pixels were never trained. The CNN loses something, from 90.7% to 73.0%, partly because max pooling is only roughly tolerant of shifts (exercise 3) and features at the edge of the canvas see padding, but it still recognises most of the digits in a place it has never looked at, because the same filters run over the whole image and global average pooling ignores where they fired.
+
+<Callout kind="tip">
+Equivariance does not cover everything. A convolutional network is not built to handle rotation or a change of size; it can only learn those from examples, which is why data augmentation (D6) with small rotations and zooms is standard for image models.
+</Callout>
+
+## <span class="sec-tag">The code</span>The same in PyTorch
+
+For your own computer (`pip install torch torchvision`). `nn.Conv2d(in_channels, out_channels, kernel_size, padding=…, stride=…)` is the layer from cell 3, `nn.MaxPool2d(2)` the pooling, and `nn.AdaptiveAvgPool2d(1)` would be global average pooling. Below is LeNet-5 in modern form, with ReLU and max pooling in place of the original's tanh-like units and average pooling, trained on MNIST: 70,000 handwritten digits at 28×28 pixels, the dataset LeNet was made for. torchvision downloads it the first time you run this.
+
+```python
+import torch
+from torch import nn
+from torchvision import datasets, transforms
+
+torch.manual_seed(0)
+to_tensor = transforms.ToTensor()                                  # 28×28 greyscale, values 0 to 1
+train_set = datasets.MNIST("data", train=True, download=True, transform=to_tensor)
+test_set = datasets.MNIST("data", train=False, download=True, transform=to_tensor)
+train_loader = torch.utils.data.DataLoader(train_set, batch_size=128, shuffle=True)
+test_loader = torch.utils.data.DataLoader(test_set, batch_size=1000)
+
+model = nn.Sequential(                                             # LeNet-5 shape, with ReLU and max pooling
+    nn.Conv2d(1, 6, kernel_size=5, padding=2), nn.ReLU(), nn.MaxPool2d(2),     # 28×28 -> 14×14
+    nn.Conv2d(6, 16, kernel_size=5), nn.ReLU(), nn.MaxPool2d(2),               # 14×14 -> 10×10 -> 5×5
+    nn.Flatten(),
+    nn.Linear(16 * 5 * 5, 120), nn.ReLU(),
+    nn.Linear(120, 84), nn.ReLU(),
+    nn.Linear(84, 10))
+print(f"{sum(p.numel() for p in model.parameters()):,} parameters")
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+model.to(device)
+optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
+loss_fn = nn.CrossEntropyLoss()
+
+def test_accuracy():
+    model.eval(); correct = 0
+    with torch.no_grad():
+        for x, y in test_loader:
+            correct += (model(x.to(device)).argmax(1) == y.to(device)).sum().item()
+    return correct / len(test_set)
+
+for epoch in range(3):
+    model.train()
+    for x, y in train_loader:
+        x, y = x.to(device), y.to(device)
+        optimiser.zero_grad(); loss_fn(model(x), y).backward(); optimiser.step()
+    print(f"epoch {epoch + 1}: test accuracy {test_accuracy():.2%}")
+```
+
+It has 61,706 parameters, and after three passes over the data it gets about 98% of the 10,000 test digits right (our run: 96.8%, 97.6%, 98.2% after epochs 1 to 3). PyTorch keeps images as (batch, channels, height, width), the same order as the NumPy code, and `.to(device)` uses a GPU if you have one; the network is small enough to train on a CPU. Exercise 1 works out where those 61,706 parameters are.
+
+## Check yourself
+
+<div class="quiz" data-q="cnn"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Where LeNet's parameters are
+
+For the PyTorch LeNet above, work out by hand the shape of the output of each layer and how many parameters it has. Then write a short function that does it from the formulas and check your answers, and the total of 61,706.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def layer_sizes(size, layers):
+    c = 1
+    for kind, *args in layers:
+        if kind == "conv":
+            c_out, k, pad = args; size = size + 2 * pad - k + 1
+            print(f"conv {k}×{k}, {c} -> {c_out} channels: {c_out}×{size}×{size}, parameters {c_out * c * k * k + c_out:,}")
+            c = c_out
+        elif kind == "pool":
+            size //= 2; print(f"max pool 2×2: {c}×{size}×{size}, parameters 0")
+        else:
+            n_in = c * size * size if c else size; n_out = args[0]
+            print(f"linear {n_in} -> {n_out}: parameters {n_in * n_out + n_out:,}")
+            c, size = 0, n_out
+layer_sizes(28, [("conv", 6, 5, 2), ("pool",), ("conv", 16, 5, 0), ("pool",),
+                 ("linear", 120), ("linear", 84), ("linear", 10)])
+```
+
+</details>
+
+The 28×28 image stays 28×28 through the first convolution because of padding 2, the second convolution without padding takes 14 to 10, and the pools halve. The two convolutions have only 156 + 2,416 = 2,572 parameters between them; the first dense layer, from 16 × 5 × 5 = 400 inputs to 120 units, has 48,120, which is 78% of the whole network. That imbalance is typical of the older designs, and it is one reason modern networks replace the dense layers with global average pooling (D8).
+
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Is it the convolutions or the pooling?
+
+Repeat the experiment of cell 6 with a CNN that ends in `Flatten()` and a linear layer from all 32 × 4 × 4 numbers, instead of global average pooling. Does it still recognise digits on the right?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def make_cnn_flat(seed=0):
+    r = np.random.default_rng(seed)
+    return Net(Conv(1, 16, 3, 1, r), ReLU(), MaxPool(),
+               Conv(16, 32, 3, 1, r), ReLU(), MaxPool(),
+               Conv(32, 32, 3, 1, r), ReLU(), Flatten(),          # keep all 32×4×4 numbers, positions and all
+               Linear(32 * 4 * 4, 10, r))
+cnn_flat = train(make_cnn_flat(), left, epochs=10)
+print(f"CNN with Flatten: validation left {accuracy(cnn_flat, left, va):.1%}, right {accuracy(cnn_flat, right, va):.1%}")
+```
+
+</details>
+
+It does well on the left, 93.2%, and then fails on the right, 9.1%, as badly as the dense network. The convolutions still find the strokes on the right, because they are equivariant, but the final layer gives every position of every feature map its own weight, and the weights for the right-hand positions were never trained. Convolutions make the features move with the digit; only pooling over positions makes the answer stop depending on where it is. Equivariance plus global pooling gives invariance.
+
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>How invariant is max pooling?
+
+Take the vertical-edge feature map of cell 1, apply ReLU and 2×2 max pooling, and compare it with the same thing for the digit moved right by 1, 2, 3 and 4 pixels. For which shifts is the pooled map just a shifted copy of the original?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+pool = MaxPool()
+k = kernels["vertical edges"].astype(float)[None, None]
+canvas = np.zeros((1, 1, 16, 16)); canvas[0, 0, 4:12, 4:12] = img
+base = pool.forward(np.maximum(0, conv2d(canvas, k, np.zeros(1), 1)))
+for shift in (1, 2, 3, 4):
+    moved = np.roll(canvas, shift, axis=3)
+    out = pool.forward(np.maximum(0, conv2d(moved, k, np.zeros(1), 1)))
+    best = min(np.abs(out - np.roll(base, s, axis=3)).max() for s in range(4))
+    print(f"input moved {shift} px: pooled map equals a moved copy of the original? {best < 1e-9}"
+          f"   (largest difference from the closest moved copy: {best:.2f})")
+```
+
+</details>
+
+Shifts of 2 and 4 pixels give an exact copy moved by 1 and 2 positions, because the pooling windows line up with the shifted content in the same way. Shifts of 1 and 3 do not: pixels that shared a window are now split across two, and some values change by as much as 2.5. Max pooling gives a little tolerance to small movements, not true invariance; small shifts of the input can change a CNN's output more than you might expect, which is one reason networks still benefit from shift augmentation.
+
+</div>
+
+## Summary
+
+- A **convolutional layer** slides one small kernel over the image; each output is the dot product of the kernel with one patch. Weights are **local** and **shared**, so the parameter count, $C_\text{out} C_\text{in} k^2 + C_\text{out}$, does not depend on the image size.
+- Output size is $\lfloor (H + 2p - k)/s \rfloor + 1$; padding $(k-1)/2$ keeps the size, stride shrinks it.
+- Convolution is **translation equivariant**: shift the input and the feature maps shift too. **Pooling** turns that into invariance; **global average pooling** makes the answer independent of where a feature was found.
+- Stacking layers and pooling grows the **receptive field**: three 3×3 convolutions with two pools let one unit see 18×18 pixels.
+- **im2col** turns convolution into a matrix product, so its gradient is a dense layer's gradient, with **col2im** adding it back onto the pixels.
+- On digits placed anywhere, a CNN with under a third of the parameters beat a dense network by 20 points, and kept 73% accuracy at positions it never saw, where the dense network was at chance.
+
