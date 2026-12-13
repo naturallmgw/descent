@@ -1,0 +1,555 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Diffusion models
+module: d16
+meta: About 80 minutes · the forward noising process, its closed form, the reverse process, the variational bound, predicting the noise, the link to the score, DDPM sampling, DDIM and fewer steps, noise schedules, conditioning and classifier-free guidance, latent diffusion · 5 runnable cells · PyTorch DDPM with a small U-Net · 5-question quiz · 3 exercises
+lede: 'Add a little noise to an image, then a little more, a few hundred times, and nothing of the image is left. A diffusion model learns to run that film backwards. Each step of the reverse direction only has to remove a little noise, which a network can learn with a plain squared-error loss, and chaining a few hundred such steps turns pure noise into a new sample. This lesson derives the objective from the VAE''s bound, connects it to the gradient of the data''s log-density, and builds the whole method in NumPy: first on points in the plane, where the best possible denoiser can be written down exactly, then on handwritten digits you can ask for by name.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Running the noise backwards
+
+<Fig name="d16-diffusion" wide caption="<b>Left:</b> 1,500 points from 8 clusters on a circle, noised by the forward process. By step 30 the clusters are blurred, by step 120 the circle is gone, and at step 200 the points are indistinguishable from a standard normal. Going forward needs no learning. Going backward, from noise to data, is what the network learns, one small step at a time. <b>Right:</b> after t steps a point is a mix of √ᾱ_t of the original and √(1 − ᾱ_t) of fresh noise. The signal fades smoothly from 1 to 0.08 over 200 steps." />
+
+Drop ink into a glass of water and it spreads until the water is evenly tinted. Filmed and played backwards, the tint gathers itself into a drop. No physical process does that, but a computer can, if it knows at each moment which way the ink would have come from.
+
+A **diffusion model** (Sohl-Dickstein and colleagues, 2015; Ho, Jain and Abbeel, 2020) applies this to data. A fixed **forward process** adds Gaussian noise to a data point in many small steps, until only noise is left. A network is trained to undo one step: given a noisy point and how much noise it carries, predict the noise. To generate, start from pure noise and apply the learned step again and again.
+
+Compared with the generative models so far, each step is a simple regression problem with a fixed target, so training is as stable as fitting any network with squared error, with no adversary (D15). Unlike a VAE (D14), the "encoder" is fixed noise, not learned, and there is no bottleneck to blur the output. The price is speed: a sample needs tens to hundreds of network evaluations instead of one. Diffusion models are behind most of today's image, video and audio generators.
+
+## <span class="sec-tag">The theory</span>From a bound to a regression
+
+### The forward process
+
+Fix a number of steps $T$ and a **noise schedule** $\beta_1, \dots, \beta_T$, small numbers between 0 and 1. Each forward step shrinks the point a little and adds a little noise:
+
+$$q(\mathbf{x}_t \mid \mathbf{x}_{t-1}) = \mathcal{N}\big(\sqrt{1 - \beta_t}\, \mathbf{x}_{t-1}, \; \beta_t I\big).$$
+
+The shrinking is what keeps the variance from growing: if $\mathbf{x}_{t-1}$ has variance 1 in each direction, $\mathbf{x}_t$ has $(1 - \beta_t) + \beta_t = 1$ as well. Write $\alpha_t = 1 - \beta_t$ and $\bar\alpha_t = \alpha_1 \alpha_2 \cdots \alpha_t$.
+
+### Jumping to any step in one go
+
+We never need to run the chain step by step, because a sum of independent Gaussians is Gaussian. Suppose $\mathbf{x}_{t-1} = \sqrt{\bar\alpha_{t-1}}\, \mathbf{x}_0 + \sqrt{1 - \bar\alpha_{t-1}}\, \boldsymbol{\epsilon}'$. One more step gives
+
+$$\mathbf{x}_t = \sqrt{\alpha_t}\sqrt{\bar\alpha_{t-1}}\, \mathbf{x}_0 + \sqrt{\alpha_t (1 - \bar\alpha_{t-1})}\, \boldsymbol{\epsilon}' + \sqrt{\beta_t}\, \boldsymbol{\epsilon}''.$$
+
+The two noise terms are independent, with total variance $\alpha_t - \bar\alpha_t + 1 - \alpha_t = 1 - \bar\alpha_t$, so by induction
+
+$$q(\mathbf{x}_t \mid \mathbf{x}_0) = \mathcal{N}\big(\sqrt{\bar\alpha_t}\, \mathbf{x}_0, \; (1 - \bar\alpha_t) I\big), \qquad \mathbf{x}_t = \sqrt{\bar\alpha_t}\, \mathbf{x}_0 + \sqrt{1 - \bar\alpha_t}\, \boldsymbol{\epsilon}, \quad \boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, I).$$
+
+<Callout kind="core">A noisy version of a data point at any step t costs one line: x_t = √ᾱ_t x_0 + √(1 − ᾱ_t) ε. Training picks a random t for each example, so it never runs the chain.</Callout>
+
+The schedule decides how fast the signal fades. The original DDPM used $T = 1000$ and $\beta_t$ rising linearly from $10^{-4}$ to $0.02$, which leaves $\sqrt{\bar\alpha_T} \approx 0.006$. Our toy uses $T = 200$ with $\beta_t$ rising to $0.05$, which leaves $\sqrt{\bar\alpha_{200}} \approx 0.08$, so $\mathbf{x}_T$ is close to $\mathcal{N}(\mathbf{0}, I)$ whatever $\mathbf{x}_0$ was. A useful summary of a schedule is the **signal-to-noise ratio** $\text{SNR}(t) = \bar\alpha_t / (1 - \bar\alpha_t)$, which falls from very large to nearly 0. The **cosine schedule** (Nichol and Dhariwal, 2021) sets $\bar\alpha_t$ directly so that it falls more slowly at the start, wasting fewer steps on points that are already almost pure noise; Exercise 1 compares the two.
+
+### The reverse process
+
+To generate we need the reverse step $q(\mathbf{x}_{t-1} \mid \mathbf{x}_t)$. It depends on the whole data distribution, so we cannot compute it. But when $\beta_t$ is small it is close to a Gaussian, so we model it as one:
+
+$$p_\theta(\mathbf{x}_{t-1} \mid \mathbf{x}_t) = \mathcal{N}\big(\boldsymbol{\mu}_\theta(\mathbf{x}_t, t), \; \sigma_t^2 I\big),$$
+
+with a network for the mean and a fixed variance. Something we can compute is the reverse step when the clean point is known. By Bayes' rule with three Gaussians (M7),
+
+$$q(\mathbf{x}_{t-1} \mid \mathbf{x}_t, \mathbf{x}_0) = \mathcal{N}\big(\tilde{\boldsymbol{\mu}}_t, \tilde\beta_t I\big), \quad \tilde{\boldsymbol{\mu}}_t = \frac{\sqrt{\bar\alpha_{t-1}}\,\beta_t}{1 - \bar\alpha_t} \mathbf{x}_0 + \frac{\sqrt{\alpha_t}\,(1 - \bar\alpha_{t-1})}{1 - \bar\alpha_t} \mathbf{x}_t, \quad \tilde\beta_t = \frac{1 - \bar\alpha_{t-1}}{1 - \bar\alpha_t}\beta_t.$$
+
+### The bound
+
+Treat $\mathbf{x}_1, \dots, \mathbf{x}_T$ as latent variables. This is a VAE (D14) with $T$ layers of latents, whose encoder $q$ is fixed. The same argument gives a bound on the log-likelihood, and after regrouping, the negative bound is a sum of KL divergences (M10), one per step:
+
+$$-\log p_\theta(\mathbf{x}_0) \le \sum_{t=2}^{T} \mathbb{E}_q\Big[ \mathrm{KL}\big(q(\mathbf{x}_{t-1} \mid \mathbf{x}_t, \mathbf{x}_0) \,\big\|\, p_\theta(\mathbf{x}_{t-1} \mid \mathbf{x}_t)\big) \Big] + \text{(terms for } t = 1 \text{ and } t = T\text{)}.$$
+
+The term for $t = T$ has no parameters, since $q(\mathbf{x}_T \mid \mathbf{x}_0)$ is already nearly $\mathcal{N}(\mathbf{0}, I)$. Each remaining KL is between two Gaussians with fixed variances, so it is a squared distance between their means: $\|\tilde{\boldsymbol{\mu}}_t - \boldsymbol{\mu}_\theta\|^2 / (2\sigma_t^2)$ plus a constant.
+
+### Predict the noise
+
+Now substitute $\mathbf{x}_0 = (\mathbf{x}_t - \sqrt{1 - \bar\alpha_t}\,\boldsymbol{\epsilon}) / \sqrt{\bar\alpha_t}$ into $\tilde{\boldsymbol{\mu}}_t$. The algebra simplifies to
+
+$$\tilde{\boldsymbol{\mu}}_t = \frac{1}{\sqrt{\alpha_t}} \Big( \mathbf{x}_t - \frac{\beta_t}{\sqrt{1 - \bar\alpha_t}}\, \boldsymbol{\epsilon} \Big).$$
+
+The network sees $\mathbf{x}_t$, so the only unknown is $\boldsymbol{\epsilon}$. Ho and colleagues therefore let the network predict the noise, $\boldsymbol{\epsilon}_\theta(\mathbf{x}_t, t)$, and plug it into the same formula for $\boldsymbol{\mu}_\theta$. Each KL term becomes a weight times $\|\boldsymbol{\epsilon} - \boldsymbol{\epsilon}_\theta\|^2$. They found that dropping the weights trains better, giving the **simple loss**
+
+$$L_{\text{simple}} = \mathbb{E}_{\mathbf{x}_0,\, t,\, \boldsymbol{\epsilon}} \Big[ \big\| \boldsymbol{\epsilon} - \boldsymbol{\epsilon}_\theta\big(\sqrt{\bar\alpha_t}\,\mathbf{x}_0 + \sqrt{1 - \bar\alpha_t}\,\boldsymbol{\epsilon}, \; t\big) \big\|^2 \Big].$$
+
+<Callout kind="core">Training a diffusion model: take a data point, pick a random step t and random noise ε, make x_t in one line, and regress ε from (x_t, t) with squared error. That is the whole training loop.</Callout>
+
+The loss cannot reach zero. From a single $\mathbf{x}_t$ you cannot tell which part came from $\mathbf{x}_0$ and which from $\boldsymbol{\epsilon}$, so the best possible prediction is the average, $\mathbb{E}[\boldsymbol{\epsilon} \mid \mathbf{x}_t]$, as for any regression with squared error.
+
+### The noise predictor is the score
+
+That best prediction has a meaning of its own. For $\mathbf{x}_t = \sqrt{\bar\alpha_t}\,\mathbf{x}_0 + \sqrt{1 - \bar\alpha_t}\,\boldsymbol{\epsilon}$, a result called **Tweedie's formula** gives
+
+$$\mathbb{E}[\boldsymbol{\epsilon} \mid \mathbf{x}_t] = -\sqrt{1 - \bar\alpha_t}\; \nabla_{\mathbf{x}_t} \log q_t(\mathbf{x}_t),$$
+
+where $q_t$ is the density of all the data after $t$ steps of noise. The gradient of a log-density is called the **score**: it points towards where the data are denser. So a network trained to predict noise has learned the score at every noise level, and each reverse step moves the point a little uphill on the data's density, then adds a little noise. This is the view of **score-based models** (Song and Ermon, 2019), which arrived at the same method from denoising score matching. Song and colleagues (2021) showed that both are discretisations of one stochastic differential equation. For our 2D toy data, a mixture of 8 Gaussians, $q_t$ is again a mixture of Gaussians and the score has a formula, so we can compare the network with the best possible denoiser.
+
+### Sampling
+
+The reverse step, with the predicted noise in place of the true noise, is
+
+$$\mathbf{x}_{t-1} = \frac{1}{\sqrt{\alpha_t}} \Big( \mathbf{x}_t - \frac{\beta_t}{\sqrt{1 - \bar\alpha_t}}\, \boldsymbol{\epsilon}_\theta(\mathbf{x}_t, t) \Big) + \sigma_t \mathbf{z}, \qquad \mathbf{z} \sim \mathcal{N}(\mathbf{0}, I),$$
+
+for $t = T, \dots, 1$, starting from $\mathbf{x}_T \sim \mathcal{N}(\mathbf{0}, I)$ and with no noise added at the last step. Two choices of $\sigma_t^2$ are standard: $\beta_t$ and $\tilde\beta_t$. This is **DDPM sampling**, and it costs $T$ network evaluations.
+
+### DDIM: fewer steps
+
+**DDIM** (Song, Meng and Ermon, 2021) uses the same trained network but a deterministic update. At step $t$, the predicted noise gives a guess at the clean point,
+
+$$\hat{\mathbf{x}}_0 = \frac{\mathbf{x}_t - \sqrt{1 - \bar\alpha_t}\, \boldsymbol{\epsilon}_\theta(\mathbf{x}_t, t)}{\sqrt{\bar\alpha_t}},$$
+
+and the next point is built from that guess and the same noise, at the noise level of any earlier step $s$:
+
+$$\mathbf{x}_s = \sqrt{\bar\alpha_s}\, \hat{\mathbf{x}}_0 + \sqrt{1 - \bar\alpha_s}\, \boldsymbol{\epsilon}_\theta(\mathbf{x}_t, t).$$
+
+Because $s$ need not be $t - 1$, DDIM can skip steps: 50 or 20 steps often give samples nearly as good as all 1,000. Since no noise is added, the same starting noise always gives the same sample, which makes the starting noise a code for the output, as $\mathbf{z}$ was in a VAE or GAN. DDIM is a simple solver for the **probability-flow ODE**, a differential equation whose solutions carry the noise distribution to the data distribution, and faster samplers use better ODE solvers. Cell 4 measures how far the step count can drop.
+
+### Conditioning and guidance
+
+To ask for a particular kind of sample, give the network the condition $y$, a class label or a text embedding, as an extra input: $\boldsymbol{\epsilon}_\theta(\mathbf{x}_t, t, y)$. This alone often follows $y$ only loosely. **Classifier-free guidance** (Ho and Salimans, 2022) sharpens it. During training, replace $y$ with a "no label" token some of the time, say 20%, so one network learns both $\boldsymbol{\epsilon}_\theta(\mathbf{x}_t, t, y)$ and $\boldsymbol{\epsilon}_\theta(\mathbf{x}_t, t, \varnothing)$. When sampling, use
+
+$$\tilde{\boldsymbol{\epsilon}} = (1 + w)\, \boldsymbol{\epsilon}_\theta(\mathbf{x}_t, t, y) - w\, \boldsymbol{\epsilon}_\theta(\mathbf{x}_t, t, \varnothing).$$
+
+In terms of scores, this is $\nabla \log q_t(\mathbf{x}) + (1 + w)\, \nabla \log q_t(y \mid \mathbf{x})$ by Bayes' rule: it pushes harder towards points that clearly look like $y$. A guidance weight $w$ above 0 makes samples more faithful to the condition and less varied, a trade-off that cell 5 and Exercise 2 measure.
+
+### Diffusion in practice
+
+Image models use a **U-Net** (D9) as $\boldsymbol{\epsilon}_\theta$: an encoder–decoder of convolutions with skip connections, with the step $t$ fed in through a sinusoidal embedding (D12) added inside each block, and attention layers at low resolution. Newer models replace the U-Net with a transformer over image patches (DiT). **Latent diffusion** (Rombach and colleagues, 2022), the basis of Stable Diffusion, first trains an autoencoder (D14) and runs diffusion in its much smaller latent space, then decodes; text conditioning enters through cross-attention (D12) to a text encoder's outputs. The slow sampling is attacked by better solvers, by **distillation** into few-step students, and by **consistency models**. **Flow matching**, a close relative, trains a network to predict the velocity along a straight path from noise to data, and is used in several recent image and video models.
+
+Diffusion models give a lower bound on the log-likelihood, like a VAE, cover every mode of the data, unlike most GANs, and train with a stable regression loss. The cost is paid at sampling time.
+
+## <span class="sec-tag">The code</span>Diffusion in NumPy, by hand
+
+The first four cells use the 8 clusters from the figure, where the best possible denoiser can be computed exactly; the last one generates digits on request.
+
+<Run title="1. The forward process, and the one-jump formula">
+
+```python
+import numpy as np, matplotlib.pyplot as plt, time
+
+K, R, S = 8, 2.0, 0.1                                    # 8 clusters on a circle of radius 2, spread 0.1
+centres = R * np.c_[np.cos(2 * np.pi * np.arange(K) / K), np.sin(2 * np.pi * np.arange(K) / K)]
+def data(n, rng): return centres[rng.integers(K, size=n)] + S * rng.normal(size=(n, 2))
+
+T = 200                                                   # number of noising steps
+beta = np.linspace(1e-4, 0.05, T)                         # noise added at each step (index 0 is step 1)
+alpha = 1 - beta
+abar = np.cumprod(alpha)                                  # alpha-bar_t: how much of x_0 is left at step t
+print(f"signal left: step 1 {np.sqrt(abar[0]):.3f}, step 50 {np.sqrt(abar[49]):.3f}, "
+      f"step 100 {np.sqrt(abar[99]):.3f}, step 200 {np.sqrt(abar[-1]):.3f}")
+
+def noisy(x0, t, eps):                                    # sample q(x_t | x_0) in one jump; t counts from 1
+    a = abar[t - 1][:, None] if np.ndim(t) else abar[t - 1]
+    return np.sqrt(a) * x0 + np.sqrt(1 - a) * eps
+
+# Check the one-jump formula against running the chain step by step
+rng = np.random.default_rng(0); x0 = data(20000, rng); x = x0.copy()
+for t in range(100): x = np.sqrt(alpha[t]) * x + np.sqrt(beta[t]) * rng.normal(size=x.shape)
+y = noisy(x0, 100, rng.normal(size=x0.shape))
+resid = x - np.sqrt(abar[99]) * x0
+print(f"after 100 steps: chain residual variance {resid.var(0).round(3)}, formula 1 - abar = {1 - abar[99]:.3f}")
+print(f"spread of x_100: chain {x.std(0).round(3)}, one jump {y.std(0).round(3)}")
+
+fig, axes = plt.subplots(1, 5, figsize=(12, 2.7))
+xs = data(2000, rng); e = rng.normal(size=xs.shape)
+for a, t in zip(axes, (0, 20, 50, 100, 200)):
+    pts = xs if t == 0 else noisy(xs, t, e)
+    a.scatter(*pts.T, s=1, alpha=0.4); a.set_xlim(-3.5, 3.5); a.set_ylim(-3.5, 3.5); a.set_aspect("equal")
+    a.set_title(f"t = {t}"); a.set_xticks([]); a.set_yticks([])
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The data are 8 Gaussian clusters with spread 0.1 on a circle of radius 2. The schedule has $T = 200$ steps with $\beta_t$ rising linearly from $10^{-4}$ to $0.05$; `abar` holds $\bar\alpha_t$, and index 0 is step 1, which is why the code writes `abar[t - 1]` everywhere. The signal coefficient $\sqrt{\bar\alpha_t}$ is still 0.855 at step 50, falls to 0.532 at step 100 and is 0.078 at step 200, where a point is almost all noise.
+
+The check runs the chain one step at a time for 100 steps, starting from 20,000 data points, and compares it with `noisy`, the one-jump formula. What is left after removing $\sqrt{\bar\alpha_{100}}\,\mathbf{x}_0$ has variance 0.716 and 0.714 in the two coordinates, against $1 - \bar\alpha_{100} = 0.717$ from the formula, and the overall spread of the points agrees to the third decimal. The panels show the forward process at five steps: the clusters blur, merge into a ring, and end as a round blob.
+
+<Run title="2. The best possible denoiser, and sampling with it">
+
+```python
+def eps_exact(x, t):
+    """The best possible noise prediction E[eps | x_t] for our data, worked out from the mixture of Gaussians."""
+    a = abar[t - 1]; v = a * S ** 2 + 1 - a               # each cluster, after noising, is N(sqrt(a) mu_k, v I)
+    d = x[:, None, :] - np.sqrt(a) * centres[None]        # (n, K, 2)
+    logw = -(d ** 2).sum(2) / (2 * v); w = np.exp(logw - logw.max(1, keepdims=True)); w /= w.sum(1, keepdims=True)
+    score = -(w[:, :, None] * d).sum(1) / v               # gradient of log q(x_t)
+    return -np.sqrt(1 - a) * score                         # eps-prediction = -sqrt(1 - abar) * score
+
+def ddpm_sample(eps_fn, n, rng, keep=()):
+    x = rng.normal(size=(n, 2)); kept = {}
+    for t in range(T, 0, -1):
+        e = eps_fn(x, t)
+        x = (x - beta[t - 1] / np.sqrt(1 - abar[t - 1]) * e) / np.sqrt(alpha[t - 1])
+        if t > 1: x = x + np.sqrt(beta[t - 1]) * rng.normal(size=x.shape)
+        if t - 1 in keep: kept[t - 1] = x.copy()
+    return x, kept
+
+def quality(x):
+    """Clusters covered (at least 5% of the expected share) and the share of samples within 0.3 of a centre."""
+    d = np.linalg.norm(x[:, None] - centres[None], axis=2); near = d.min(1) < 0.3
+    counts = np.bincount(d.argmin(1)[near], minlength=K)
+    return int((counts >= 0.05 * len(x) / K).sum()), near.mean(), counts
+
+rng = np.random.default_rng(1)
+xs, kept = ddpm_sample(eps_exact, 2000, rng, keep=(150, 100, 50, 0))
+m, q, counts = quality(xs)
+print(f"exact denoiser: {m} of 8 clusters covered, {q:.1%} of samples within 0.3 of a centre")
+print("samples per cluster:", counts)
+dd = data(2000, rng)
+print(f"spread around the nearest centre: {np.linalg.norm(xs[:, None] - centres[None], axis=2).min(1).mean():.3f} "
+      f"(data: {np.linalg.norm(dd[:, None] - centres[None], axis=2).min(1).mean():.3f}); "
+      f"real data within 0.3 of a centre: {quality(dd)[1]:.1%}")
+fig, axes = plt.subplots(1, 4, figsize=(10, 2.7))
+for a, t in zip(axes, (150, 100, 50, 0)):
+    a.scatter(*kept[t].T, s=1, alpha=0.4); a.set_xlim(-3.5, 3.5); a.set_ylim(-3.5, 3.5); a.set_aspect("equal")
+    a.set_title(f"reverse, t = {t}"); a.set_xticks([]); a.set_yticks([])
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+For a mixture of Gaussians the noisy distribution $q_t$ is again a mixture: each cluster centre $\boldsymbol{\mu}_k$ moves to $\sqrt{\bar\alpha_t}\,\boldsymbol{\mu}_k$ and its variance becomes $v = \bar\alpha_t S^2 + 1 - \bar\alpha_t$. `eps_exact` computes the score of that mixture, a weighted pull towards each shrunken centre with weights from how close the point is, and turns it into the best noise prediction with Tweedie's formula. No network is involved, so this cell tests only the sampler.
+
+`ddpm_sample` is the DDPM update from the theory, with $\sigma_t^2 = \beta_t$. Starting from 2,000 points of pure noise, it ends with every cluster covered, 220 to 267 points each against an expected 250, and 98.4% of the points within 0.3 of a centre; for real data that share is 98.7%. The spread around the nearest centre is 0.127, against the data's 0.126. With a perfect denoiser, the reverse process recovers the distribution almost exactly. The panels show it in reverse: the blob separates into a ring, then into clusters, which tighten in the last 50 steps.
+
+<Run title="3. Training a network to predict the noise">
+
+```python
+freqs = np.exp(np.linspace(0, np.log(100), 8))           # 8 frequencies for the time embedding
+def embed(t): t = np.asarray(t, float)[:, None] / T; return np.c_[np.sin(freqs * t), np.cos(freqs * t)]
+
+def init(din, h=128, dout=2, seed=0):
+    r = np.random.default_rng(seed); he = lambda a, b: r.normal(0, np.sqrt(2 / a), (a, b))
+    return {"W1": he(din, h), "b1": np.zeros(h), "W2": he(h, h), "b2": np.zeros(h), "W3": he(h, dout) * 0.1, "b3": np.zeros(dout)}
+
+def net(p, inp):                                          # returns the output and what backward needs
+    h1 = np.maximum(inp @ p["W1"] + p["b1"], 0); h2 = np.maximum(h1 @ p["W2"] + p["b2"], 0)
+    return h2 @ p["W3"] + p["b3"], (inp, h1, h2)
+
+def net_grads(p, cache, g):
+    inp, h1, h2 = cache; gr = {"W3": h2.T @ g, "b3": g.sum(0)}
+    g = (g @ p["W3"].T) * (h2 > 0); gr["W2"], gr["b2"] = h1.T @ g, g.sum(0)
+    g = (g @ p["W2"].T) * (h1 > 0); gr["W1"], gr["b1"] = inp.T @ g, g.sum(0)
+    return gr
+
+def train_eps(steps=3000, B=256, lr=3e-3, seed=0):
+    """The DDPM objective: pick t and eps at random, noise a data point, predict eps, squared error."""
+    p = init(2 + 16, seed=seed); r = np.random.default_rng(seed)
+    m = {k: 0 * v for k, v in p.items()}; s = {k: 0 * v for k, v in p.items()}; hist = []
+    for i in range(1, steps + 1):
+        x0 = data(B, r); t = r.integers(1, T + 1, B); e = r.normal(size=(B, 2))
+        out, cache = net(p, np.c_[noisy(x0, t, e), embed(t)])
+        loss = ((out - e) ** 2).sum(1).mean(); g = net_grads(p, cache, 2 * (out - e) / B)
+        lr_i = lr * 0.5 * (1 + np.cos(np.pi * i / steps))  # learning rate decays to zero along a cosine
+        for k in p:                                        # Adam
+            m[k] = 0.9 * m[k] + 0.1 * g[k]; s[k] = 0.999 * s[k] + 0.001 * g[k] ** 2
+            p[k] -= lr_i * (m[k] / (1 - 0.9 ** i)) / (np.sqrt(s[k] / (1 - 0.999 ** i)) + 1e-8)
+        if i % 500 == 0: hist.append(loss)
+    return p, hist
+
+t0 = time.time(); p, hist = train_eps(); print(f"trained in {time.time() - t0:.1f} s; loss every 500 steps:", np.round(hist, 3))
+eps_net = lambda x, t: net(p, np.c_[x, embed(np.full(len(x), t))])[0]
+
+# How close is the network to the best possible denoiser? Compare on noisy data at several t.
+r = np.random.default_rng(5)
+for t in (10, 50, 100, 150, 200):
+    x0 = data(4000, r); e = r.normal(size=(4000, 2)); xt = noisy(x0, t, e)
+    print(f"t = {t:3d}: loss of the network {((eps_net(xt, t) - e) ** 2).sum(1).mean():.3f}, "
+          f"of the exact denoiser {((eps_exact(xt, t) - e) ** 2).sum(1).mean():.3f}")
+xs_net, _ = ddpm_sample(eps_net, 2000, np.random.default_rng(1))
+m, q, counts = quality(xs_net)
+print(f"learned denoiser: {m} of 8 clusters covered, {q:.1%} within 0.3 of a centre; per cluster {counts}")
+fig, axes = plt.subplots(1, 2, figsize=(8.5, 4))
+axes[0].scatter(*xs_net.T, s=1, alpha=0.4); axes[0].scatter(*centres.T, s=150, facecolors="none", edgecolors="gray")
+axes[0].set_title("2,000 samples from the trained network")
+g = np.linspace(-3, 3, 15); gx, gy = np.meshgrid(g, g); grid = np.c_[gx.ravel(), gy.ravel()]
+for f, col, lab in ((eps_exact, "tab:orange", "exact"), (eps_net, "tab:blue", "network")):
+    d = -f(grid, 30); axes[1].quiver(grid[:, 0], grid[:, 1], d[:, 0], d[:, 1], color=col, alpha=0.7, label=lab, scale=25)
+axes[1].scatter(*(np.sqrt(abar[29]) * centres).T, s=30, c="k"); axes[1].legend(loc="upper right", fontsize=8)
+axes[1].set_title("denoising direction -eps at t = 30")
+for a in axes: a.set_xlim(-3.2, 3.2); a.set_ylim(-3.2, 3.2); a.set_aspect("equal")
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The network is a multilayer perceptron with two hidden layers of 128 ReLU units (D1). Its input is the noisy point together with the step $t$ as 16 sine and cosine features at 8 frequencies, the same idea as the positional encoding of D12, so one network serves every noise level. `train_eps` is the simple loss in seven lines: random data, random steps, random noise, one-jump noising, predict, squared error. It uses Adam (D4) with a learning rate that decays to zero along a cosine. Training takes about half a minute in the browser.
+
+The loss over training barely falls, because most of it is noise that no denoiser can predict. The fair comparison is with the best possible denoiser on the same noisy points. From $t = 100$ on, the network's loss is within 0.005 of the exact denoiser's. At $t = 10$ it is 1.047 against 0.919: when little noise has been added, predicting it means knowing the fine shape of each cluster, and that is where a small network falls short. The samples show the result. Every cluster is covered, but 84.1% of the points are within 0.3 of a centre rather than 98.4%, because the clusters come out wider. The right panel compares the two denoising directions at $t = 30$: both point towards the nearest shrunken centre, and they disagree most between clusters.
+
+<Run title="4. DDIM: the same network, far fewer steps">
+
+```python
+def ddim_sample(eps_fn, n, rng, steps):
+    """Deterministic DDIM sampling (eta = 0) on a subset of the time steps."""
+    ts = np.linspace(T, 1, steps).round().astype(int); x = rng.normal(size=(n, 2))
+    for i, t in enumerate(ts):
+        e = eps_fn(x, t); a = abar[t - 1]
+        x0_hat = (x - np.sqrt(1 - a) * e) / np.sqrt(a)                     # the denoiser's guess at the clean point
+        a_next = abar[ts[i + 1] - 1] if i + 1 < len(ts) else 1.0            # jump straight to the next chosen step
+        x = np.sqrt(a_next) * x0_hat + np.sqrt(1 - a_next) * e
+    return x
+
+print("share of samples within 0.3 of a centre (clusters covered):")
+print(f"  DDPM, 200 steps    exact {quality(xs)[1]:.1%} ({quality(xs)[0]})   network {quality(xs_net)[1]:.1%} ({quality(xs_net)[0]})")
+res = {}
+for steps in (200, 50, 20, 10, 5):
+    ex = ddim_sample(eps_exact, 2000, np.random.default_rng(2), steps); nt = ddim_sample(eps_net, 2000, np.random.default_rng(2), steps)
+    res[steps] = nt
+    print(f"  DDIM, {steps:3d} steps    exact {quality(ex)[1]:.1%} ({quality(ex)[0]})   network {quality(nt)[1]:.1%} ({quality(nt)[0]})")
+fig, axes = plt.subplots(1, 4, figsize=(10, 2.7))
+for a, k in zip(axes, (200, 20, 10, 5)):
+    a.scatter(*res[k].T, s=1, alpha=0.4); a.set_xlim(-3.2, 3.2); a.set_ylim(-3.2, 3.2); a.set_aspect("equal")
+    a.set_title(f"DDIM, {k} steps"); a.set_xticks([]); a.set_yticks([])
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`ddim_sample` is the deterministic update from the theory: guess $\hat{\mathbf{x}}_0$ from the predicted noise, then jump to the next chosen step using the same noise. The table uses the same starting noise for every setting. With the exact denoiser, 200, 50 and 20 DDIM steps are as good as 200 DDPM steps. At 10 steps quality starts to drop, and at 5 steps fewer than half the points land near a centre. With the network, 20 steps cost about 4 percentage points against 200.
+
+The panels show what goes wrong with too few steps. At 10 and especially 5 steps the points collapse onto an octagon joining the clusters. Each big jump follows the denoising direction at one noise level for too long, and the direction that was right early on, which points at the ring as a whole, carries the points to the wrong place before the later steps can sort them into clusters. Better ODE solvers take fewer, more accurate steps, which is how practical samplers get by with 20 to 50.
+
+<Run title="5. Digits on request, with classifier-free guidance">
+
+```python
+from sklearn.datasets import load_digits
+from sklearn.linear_model import LogisticRegression
+dg = load_digits(); Xd = dg.data / 8.0 - 1.0; yd = dg.target                # pixels in [-1, 1]
+judge = LogisticRegression(max_iter=2000).fit(Xd, yd)                       # a classifier to label generated digits
+
+def cond_input(x, t, labels):                                               # label 10 means "no label"
+    return np.c_[x, embed(t), np.eye(11)[labels]]
+
+def train_digits(steps=3000, B=64, lr=3e-3, drop=0.2, seed=0, h=256):
+    p = init(64 + 16 + 11, h=h, dout=64, seed=seed); r = np.random.default_rng(seed)
+    m = {k: 0 * v for k, v in p.items()}; s = {k: 0 * v for k, v in p.items()}
+    for i in range(1, steps + 1):
+        idx = r.integers(0, len(Xd), B); x0 = Xd[idx]; lab = np.where(r.random(B) < drop, 10, yd[idx])
+        t = r.integers(1, T + 1, B); e = r.normal(size=(B, 64))
+        out, cache = net(p, cond_input(noisy(x0, t, e), t, lab))
+        g = net_grads(p, cache, 2 * (out - e) / B)
+        lr_i = lr * 0.5 * (1 + np.cos(np.pi * i / steps))
+        for k in p:
+            m[k] = 0.9 * m[k] + 0.1 * g[k]; s[k] = 0.999 * s[k] + 0.001 * g[k] ** 2
+            p[k] -= lr_i * (m[k] / (1 - 0.9 ** i)) / (np.sqrt(s[k] / (1 - 0.999 ** i)) + 1e-8)
+    return p
+
+def sample_digits(p, labels, w, rng, steps=50):
+    """DDIM with classifier-free guidance: eps = (1 + w) eps(x, label) - w eps(x, no label)."""
+    n = len(labels); ts = np.linspace(T, 1, steps).round().astype(int); x = rng.normal(size=(n, 64))
+    for i, t in enumerate(ts):
+        tt = np.full(n, t)
+        e_c = net(p, cond_input(x, tt, labels))[0]
+        e = e_c if w == 0 else (1 + w) * e_c - w * net(p, cond_input(x, tt, np.full(n, 10)))[0]
+        a = abar[t - 1]; x0_hat = np.clip((x - np.sqrt(1 - a) * e) / np.sqrt(a), -1, 1)
+        a_next = abar[ts[i + 1] - 1] if i + 1 < len(ts) else 1.0
+        e = (x - np.sqrt(a) * x0_hat) / np.sqrt(1 - a)                    # keep eps consistent with the clipped guess
+        x = np.sqrt(a_next) * x0_hat + np.sqrt(1 - a_next) * e
+    return x
+
+t0 = time.time(); pd = train_digits(); print(f"trained in {time.time() - t0:.1f} s")
+labels = np.repeat(np.arange(10), 10); shown = {}
+for w in (0, 1, 3):
+    imgs = sample_digits(pd, labels, w, np.random.default_rng(0)); shown[w] = imgs
+    acc = (judge.predict(imgs) == labels).mean()
+    print(f"guidance w = {w}: {acc:.0%} of the samples are classified as the digit asked for")
+fig, axes = plt.subplots(6, 10, figsize=(8, 5.4))
+for r_, (w, i) in enumerate([(w, i) for w in (0, 1, 3) for i in range(2)]):
+    for j in range(10):
+        axes[r_, j].imshow(shown[w][j * 10 + i].reshape(8, 8), cmap="gray_r", vmin=-1, vmax=1); axes[r_, j].set_xticks([]); axes[r_, j].set_yticks([])
+    axes[r_, 0].set_ylabel(f"w = {w}", fontsize=8)
+fig.suptitle("asked for 0, 1, ..., 9 (one column each): two rows each at guidance w = 0, 1, 3"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The same network, scaled up to 64 pixels in and out with 256 hidden units, gets one more input: the digit asked for, as an 11-way one-hot vector whose last position means no label. During training the label is replaced by that token 20% of the time (`drop=0.2`), so one network learns both the conditional and the unconditional prediction. The pixels are scaled to $[-1, 1]$. `sample_digits` runs 50 DDIM steps with the guided noise $(1 + w)\,\boldsymbol{\epsilon}(\mathbf{x}, y) - w\,\boldsymbol{\epsilon}(\mathbf{x}, \varnothing)$, and at each step clips the guessed clean image to the pixel range and recomputes the noise to match, a standard trick that keeps strong guidance from pushing pixels out of range. Training takes about a minute in the browser.
+
+To check whether a sample is the digit asked for, a logistic regression classifier (L4) trained on real digits labels it. With no guidance, 76% of the 100 samples are read as the requested digit. With $w = 1$ it is 99%, and with $w = 3$, 100%. Since every setting starts from the same noise, the figure compares the same draws: as $w$ grows, the strokes get darker and more regular and the wrong digits become right ones. Exercise 2 measures what that costs.
+## <span class="sec-tag">PyTorch</span>A DDPM with a small U-Net
+
+PyTorch is not available in the browser, so this is for your own computer (`pip install torch scikit-learn`). It trains a conditional diffusion model on the same 8 by 8 digits, with a small U-Net in place of the perceptron: convolution blocks at 8 by 8 and 4 by 4, a skip connection joining the two 8 by 8 levels, and the step and label embeddings added inside every block. The training loop is the simple loss, and `sample` is DDIM with classifier-free guidance, as in cell 5. It takes a few minutes on a laptop CPU.
+
+```python
+import math, torch, torch.nn as nn, torch.nn.functional as F
+from sklearn.datasets import load_digits
+
+torch.manual_seed(0)
+d = load_digits()
+X = torch.tensor(d.data / 8.0 - 1.0, dtype=torch.float32).view(-1, 1, 8, 8)   # 1,797 digits, pixels in [-1, 1]
+Y = torch.tensor(d.target)
+
+T = 200
+beta = torch.linspace(1e-4, 0.05, T)
+abar = torch.cumprod(1 - beta, 0)
+
+def time_embed(t, dim=32):                       # sinusoidal embedding of the step number
+    f = torch.exp(-math.log(1000) * torch.arange(dim // 2) / (dim // 2))
+    a = t[:, None].float() * f[None]
+    return torch.cat([a.sin(), a.cos()], 1)
+
+class Block(nn.Module):
+    def __init__(self, cin, cout, emb):
+        super().__init__()
+        self.c1, self.c2 = nn.Conv2d(cin, cout, 3, padding=1), nn.Conv2d(cout, cout, 3, padding=1)
+        self.e = nn.Linear(emb, cout); self.n1, self.n2 = nn.GroupNorm(8, cout), nn.GroupNorm(8, cout)
+        self.skip = nn.Conv2d(cin, cout, 1) if cin != cout else nn.Identity()
+    def forward(self, x, e):
+        h = F.silu(self.n1(self.c1(x))) + self.e(e)[:, :, None, None]   # add the time and label signal
+        return F.silu(self.n2(self.c2(h))) + self.skip(x)
+
+class TinyUNet(nn.Module):                       # 8x8 -> 4x4 -> 8x8 with a skip connection
+    def __init__(self, ch=64, emb=128):
+        super().__init__()
+        self.t = nn.Sequential(nn.Linear(32, emb), nn.SiLU(), nn.Linear(emb, emb))
+        self.lab = nn.Embedding(11, emb)         # 10 digits plus "no label" (10) for guidance
+        self.inp = nn.Conv2d(1, ch, 3, padding=1)
+        self.d1, self.d2 = Block(ch, ch, emb), Block(ch, 2 * ch, emb)
+        self.mid = Block(2 * ch, 2 * ch, emb)
+        self.u1, self.u2 = Block(4 * ch, ch, emb), Block(2 * ch, ch, emb)
+        self.out = nn.Conv2d(ch, 1, 3, padding=1)
+    def forward(self, x, t, y):
+        e = self.t(time_embed(t)) + self.lab(y)
+        h1 = self.d1(self.inp(x), e)                          # 8x8
+        h2 = self.d2(F.avg_pool2d(h1, 2), e)                  # 4x4
+        m = self.mid(h2, e)
+        u = self.u1(torch.cat([m, h2], 1), e)                 # 4x4
+        u = self.u2(torch.cat([F.interpolate(u, scale_factor=2), h1], 1), e)   # 8x8
+        return self.out(u)
+
+model = TinyUNet()
+opt = torch.optim.AdamW(model.parameters(), lr=2e-3)
+steps = 3000
+sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
+for step in range(steps):
+    i = torch.randint(0, len(X), (128,)); x0, y = X[i], Y[i].clone()
+    y[torch.rand(128) < 0.2] = 10                             # drop the label 20% of the time
+    t = torch.randint(1, T + 1, (128,)); e = torch.randn_like(x0)
+    a = abar[t - 1].view(-1, 1, 1, 1)
+    loss = F.mse_loss(model(a.sqrt() * x0 + (1 - a).sqrt() * e, t, y), e)   # the whole DDPM objective
+    opt.zero_grad(); loss.backward(); opt.step(); sched.step()
+    if step % 1000 == 0: print(f"step {step}: loss {loss.item():.3f}")
+
+@torch.no_grad()
+def sample(labels, w=1.0, steps=50):                      # DDIM with classifier-free guidance
+    x = torch.randn(len(labels), 1, 8, 8)
+    ts = torch.linspace(T, 1, steps).round().long()
+    for i, t in enumerate(ts):
+        tt = t.repeat(len(labels))
+        e = (1 + w) * model(x, tt, labels) - w * model(x, tt, torch.full_like(labels, 10))
+        a = abar[t - 1]
+        x0 = ((x - (1 - a).sqrt() * e) / a.sqrt()).clamp(-1, 1)
+        e = (x - a.sqrt() * x0) / (1 - a).sqrt()
+        a_next = abar[ts[i + 1] - 1] if i + 1 < len(ts) else torch.tensor(1.0)
+        x = a_next.sqrt() * x0 + (1 - a_next).sqrt() * e
+    return x
+
+from sklearn.linear_model import LogisticRegression
+judge = LogisticRegression(max_iter=2000).fit(d.data / 8.0 - 1.0, d.target)
+labels = torch.arange(10).repeat_interleave(20)
+model.eval()
+for w in (0.0, 1.0, 3.0):
+    imgs = sample(labels, w).view(-1, 64).numpy()
+    print(f"w = {w}: {(judge.predict(imgs) == labels.numpy()).mean():.0%} classified as the digit asked for")
+```
+
+In our run the loss per pixel fell from 1.44 at the start to 0.12 after 1,000 steps and 0.08 after 2,000, far below the 2D toy's, which stays near 0.4 per coordinate. Neighbouring pixels of a digit are strongly correlated, while the noise is not, and convolutions, which look at small patches (D7), can use that to tell stroke from noise. The classifier read 97% of the unguided samples as the digit asked for, against 76% for the perceptron of cell 5, and 100% with $w = 1$ or $w = 3$.
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="diffusion"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Linear against cosine schedules
+
+Build the cosine schedule, $\bar\alpha_t = f(t) / f(0)$ with $f(t) = \cos^2\big(\frac{t/T + s}{1 + s} \cdot \frac{\pi}{2}\big)$ and $s = 0.008$, for $T = 200$. Compare how much signal is left at several steps with our linear schedule, find the step where each schedule's signal-to-noise ratio drops below 1, and plot both ratios on a log scale.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex1: linear against cosine noise schedule
+s = 0.008; tt = np.arange(T + 1) / T
+f = np.cos((tt + s) / (1 + s) * np.pi / 2) ** 2
+abar_cos = np.clip(f[1:] / f[0], 1e-5, 1)                     # alpha-bar_t for t = 1..T
+for t in (1, 50, 100, 150, 200):
+    print(f"t = {t:3d}: signal left, linear {np.sqrt(abar[t-1]):.3f}, cosine {np.sqrt(abar_cos[t-1]):.3f}")
+snr_lin, snr_cos = abar / (1 - abar), abar_cos / (1 - abar_cos)
+print("step where SNR drops below 1: linear", np.argmax(snr_lin < 1) + 1, " cosine", np.argmax(snr_cos < 1) + 1)
+plt.figure(figsize=(5, 3)); plt.semilogy(range(1, T + 1), snr_lin, label="linear beta"); plt.semilogy(range(1, T + 1), snr_cos, label="cosine")
+plt.axhline(1, color="gray", lw=0.8); plt.xlabel("t"); plt.ylabel("signal-to-noise ratio"); plt.legend(); plt.tight_layout(); plt.show()
+```
+
+The cosine schedule keeps more of the signal through the middle: 0.920 against 0.855 at step 50, 0.703 against 0.532 at step 100 and 0.380 against 0.240 at step 150. The signal-to-noise ratio falls below 1 at step 100 instead of step 75, so 25 more of the 200 steps are spent where the signal is stronger than the noise. At the end the cosine schedule drops to almost nothing (0.003 against 0.078), so its last step really is pure noise. On the log plot the linear schedule's ratio plunges in the second half, where many steps differ very little from one another; the cosine schedule spreads the ratio more evenly. For images this was found to give better samples, especially at low resolution.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>What guidance costs
+
+Using the digit model from cell 5, sample 10 of each digit at guidance $w = 0, 0.5, 1, 2, 3, 6$. For each, report the share classified as the right digit and a measure of variety: the standard deviation of each pixel over the 10 samples of one digit, averaged over pixels and digits. Compare with the same measure for real digits.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex2: guidance strength against variety
+for w in (0, 0.5, 1, 2, 3, 6):
+    imgs = sample_digits(pd, labels, w, np.random.default_rng(0))
+    acc = (judge.predict(imgs) == labels).mean()
+    spread = np.mean([imgs[labels == k].std(0).mean() for k in range(10)])   # pixel spread within one digit
+    print(f"w = {w}: right digit {acc:.0%}, spread within a digit {spread:.3f}")
+print(f"real digits: spread within a digit {np.mean([Xd[yd == k].std(0).mean() for k in range(10)]):.3f}")
+```
+
+In our run the right-digit share went from 76% at $w = 0$ to 96% at $w = 0.5$, 99% at $w = 1$ and 100% from $w = 2$ on, while the spread within a digit fell steadily, from 0.329 to 0.305, 0.285, 0.254, 0.237 and 0.221. Without guidance the samples are exactly as varied as real digits, whose spread is also 0.329. Guidance trades that variety for fidelity: each sample becomes a clearer, more typical example of its digit, and the samples of one digit look more alike. Image generators usually run at a moderate $w$ for this reason, and the best setting depends on whether you want faithful or diverse output.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>How much noise to add when sampling
+
+The DDPM sampler in cell 2 adds noise with variance $\sigma_t^2 = \beta_t$. Try the other standard choice, $\tilde\beta_t = \frac{1 - \bar\alpha_{t-1}}{1 - \bar\alpha_t}\beta_t$, with both the exact denoiser and the network, and compare the share of samples near a centre and the spread around the nearest centre.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex3: the sampler's noise: sigma_t^2 = beta_t against the posterior variance beta-tilde_t
+def ddpm_sample_var(eps_fn, n, rng, tilde):
+    x = rng.normal(size=(n, 2))
+    for t in range(T, 0, -1):
+        e = eps_fn(x, t)
+        x = (x - beta[t - 1] / np.sqrt(1 - abar[t - 1]) * e) / np.sqrt(alpha[t - 1])
+        if t > 1:
+            var = beta[t - 1] * (1 - abar[t - 2]) / (1 - abar[t - 1]) if tilde else beta[t - 1]
+            x = x + np.sqrt(var) * rng.normal(size=x.shape)
+    return x
+for f, name in ((eps_exact, "exact"), (eps_net, "network")):
+    for tilde in (False, True):
+        x = ddpm_sample_var(f, 2000, np.random.default_rng(3), tilde)
+        sp = np.linalg.norm(x[:, None] - centres[None], axis=2).min(1).mean()
+        print(f"{name:8s} {'beta-tilde' if tilde else 'beta     '}: {quality(x)[1]:.1%} within 0.3, spread {sp:.3f}")
+```
+
+$\tilde\beta_t$ is always smaller than $\beta_t$, so the samples come out tighter. With the exact denoiser the spread around the nearest centre was 0.133 with $\beta_t$ and 0.115 with $\tilde\beta_t$, against the data's 0.126, so one choice is a little too wide and the other a little too narrow. Ho and colleagues showed that these are the right variances in two extreme cases: $\beta_t$ when the data are pure Gaussian noise, $\tilde\beta_t$ when the data are a single point. With the network, whose clusters are too wide anyway, $\tilde\beta_t$ helps: 85.8% of the points were near a centre instead of 82.3%, and the spread fell from 0.203 to 0.187. Later work (Nichol and Dhariwal, 2021) lets the network learn a value between the two.
+
+</details>
+</div>
+
+## Summary
+
+- The forward process adds Gaussian noise in $T$ small steps. In one jump, $\mathbf{x}_t = \sqrt{\bar\alpha_t}\,\mathbf{x}_0 + \sqrt{1 - \bar\alpha_t}\,\boldsymbol{\epsilon}$, and after enough steps $\mathbf{x}_T$ is close to $\mathcal{N}(\mathbf{0}, I)$.
+- The reverse process is learned as a chain of Gaussian steps. The likelihood bound, a VAE bound with a fixed encoder, reduces each step to predicting the noise, and in practice the loss is the plain squared error $\|\boldsymbol{\epsilon} - \boldsymbol{\epsilon}_\theta(\mathbf{x}_t, t)\|^2$ at random steps.
+- The best noise prediction is $-\sqrt{1 - \bar\alpha_t}$ times the score $\nabla \log q_t$, so a diffusion model learns the gradient of the log-density at every noise level, and sampling climbs it while adding a little noise.
+- DDPM sampling takes all $T$ steps. DDIM uses the same network deterministically, can skip steps, and makes the starting noise a code for the sample; too few steps leave visible errors.
+- Classifier-free guidance trains one network with and without the condition and extrapolates between its two predictions, trading variety for faithfulness to the condition. Large systems run diffusion in an autoencoder's latent space with a U-Net or transformer denoiser.

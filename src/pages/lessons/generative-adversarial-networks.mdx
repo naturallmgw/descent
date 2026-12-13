@@ -4,7 +4,7 @@ title: Generative adversarial networks
 module: d15
 meta: About 75 minutes · implicit generative models, the minimax game, the optimal discriminator, the Jensen–Shannon divergence, the non-saturating loss, why training can cycle, mode collapse, Wasserstein GANs, DCGAN, training tricks, evaluating with FID · 5 runnable cells · PyTorch DCGAN · 5-question quiz · 3 exercises
 lede: 'A VAE learns to generate by bounding a likelihood. A generative adversarial network (GAN) never writes down a likelihood at all: it sets two networks against each other, one drawing fakes and one trying to tell them from real data, and lets the contest teach the first one what the data look like. This lesson works out what that game optimises, why it is hard to play, and trains GANs by hand in NumPy, first on points in the plane and then on handwritten digits.'
-next: { href: '#map', label: 'Back to the course map' }
+next: { href: 'lessons/diffusion-models/', label: 'Next lesson: Diffusion models' }
 ---
 import Run from '../../components/Run.astro';
 import Callout from '../../components/Callout.astro';
@@ -230,7 +230,7 @@ print(f"D(x) on the real data: {sigmoid(forward(D, ring(1000, np.random.default_
 
 Each step trains the discriminator once on 128 real and 128 fake points, then the generator once. The snapshots show the generator's 1,000 points for a fixed set of noise vectors. At step 200 its output is a smear through the middle, covering no cluster. By step 1,500 it has reached 4 of the 8 clusters, and by step 3,000 all 8, with 68% of its points within 0.25 of a cluster centre. (A cluster counts as covered when it receives at least 2% of the samples.)
 
-The rest of the points lie on thin trails between clusters. This is not a training failure that more steps would fix: the generator is a continuous function of a 2-dimensional normal $\mathbf{z}$, so its output is one connected sheet, and to reach 8 separate clusters it has to stretch that sheet between them. It can only make the trails thinner. The right panel shows the discriminator's output over the plane: red where it says real. It is highest on the clusters and low on the trails, which is where it still catches the generator. On average it gives real points 0.66 and the generator's points 0.44, not yet the ½ of the theory's equilibrium. Training takes about 40 seconds in the browser.
+The rest of the points lie on thin trails between clusters. This is not a training failure that more steps would fix: the generator is a continuous function of a 2-dimensional normal $\mathbf{z}$, so its output is one connected sheet, and to reach 8 separate clusters it has to stretch that sheet between them. It can only make the trails thinner. The right panel shows the discriminator's output over the plane: red where it says real. It is highest on the clusters and low on the trails, which is where it still catches the generator. On average it gives real points 0.66 and the generator's points 0.44, not yet the ½ of the theory's equilibrium. Training takes about half a minute in the browser.
 
 <Run title="3. Two pieces of theory, checked">
 
