@@ -406,4 +406,11 @@ export const QUIZ = {
   ["def f(a, *, b): ... Which call works?", ["f(1, 2)", "f(a=1, 2)", "f(1)", "f(1, b=2)"], 3, "Parameters after * are keyword-only, so b must be given by name. f(1) fails because b has no default."],
   ["You pass a list to a function that runs data = [0, 0] on its parameter. What happens to the caller's list?", ["Nothing: the parameter is rebound to a new list", "It becomes [0, 0]", "It is emptied", "Python raises TypeError"], 0, "Rebinding a parameter only moves the local name. Mutating the object, as with data.append, is what the caller would see."],
   ],
+  comprehensions: [
+["What does [n for n in range(6) if n % 2] give?", ["[0, 2, 4]", "[1, 3, 5]", "[False, True, False, True, False, True]", "[0, 1, 0, 1, 0, 1]"], 1, "The if after the for is a filter: n % 2 is 1, which counts as true, for odd numbers, so only 1, 3 and 5 are kept."],
+["Which comprehension keeps every item but replaces negative numbers with 0?", ["[n for n in xs if n >= 0]", "[n for n in xs if n >= 0 else 0]", "[n if n >= 0 else 0 for n in xs]", "[0 for n in xs if n < 0]"], 2, "A conditional expression in front of the for chooses a value for every item. An if after the for filters and cannot have an else."],
+["g = (x * 2 for x in range(3)). What do list(g) and then list(g) again give?", ["[0, 2, 4] and [0, 2, 4]", "[0, 2, 4] and []", "[] and []", "An error the second time"], 1, "A generator produces its values once. After the first list has used it up, it is empty, so the second list is []."],
+["What does list(zip([1, 2, 3], ['a', 'b'])) give?", ["[(1, 'a'), (2, 'b')]", "[(1, 'a'), (2, 'b'), (3, None)]", "A ValueError", "[(1, 2, 3), ('a', 'b')]"], 0, "zip stops at the shortest input without warning. Pass strict=True when the lengths must match, and it raises ValueError instead."],
+["Which line sorts records (name, score) by score, highest first?", ["sorted(records, key=score, reverse=True)", "sorted(records, key=lambda r: r[1], reverse=True)", "sorted(records, key=r[1])", "sorted(records)[::-1]"], 1, "The key must be a function that takes one record and returns what to compare. sorted(records) alone compares by name first."],
+  ],
 };

@@ -1,0 +1,519 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Comprehensions and iteration
+module: p8
+meta: About 50 minutes · Loops folded into expressions · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Most Python code that handles data walks through a collection, changes or filters each item, and collects the results. Comprehensions say that in one readable line, generator expressions do it without storing every value, and enumerate, zip and sorted with a key cover the other everyday patterns. This lesson teaches all of them, and when a plain loop is still the better choice.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A loop folded into one expression
+
+<Fig name="p8-comprehensions" wide caption="<b>Left:</b> the loop at the top and the comprehension below build the same list. The comprehension keeps the same three parts, coloured to match: what each item becomes, where the items come from, and which items to keep. <b>Right:</b> a list comprehension builds and stores every value straight away. A generator expression, written with round brackets, makes one value each time something asks for the next, so it needs almost no memory however many values it will produce." />
+
+Three ideas carry this lesson:
+
+1. **A comprehension builds a collection from another one in a single expression.** `[n * n for n in numbers if n > 0]` says "the square of each positive number" in the order you would say it out loud. There are list, dict and set versions.
+2. **A generator expression makes values only when they are asked for.** It looks like a list comprehension in round brackets, uses almost no memory, and can be used up only once. Functions such as `sum`, `max`, `any` and `all` take one directly.
+3. **Iteration has a few standard helpers.** `enumerate` gives positions, `zip` walks several sequences side by side, and `sorted`, `min` and `max` take a `key` function that says what to compare. Together they replace most hand-written index arithmetic.
+
+## <span class="sec-tag">The theory</span>Building collections in one line
+
+### List comprehensions
+
+The general form is
+
+```python
+[expression for name in iterable if condition]
+```
+
+and it means exactly this loop:
+
+```python
+result = []
+for name in iterable:
+    if condition:
+        result.append(expression)
+```
+
+The `if` part is optional. With several `for` clauses, they nest in the order written, left to right, just as the loops would nest top to bottom: `[x for row in matrix for x in row]` means "for each row, for each x in that row", which flattens a list of lists.
+
+Two different `if`s are easy to confuse:
+
+- `[n for n in numbers if n > 0]` **filters**: the `if` comes after the `for`, and items that fail it are left out. The result can be shorter.
+- `[n if n > 0 else 0 for n in numbers]` **chooses a value**: this is an ordinary conditional expression, `a if test else b`, sitting in the expression part before the `for`. Every item stays, and the result has the same length.
+
+The loop name in a comprehension, `n` here, belongs to the comprehension alone. After it finishes, an `n` outside is unchanged; a plain `for` loop, in contrast, leaves its name bound to the last item.
+
+### Dict and set comprehensions
+
+Curly brackets build a dictionary when the expression is a `key: value` pair, and a set otherwise:
+
+```python
+{word: len(word) for word in words}        # a dict: word -> length
+{email.split("@")[1] for email in emails}  # a set of distinct domains
+{v: k for k, v in mapping.items()}         # swap keys and values
+```
+
+A dict comprehension that produces the same key twice keeps the last value, as assigning to `d[key]` twice would. Swapping keys and values therefore loses entries when two keys share a value. In machine learning, the most common use is a vocabulary that maps each word to a number, `{w: i for i, w in enumerate(vocab)}`, which module L7 uses to turn text into vectors.
+
+### Generator expressions and laziness
+
+Replace the square brackets with round ones and you get a **generator expression**:
+
+```python
+squares = (n * n for n in range(1_000_000))
+```
+
+Nothing is computed yet. The generator holds the recipe and its current position. Each call to `next(squares)` runs the loop just far enough to produce one more value. When there are no more, it raises `StopIteration`, and a `for` loop or `sum` treats that as the end. This has three consequences:
+
+- **Memory.** A list of a million squares takes megabytes; the generator takes a couple of hundred bytes, because it never holds more than one value.
+- **Once only.** A generator cannot go back. After `sum(squares)` has used it up, a second `sum(squares)` gets nothing and returns 0.
+- **No len, no indexing.** You cannot ask a generator how many values it will produce, or for its tenth value, without running it.
+
+When a generator expression is the only argument to a function, its own brackets are enough: `sum(n * n for n in range(10))`.
+
+<Callout kind="core">
+
+Every `for` loop in Python works the same way underneath. It calls `iter()` on the object to get an **iterator**, then calls `next()` on that iterator until `StopIteration`. Lists, strings, dictionaries, files, `range`, `zip` and generators all follow this **iteration protocol**, which is why one `for` statement works on all of them. Module P11 shows how to write your own iterators and generator functions with `yield`.
+
+</Callout>
+
+### enumerate and zip
+
+Code that keeps its own counter, or walks two lists with one index, is a sign that one of these helpers fits:
+
+| Instead of | Write | Gives |
+| --- | --- | --- |
+| `for i in range(len(xs)): x = xs[i]` | `for i, x in enumerate(xs)` | position and item; `start=1` counts from 1 |
+| `for i in range(len(xs)): use(xs[i], ys[i])` | `for x, y in zip(xs, ys)` | items side by side |
+| a loop that builds a dict from two lists | `dict(zip(keys, values))` | a dictionary in one call |
+| separate loops to split pairs | `a, b = zip(*pairs)` | the pairs taken apart again |
+
+`zip` stops at the end of the **shortest** input without any warning, which can hide a missing value. Passing `strict=True` makes it raise `ValueError` when the lengths differ, which is the safer choice when they are meant to match, such as features and labels: `for x, y in zip(X, y_true, strict=True)`. Because `zip(*rows)` groups the first items of every row, then the second items, and so on, it transposes a matrix stored as a list of rows.
+
+### Sorting with a key, and lambda
+
+`sorted(items, key=f)` sorts by `f(item)` instead of by the items themselves. `min` and `max` take the same `key`. A few patterns cover most needs:
+
+- `key=len` sorts strings by length; `key=str.lower` sorts text without caring about capital letters.
+- `key=lambda s: s[2]` sorts records by their third field. `operator.itemgetter(2)` does the same and is slightly faster.
+- `key=lambda s: (s[1], -s[2])` sorts by department and then by score, highest first, because tuples compare item by item.
+- `reverse=True` reverses the order, and slicing the result, `[:k]`, gives the top k.
+
+Python's sort is **stable**: items with equal keys keep the order they had before. That is what makes sorting twice, first by the minor key and then by the major one, give a correct result.
+
+A `lambda` is a small function written as one expression: `lambda s: s[2]` means the same as a `def` that returns `s[2]`. It has no name and cannot contain statements. It is meant for short keys like these. When a function needs a name, a docstring or more than one line, use `def`.
+
+### map, filter, any and all
+
+`map(f, xs)` applies `f` to each item, and `filter(test, xs)` keeps the items that pass. Both are lazy like generators. In Python a comprehension usually says the same thing more clearly, so this course uses comprehensions, but you will meet `map` and `filter` in other people's code.
+
+`any(...)` is true if at least one item is true and `all(...)` if every item is. Both stop as soon as the answer is known. Given a generator expression, `any(x < 0 for x in values)` stops at the first negative value without testing the rest. For an empty input, `any` is `False` and `all` is `True`: with no items, there is no counter-example.
+
+### When a plain loop is better
+
+Comprehensions are for **building a value**. Write a normal loop when:
+
+- the body does something for its effect, such as printing, writing a file or updating several totals at once. `[print(x) for x in xs]` builds a useless list of `None`s.
+- the logic needs more than one `if` and an `else`, or several steps per item, or a `try`. Nested comprehensions more than two levels deep are hard for anyone to read.
+- you need to stop early with `break`, or report which item failed.
+
+A good test is whether you can read the comprehension aloud as one sentence. If you cannot, use a loop.
+
+<Callout kind="tip">
+
+Comprehensions are a little faster than the same loop with `append`, because they skip looking up and calling the `append` method for each item. The difference is modest, often around ten to thirty percent. Choose by readability first. For real number crunching, NumPy, from modules T2 and T3, is tens to hundreds of times faster than either, because it moves the loop out of Python and into compiled code.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Comprehensions and iteration in practice
+
+Run the cells in order; later cells use names from earlier ones.
+
+<Run title="1. List comprehensions">
+
+```python
+numbers = [3, -1, 4, -1, 5, -9, 2, 6]
+
+squares = []
+for n in numbers:                       # the loop way
+    squares.append(n * n)
+print(squares)
+
+print([n * n for n in numbers])         # the same as a comprehension
+print([n for n in numbers if n > 0])    # keep only some items
+print([abs(n) if n < 0 else n * 10 for n in numbers])   # if-else picks a value
+
+matrix = [[1, 2, 3], [4, 5, 6]]
+print([x for row in matrix for x in row])           # loops read left to right
+print([[row[i] for row in matrix] for i in range(3)])   # a comprehension inside one: transpose
+
+words = ["data", "model", "loss", "gradient", "epoch"]
+print([w.upper() for w in words if len(w) > 4])
+```
+
+</Run>
+
+The loop and the first comprehension give the same list of squares. Adding `if n > 0` after the `for` leaves the negative numbers out, so the third list is shorter. In the fourth, `abs(n) if n < 0 else n * 10` is a conditional expression in front of the `for`: every number stays, negative ones become positive and the rest are multiplied by ten.
+
+The two `for` clauses in the flattening comprehension run as nested loops in the order written: for each row, for each x in that row. The transpose has a comprehension inside a comprehension: for each column number `i`, it collects `row[i]` from every row. The last line filters and transforms text in one step: words longer than four letters, in capitals.
+
+<Run title="2. Dict and set comprehensions">
+
+```python
+prices = {"rice": 62.5, "lentils": 140.0, "tea": 425.75, "salt": 38.0}
+
+with_tax = {item: round(p * 1.05, 2) for item, p in prices.items()}
+print(with_tax)
+cheap = {item: p for item, p in prices.items() if p < 100}
+print(cheap)
+by_price = {p: item for item, p in prices.items()}       # swap keys and values
+print(by_price[140.0])
+
+emails = ["ayesha@uni.edu", "rafi@gmail.com", "mitu@uni.edu", "karim@yahoo.com", "nusrat@gmail.com"]
+domains = {e.split("@")[1] for e in emails}               # a set comprehension
+print(sorted(domains))
+print(sorted({len(w) for w in words}))   # sets have no order, so sort to print
+```
+
+</Run>
+
+A dict comprehension builds key and value together. Adding 5 percent tax to every price and keeping only the items under 100 taka are each one line. Swapping keys and values makes a lookup by price; it is safe here only because no two items have the same price.
+
+A set comprehension keeps one copy of each value, so five email addresses give three distinct domains. Sets have no order, so the cell sorts them before printing.
+
+<Run title="3. Generator expressions">
+
+```python
+import sys
+
+big_list = [n * n for n in range(1_000_000)]
+big_gen = (n * n for n in range(1_000_000))               # round brackets: a generator
+print(f"list: {sys.getsizeof(big_list):,} bytes   generator: {sys.getsizeof(big_gen)} bytes")
+print(sum(big_list) == sum(big_gen))
+
+print(sum(n * n for n in range(1, 11)))                   # no extra brackets needed
+gen = (w.upper() for w in words)
+print(next(gen), next(gen))                               # values are made on request
+print(list(gen))                                          # the rest
+print(list(gen))                                          # a generator runs only once
+
+def noisy(n):
+    print(f"  working on {n}")
+    return n * n
+lazy = (noisy(n) for n in range(3))
+print("generator made, nothing computed yet")
+print("first value:", next(lazy))
+```
+
+</Run>
+
+The list of a million squares takes megabytes before you use a single value, while the generator takes a couple of hundred bytes, however long the range. The exact sizes depend on the computer: in our run on a 64-bit laptop the list took 8,448,728 bytes. In the browser, Python is a 32-bit program, so pointers are half the size and the list is about half as big. Both give the same sum.
+
+`next` asks a generator for one value at a time. Once it is used up, it stays empty: the second `list(gen)` is `[]`. The `noisy` example shows the laziness directly. Making the generator prints nothing; only asking for the first value runs `noisy(0)`, and `noisy(1)` and `noisy(2)` never run at all.
+
+<Run title="4. enumerate and zip">
+
+```python
+names = ["Ayesha", "Rafi", "Nusrat"]
+scores = [88, 72, 95]
+cities = ["Dhaka", "Sylhet", "Khulna"]
+
+for i, name in enumerate(names, start=1):
+    print(i, name)
+
+for name, score, city in zip(names, scores, cities):
+    print(f"{name:7} {score:3} {city}")
+
+record = dict(zip(names, scores))                         # pairs straight into a dict
+print(record)
+
+pairs = [("a", 1), ("b", 2), ("c", 3)]
+letters, nums = zip(*pairs)                               # unzip: zip in reverse
+print(letters, nums)
+print(list(zip(*matrix)))                                 # transpose in one call
+
+print(list(zip([1, 2, 3], "ab")))                         # stops at the shorter one
+try:
+    list(zip([1, 2, 3], "ab", strict=True))
+except ValueError as err:
+    print("ValueError:", err)
+```
+
+</Run>
+
+`enumerate(names, start=1)` hands out a counter with each item, so there is no `range(len(...))` and no index to get wrong. `zip` walks three lists side by side, and `dict(zip(names, scores))` turns two parallel lists into a dictionary.
+
+`zip(*pairs)` unzips: the star spreads the three pairs into three arguments, and zip groups their first items and their second items. The same trick transposes the matrix from cell 1. Zipping three numbers with two letters silently drops the 3. With `strict=True` the mismatch raises an error instead, which is what you want when two lists must line up, such as inputs and labels.
+
+<Run title="5. Sorting with a key, and lambda">
+
+```python
+from operator import itemgetter
+
+students = [("Ayesha", "CSE", 88), ("Rafi", "EEE", 72), ("Nusrat", "CSE", 95),
+            ("Tanvir", "EEE", 88), ("Mitu", "BBA", 72)]
+
+print(sorted(students, key=lambda s: s[2]))                   # by score
+print(sorted(students, key=lambda s: s[2], reverse=True)[:3]) # top three
+print(sorted(students, key=lambda s: (s[1], -s[2])))          # by department, then highest score
+print(sorted(students, key=itemgetter(0)))                    # itemgetter instead of a lambda
+print(sorted(["banana", "Apple", "cherry"]), sorted(["banana", "Apple", "cherry"], key=str.lower))
+
+best = max(students, key=lambda s: s[2])
+print("best:", best[0], " shortest name:", min(names, key=len))
+
+square = lambda x: x * x            # legal, but def is clearer for a named function
+print(square(7))
+```
+
+</Run>
+
+Each `key` function says what to compare. Sorting by score keeps Rafi before Mitu, and Ayesha before Tanvir, because the sort is stable and those pairs tie. The key `(s[1], -s[2])` sorts by department and then by score, highest first, because tuples compare item by item and negating a number reverses its order.
+
+`itemgetter(0)` is a ready-made key that picks out field 0. Without a key, `"Apple"` and `"banana"` sort by character codes, where every capital letter comes before every small one. Here the result happens to look the same; with a word such as `"Zebra"` it would not, and `key=str.lower` is the safe choice. `max` and `min` take keys too: the best student, and the shortest name.
+
+<Run title="6. map, filter, any and all">
+
+```python
+values = [4, 0, 7, -2, 9]
+
+print(list(map(str, values)), [str(v) for v in values])
+print(list(filter(lambda v: v > 0, values)), [v for v in values if v > 0])
+
+print(any(v < 0 for v in values), all(v >= 0 for v in values))
+print(any([]), all([]))             # empty: no counter-example, so all() is True
+
+passwords = ["hunter2", "Tr0ub4dor&3", "correcthorsebatterystaple"]
+for p in passwords:
+    checks = [len(p) >= 8, any(c.isdigit() for c in p), any(c.isupper() for c in p)]
+    print(f"{p:26} {checks}  strong: {all(checks)}")
+```
+
+</Run>
+
+Each `map` and `filter` line is followed by the comprehension that does the same thing; the comprehension is usually easier to read. `any` asks whether at least one value passes and `all` whether every one does. For empty input `any` is `False` and `all` is `True`.
+
+The password check builds a list of three tests per password and uses `all` to combine them. Only `Tr0ub4dor&3` passes all three. The long passphrase fails two of these simple rules even though it is far harder to guess, which is a reminder that rules like these measure only what they test.
+
+<Run title="7. Loop, comprehension or map?">
+
+```python
+import time
+import matplotlib.pyplot as plt
+
+def with_loop(n):
+    out = []
+    for i in range(n):
+        out.append(i * i)
+    return out
+
+def with_comprehension(n):
+    return [i * i for i in range(n)]
+
+def with_map(n):
+    return list(map(lambda i: i * i, range(n)))
+
+def best_time(f, n, repeats=5):
+    times = []
+    for _ in range(repeats):
+        t0 = time.perf_counter(); f(n); times.append(time.perf_counter() - t0)
+    return min(times)
+
+n = 200_000
+results = {f.__name__: best_time(f, n) * 1000 for f in [with_loop, with_comprehension, with_map]}
+for name, ms in results.items():
+    print(f"{name:20} {ms:6.1f} ms   ({results['with_loop'] / ms:.2f}x the loop's speed)")
+
+fig, ax = plt.subplots(figsize=(8, 3.0))
+ax.barh(list(results), list(results.values()))
+ax.set_xlabel(f"milliseconds to square {n:,} numbers (best of 5)")
+ax.set_title("A comprehension skips the method lookup and call for each append")
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Each version squares 200,000 numbers, and `best_time` keeps the fastest of five runs to reduce noise. In our run on a laptop, the comprehension was about 13 percent faster than the loop with `append`, and `map` with a `lambda` was the slowest, because it calls a Python function for every item. In the browser all three are slower and the gaps can differ a little, but the order is usually the same. The differences are small next to what NumPy gains by moving the loop out of Python, so pick whichever reads best.
+
+<Run title="8. Project: cleaning student records">
+
+```python
+raw = [
+    {"name": "  ayesha RAHMAN ", "dept": "cse", "score": "88"},
+    {"name": "Rafi Ahmed", "dept": "EEE ", "score": "72.5"},
+    {"name": "nusrat jahan", "dept": "Cse", "score": "absent"},
+    {"name": "TANVIR hasan", "dept": "eee", "score": "91"},
+    {"name": "", "dept": "bba", "score": "60"},
+    {"name": "mitu akter", "dept": "BBA", "score": "79"},
+    {"name": "karim uddin", "dept": "cse", "score": "-5"},
+]
+
+def to_score(text):
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if 0 <= value <= 100 else None
+
+clean = [
+    {"name": r["name"].strip().title(), "dept": r["dept"].strip().upper(), "score": to_score(r["score"])}
+    for r in raw
+    if r["name"].strip()
+]
+valid = [r for r in clean if r["score"] is not None]
+rejected = [r["name"] for r in clean if r["score"] is None]
+
+print("kept", len(valid), "of", len(raw), " rejected scores:", rejected)
+for r in valid:
+    print(f"  {r['name']:15} {r['dept']:4} {r['score']:5}")
+
+depts = sorted({r["dept"] for r in valid})
+average = {d: sum(r["score"] for r in valid if r["dept"] == d) / sum(1 for r in valid if r["dept"] == d)
+           for d in depts}
+print("average by department:", {d: round(a, 1) for d, a in average.items()})
+top = sorted(valid, key=lambda r: r["score"], reverse=True)[:2]
+print("top two:", [r["name"] for r in top])
+print("anyone below 75?", any(r["score"] < 75 for r in valid))
+
+totals, counts = {}, {}
+for r in valid:                     # the same averages as a plain loop: one pass, easy to read
+    totals[r["dept"]] = totals.get(r["dept"], 0) + r["score"]
+    counts[r["dept"]] = counts.get(r["dept"], 0) + 1
+print({d: round(totals[d] / counts[d], 1) for d in sorted(totals)})
+```
+
+</Run>
+
+The raw records have the problems real data has: stray spaces, mixed capitals, a missing name, a score written as text and a score outside 0 to 100. One comprehension tidies each record and drops the one with no name. `to_score` uses `try` and `except` to turn text that is not a number into `None`; module P9 covers errors properly. Two more comprehensions split the valid records from the rejected ones, so Nusrat Jahan, with "absent", and Karim Uddin, with −5, are reported rather than silently lost.
+
+The department averages use a set comprehension for the department names and generator expressions inside `sum`. It works, but it walks the records twice for every department and takes some reading. The plain loop at the end gives the same averages, 79.0, 88.0 and 81.8, in one pass, and is easier to follow. That is the judgement this lesson asks for: comprehensions for simple transformations and filters, loops when the work has several steps. Module T6 does the same cleaning on whole tables with pandas.
+
+## Check yourself
+
+<div class="quiz" data-q="comprehensions"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Predict the output
+
+Write down what each line prints, then run it. Watch the order of the two `for` clauses, where each `if` sits, and what happens to a generator after its first use.
+
+```python
+print([(x, y) for x in range(3) for y in range(x)])
+print([x if x % 2 else -x for x in range(5)])
+squares = (n * n for n in range(4))
+print(sum(squares), sum(squares))
+print({w[0]: w for w in ["apple", "avocado", "banana"]})
+print(sorted(["bb", "a", "ccc", "dd"], key=len))
+```
+
+<details>
+<summary>Show the answer</summary>
+
+`[(1, 0), (2, 0), (2, 1)]`: the outer loop is `x` and the inner loop runs `range(x)`, which is empty when x is 0. Then `[0, 1, -2, 3, -4]`: the conditional expression keeps odd numbers and negates even ones, and 0 stays 0. Then `14 0`: 0 + 1 + 4 + 9 is 14, and the second `sum` finds the generator already used up. Then `{'a': 'avocado', 'b': 'banana'}`: both "apple" and "avocado" have the key `'a'`, and the later one wins. Last, `['a', 'bb', 'dd', 'ccc']`: sorted by length, and the stable sort keeps "bb" before "dd" as in the input.
+
+In our run every line matched.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Turn sentences into numbers
+
+Machine learning models need numbers, not words. For the three sentences below, use comprehensions to build a sorted vocabulary of the distinct words, a dictionary from each word to its position in that vocabulary, each sentence as a list of word numbers, and a decoder that turns the numbers back into words. Finish with a bag-of-words table: one row per sentence and one column per vocabulary word, holding how many times the word appears.
+
+```python
+sentences = [
+    "the model learns from data",
+    "more data helps the model",
+    "the loss goes down as the model learns",
+]
+```
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+sentences = [
+    "the model learns from data",
+    "more data helps the model",
+    "the loss goes down as the model learns",
+]
+tokens = [s.split() for s in sentences]
+vocab = sorted({w for sent in tokens for w in sent})
+index = {w: i for i, w in enumerate(vocab)}
+print(len(vocab), "words:", vocab)
+
+encoded = [[index[w] for w in sent] for sent in tokens]
+print(encoded[1])
+
+decode = {i: w for w, i in index.items()}
+print(" ".join(decode[i] for i in encoded[1]))
+
+counts = [[sent.count(w) for w in vocab] for sent in tokens]   # bag of words, one row per sentence
+for row in counts:
+    print(row)
+```
+
+The set comprehension with two `for` clauses gathers every word of every sentence and keeps one copy of each; sorting fixes the order so the numbering is the same every run. `enumerate` supplies the numbers for the dictionary. Swapping keys and values is safe for the decoder, because each word has a different number. Module L7 builds the same table with scikit-learn's `CountVectorizer`, which is how text becomes input for a classifier.
+
+In our run the vocabulary has 11 words, from "as" to "the". The second sentence encodes as `[9, 1, 5, 10, 8]` and decodes back to "more data helps the model". The last row of the table counts "the" twice.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Matrix multiplication in one comprehension
+
+Write `matmul(A, B)` for matrices stored as lists of rows. Entry (i, j) of the result is the sum of `A[i][k] * B[k][j]` over k: row i of A times column j of B. Use `zip(*B)` to get the columns, and `zip` again to pair up a row with a column. Raise `ValueError` when the inner sizes differ. Check the result against NumPy's `@` on a small example and on random 30 × 20 and 20 × 10 matrices.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+
+def matmul(A, B):
+    """Multiply two matrices given as lists of rows."""
+    if len(A[0]) != len(B):
+        raise ValueError("inner sizes differ")
+    columns = list(zip(*B))
+    return [[sum(a * b for a, b in zip(row, col)) for col in columns] for row in A]
+
+A = [[1, 2, 3], [4, 5, 6]]
+B = [[7, 8], [9, 10], [11, 12]]
+print(matmul(A, B))
+print(np.array(A) @ np.array(B))
+
+rng = np.random.default_rng(0)
+X, Y = rng.normal(size=(30, 20)), rng.normal(size=(20, 10))
+ours = np.array(matmul(X.tolist(), Y.tolist()))
+print("largest difference from numpy:", float(np.max(np.abs(ours - X @ Y))))
+```
+
+The columns are made once, as a list, because `zip` gives an iterator that would be used up after the first row. Then the whole product reads almost like its definition: for each row, for each column, the sum of the products of matching entries. The top-left entry is 1 × 7 + 2 × 9 + 3 × 11 = 58. Module M2 explains what matrix multiplication means, and every layer of a neural network is one of these products.
+
+In our run the small product was `[[58, 64], [139, 154]]`, as NumPy gives, and on the random matrices the largest difference was about 4 × 10⁻¹⁵: only rounding, because the two add the products in different orders.
+
+</details>
+</div>
+
+## Summary
+
+- A **list comprehension**, `[expr for x in xs if cond]`, is a loop that builds a list, written as one expression. Several `for` clauses nest left to right.
+- An `if` **after** the `for` filters items out; `a if test else b` **before** the `for` chooses a value for every item.
+- **Dict** and **set** comprehensions use curly brackets; a repeated dict key keeps its last value.
+- A **generator expression**, in round brackets, makes values one at a time when asked, uses almost no memory, and can be used only once.
+- Every `for` loop uses the **iteration protocol**: `iter()` to get an iterator, then `next()` until `StopIteration`.
+- **enumerate** gives positions, **zip** walks sequences side by side (use `strict=True` when they must match), and `zip(*rows)` transposes.
+- `sorted`, `min` and `max` take a **key** function; Python's sort is **stable**. A **lambda** is a one-expression function for short keys.
+- **any** and **all** stop as soon as the answer is known. Use a plain **loop** when the work has side effects or several steps.
