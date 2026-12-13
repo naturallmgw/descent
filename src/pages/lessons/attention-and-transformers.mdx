@@ -4,7 +4,7 @@ title: Attention and transformers
 module: d12
 meta: About 90 minutes · attention as a soft lookup, queries, keys and values, scaled dot-product attention, self-attention, multi-head attention, causal masking, positional encoding, the transformer block, GPT · 6 runnable cells · PyTorch version · 5-question quiz · 3 exercises
 lede: 'In 2017 a paper called “Attention is all you need” threw away recurrence and convolution and built a sequence model from one operation: every token looks at every other token and takes a weighted average of what it finds. That model, the transformer, now underlies nearly every large language model. This lesson builds attention from a dictionary lookup, assembles a complete GPT in NumPy with its backward pass written by hand, trains it to write in the style of Newton’s Opticks, and shows it solving in a few seconds the memory task that defeated the recurrent network of D10.'
-next: { href: '#map', label: 'Back to the course map' }
+next: { href: 'lessons/large-language-models/', label: 'Next lesson: Large language models' }
 ---
 import Run from '../../components/Run.astro';
 import Callout from '../../components/Callout.astro';
@@ -108,7 +108,7 @@ Attention is a differentiable lookup: each token’s query is scored against eve
 
 ## <span class="sec-tag">The code</span>A GPT in NumPy
 
-The six cells share one namespace, so run them in order. Cell 3 holds the whole model, forward and backward, in about 60 lines. Cells 4 and 6 train it; each takes up to half a minute in the browser.
+The six cells share one namespace, so run them in order. Cell 3 holds the whole model, forward and backward, in about 60 lines. Cells 4 and 6 train it; each takes about half a minute in the browser.
 
 <Run title="1. A soft lookup, and why scale by √d">
 

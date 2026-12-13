@@ -1,0 +1,580 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Large language models
+module: d13
+meta: About 90 minutes · pretraining, perplexity, scaling laws, GPT and BERT, decoding (greedy, temperature, top-k, top-p), the key-value cache, instruction tuning, RLHF and DPO, fine-tuning and LoRA, prompting and in-context learning, evaluation and hallucination · 5 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'A large language model is the GPT of D12 made very large and trained on a very large amount of text, then taught to follow instructions. This lesson explains each step, from the next-token objective and scaling laws to RLHF and LoRA. In the browser you will measure a pretrained model''s perplexity, write the decoding methods that chat models use, build a key-value cache, and fine-tune the model to a new style twice: once with every weight free, and once with LoRA, written from scratch.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>One objective, then two kinds of polish
+
+<Fig name="d13-llm" wide caption="<b>Left:</b> how a chat model is made. Pretraining on a huge amount of text gives a base model that continues whatever it is given; a short round of supervised fine-tuning on written examples teaches it to answer instructions; preference tuning on human (or AI) judgements of pairs of answers pushes it towards the answers people prefer. <b>Right:</b> LoRA. The pretrained matrix W stays frozen, and the layer adds the product of two thin trained matrices A and B. Since B starts at zero, the tuned model starts exactly as the base model." />
+
+A large language model (LLM) such as GPT-4, Claude, Gemini or Llama is, at its core, the model you built in D12: a stack of transformer blocks that reads a sequence of tokens and gives a probability for every possible next token. Three things make it different from that model, and none of them is a new kind of layer.
+
+The first is **scale**. The GPT of D12 had 28,288 parameters and read half a million characters. GPT-3 (2020) had 175 billion parameters and was trained on about 300 billion tokens. Models today are trained on ten trillion tokens or more.
+
+The second is **post-training**. A model trained only to predict text, called a **base model**, continues whatever you give it. Ask it a question and it may answer, or it may write three more questions, because both happen in its training text. A short second phase of training on examples of good answers, and then on judgements of which of two answers is better, turns it into an assistant.
+
+The third is how it is **used**: decoding methods that turn probabilities into text, a cache that makes generation fast, and prompts that steer the model without changing a weight.
+
+This lesson takes each in turn. The code works with a small GPT (157,632 parameters) that was pretrained on the first three books of Newton's *Opticks* and has never seen the 31 *Queries* at the end of the book, which are written in a different style: every one is a question. Cells 4 and 5 fine-tune it to that style.
+
+## <span class="sec-tag">The theory</span>From a next-token predictor to an assistant
+
+### Pretraining: predict the next token
+
+The training objective is the one from D12. A text is split into tokens $x_1, \dots, x_T$ and the model is trained to minimise the average cross-entropy of each token given all the tokens before it:
+
+$$\mathcal{L}(\theta) = -\frac{1}{T} \sum_{t=1}^{T} \log p_\theta(x_t \mid x_1, \dots, x_{t-1}).$$
+
+By the chain rule of probability, $p(x_1, \dots, x_T) = \prod_t p(x_t \mid x_{\lt t})$, so minimising this loss is maximum likelihood (D4, M10) for the whole text. Nobody labels anything: every position of every document is a training example, which is why the method scales to the whole of the public web.
+
+Real models do not work with characters. A **tokenizer** first splits text into pieces from a fixed vocabulary, usually built by **byte-pair encoding** (BPE): start from single bytes and repeatedly merge the most frequent adjacent pair into a new token until the vocabulary reaches the size you want (GPT-2 used 50,257 tokens). Common words become one token, rare words several, and any string of bytes can still be encoded. A token is about four characters of English text on average.
+
+The loss has a direct meaning. Its exponential, $e^{\mathcal{L}}$, is the **perplexity**: the model is as uncertain as if it were choosing uniformly among that many tokens at every step. Divided by $\ln 2$ it is the number of **bits** per token, which is the size a perfect compressor driven by the model would need. A language model is a compressor, and better prediction is better compression. Cell 1 measures all three for the Opticks model.
+
+### Why it keeps getting better with scale
+
+Kaplan and colleagues (2020) trained hundreds of language models and found that the test loss falls as a smooth **power law** in the number of parameters $N$, the number of training tokens $D$ and the compute $C$, over many orders of magnitude:
+
+$$\mathcal{L}(N) \approx \left(\frac{N_c}{N}\right)^{\alpha_N}, \qquad \mathcal{L}(D) \approx \left(\frac{D_c}{D}\right)^{\alpha_D},$$
+
+with small exponents (between about 0.05 and 0.1). Training a transformer costs about $C \approx 6ND$ floating-point operations: 2 per parameter per token for the forward pass and 4 for the backward pass. Hoffmann and colleagues (2022) asked how to split a fixed budget $C$ between a bigger model and more data, and found that the two should grow together, at about **20 tokens per parameter**. Their 70-billion-parameter Chinchilla, trained on 1.4 trillion tokens, beat the 280-billion-parameter Gopher trained with the same compute. Models meant to be used by millions of people are now trained on far more tokens than that, because a smaller model is cheaper to run.
+
+Power laws mean each tenfold increase buys a similar, modest drop in loss. But some abilities, such as arithmetic on several digits or following an instruction never seen in training, appear to arrive fairly suddenly as the loss falls. Whether these **emergent abilities** are real thresholds or partly an effect of all-or-nothing scoring is still argued over.
+
+### Three shapes of transformer
+
+The GPT family uses only the **decoder** half of the original transformer: causal self-attention, so each token sees only the tokens before it, trained to predict the next token. It is the natural shape for generating text.
+
+**BERT** (Devlin and colleagues, 2018) uses only the **encoder**: attention with no mask, so every token sees the whole input. It is trained by **masked language modelling**: hide 15% of the tokens and predict them from both sides. BERT cannot generate text one token after another, but its vectors are excellent for understanding tasks, and for years the standard recipe was to add a small classifier on top of BERT and fine-tune the whole thing on a labelled dataset. Sentence-embedding models for search (D11) are mostly built this way.
+
+**Encoder-decoder** models such as T5 keep both halves: the encoder reads the input with full attention, and the decoder writes the output with causal attention and also attends to the encoder's vectors (cross-attention). They suit tasks with a clear input and output, such as translation. Since about 2020 decoder-only models have taken over most tasks, because one model trained on next-token prediction turned out to do all of them.
+
+### Turning probabilities into text: decoding
+
+The model gives a distribution over the next token; a **decoding** method picks one, appends it and repeats.
+
+- **Greedy decoding** always takes the most likely token. It is deterministic, but it tends to fall into loops, because a repeated phrase makes itself more likely the more often it appears.
+- **Sampling** draws the token from the distribution. Dividing the logits by a **temperature** $\tau$ first, $p_i \propto e^{z_i / \tau}$, sharpens the distribution for $\tau \lt 1$ (more predictable text) and flattens it for $\tau \gt 1$ (more varied, and eventually nonsense). $\tau \to 0$ is greedy decoding.
+- **Top-k sampling** keeps only the $k$ most likely tokens and renormalises. **Top-p** (nucleus) sampling keeps the smallest set of tokens whose probabilities add up to $p$, so it keeps few tokens when the model is confident and many when it is not (Holtzman and colleagues, 2019). Both cut off the long tail of unlikely tokens, where most of sampling's mistakes come from.
+
+Cell 2 implements all of them and shows greedy decoding looping.
+
+### The key-value cache
+
+To generate token $t + 1$, a GPT runs all $t$ tokens through the model again, although the keys and values of the first $t$ tokens are exactly the same as in the previous step: with a causal mask, nothing later can change them. The **key-value cache** keeps the keys and values of every layer for every token seen so far, and each new step runs only the newest token through the model, comparing its query against the cached keys. This turns the work per generated token from a pass over the whole context into a pass over one token, and is used in every LLM server.
+
+The price is memory. Each token stores a key and a value of width $d$ in each of $L$ layers. For a model with $L = 32$ and $d = 4096$ in 16-bit numbers that is $2 \times 32 \times 4096 \times 2 = 524{,}288$ bytes, half a megabyte per token, or 2 GB for a context of 4,096 tokens, for every conversation being served. This is why recent models share keys and values between groups of heads (grouped-query attention, D12), and why long contexts are expensive. Generation also splits into two phases: **prefill**, where the whole prompt goes through the model at once and fills the cache, and **decode**, one token at a time. Cell 3 builds the cache and checks that it gives exactly the same text.
+
+### Post-training: instruction tuning and preference tuning
+
+A base model has read a great deal but has not been told what to do with it. **Supervised fine-tuning** (SFT), also called **instruction tuning**, continues training with the same next-token loss on a much smaller set of written examples: a prompt, then a good answer. Usually the loss counts only the answer tokens, with a mask like the one in cell 6 of D12. Tens of thousands of good examples are enough to change the model's behaviour a great deal, because the knowledge is already there; the examples only show it the format and the role.
+
+SFT can only imitate. To make answers better than the examples, labs then train on **preferences**. People (or an AI model following written principles) see two answers to the same prompt and pick the better one. **RLHF** (reinforcement learning from human feedback; Ouyang and colleagues, 2022) does this in two steps.
+
+1. Train a **reward model** $r(x, y)$ to score an answer $y$ to a prompt $x$, using the Bradley–Terry model: the probability that the chosen answer $y_w$ beats the rejected one $y_l$ is $\sigma(r(x, y_w) - r(x, y_l))$, and the reward model is trained by logistic regression (L4) on that probability.
+2. Fine-tune the language model $\pi_\theta$ with reinforcement learning (D18) to produce answers the reward model scores highly, while staying close to the SFT model $\pi_{\text{ref}}$:
+
+$$\max_\theta \; \mathbb{E}_{y \sim \pi_\theta(\cdot \mid x)} \big[ r(x, y) \big] - \beta \, \mathrm{KL}\big(\pi_\theta(\cdot \mid x) \,\|\, \pi_{\text{ref}}(\cdot \mid x)\big).$$
+
+The KL term (M10) matters: without it, the model finds outputs the reward model overrates, a failure called **reward hacking**. In the InstructGPT paper, people preferred the answers of a 1.3-billion-parameter tuned model to those of the 175-billion-parameter GPT-3.
+
+**DPO** (direct preference optimisation; Rafailov and colleagues, 2023) showed that the optimum of that objective can be reached without a separate reward model or reinforcement learning. It trains directly on the preference pairs with a loss that looks like logistic regression on log-probability ratios:
+
+$$\mathcal{L}_{\text{DPO}} = -\log \sigma\!\left( \beta \log \frac{\pi_\theta(y_w \mid x)}{\pi_{\text{ref}}(y_w \mid x)} - \beta \log \frac{\pi_\theta(y_l \mid x)}{\pi_{\text{ref}}(y_l \mid x)} \right).$$
+
+It raises the probability of the chosen answer relative to the reference model and lowers that of the rejected one. Because it needs only the log-probabilities of whole answers, which the function `logp` of cell 4 computes, it is much simpler to run.
+
+### Fine-tuning, and why LoRA
+
+Fine-tuning every weight of a big model is expensive in memory. With Adam in mixed precision, each parameter needs about 16 bytes: the 16-bit weight and gradient, a 32-bit master copy and Adam's two 32-bit moments (D4). For a 7-billion-parameter model that is over 100 GB before any activations, and every fine-tuned copy is another 14 GB on disk.
+
+**LoRA** (low-rank adaptation; Hu and colleagues, 2021) freezes the pretrained matrix $W \in \mathbb{R}^{d_\text{in} \times d_\text{out}}$ and learns the change as a product of two thin matrices:
+
+$$W' = W + \frac{\alpha}{r} A B, \qquad A \in \mathbb{R}^{d_\text{in} \times r}, \quad B \in \mathbb{R}^{r \times d_\text{out}}, \quad r \ll \min(d_\text{in}, d_\text{out}).$$
+
+The update $AB$ has rank at most $r$ (M3), and it has $r(d_\text{in} + d_\text{out})$ numbers instead of $d_\text{in} d_\text{out}$. The bet is that the change fine-tuning needs is low-rank, even if $W$ is not, and experiments bear it out: in the LoRA paper, adapters on GPT-3 did as well as full fine-tuning on several tasks with up to 10,000 times fewer trainable parameters, and ranks as low as 1 to 8 were often enough. A few details make it work.
+
+- $A$ starts random and $B$ starts at **zero**, so $AB = 0$ and the tuned model starts as exactly the base model. Training only ever moves away from a model that already works.
+- The gradients follow from the chain rule (D2). If $G = \partial \mathcal{L} / \partial W'$ is the gradient the ordinary backward pass computes for the weight, then $\partial \mathcal{L} / \partial A = \frac{\alpha}{r} G B^\top$ and $\partial \mathcal{L} / \partial B = \frac{\alpha}{r} A^\top G$. Cell 5 uses exactly these two lines.
+- Only $A$ and $B$ need gradients and Adam moments, so the optimiser memory shrinks by the same factor as the parameter count. **QLoRA** (Dettmers and colleagues, 2023) also stores the frozen $W$ in 4 bits, which made it possible to fine-tune a 65-billion-parameter model on one 48 GB GPU.
+- After training, $\frac{\alpha}{r} AB$ can be added into $W$ once. The merged model has exactly the same shape as the base model and runs at the same speed. Or the small adapter can be kept separate and swapped: one base model can serve many tasks.
+
+<Callout kind="core">
+A large language model is a GPT trained on a huge amount of text to predict the next token. That one objective gives it most of what it knows; a short round of fine-tuning on examples and on preferences decides how it behaves. LoRA makes the fine-tuning cheap by learning only a low-rank change to each weight matrix.
+</Callout>
+
+### Prompting and in-context learning
+
+Much of what an LLM is asked to do needs no training at all. A **prompt** sets up a text whose most likely continuation is the answer you want. In **zero-shot** prompting you only describe the task. In **few-shot** prompting you put a few worked examples in the prompt, and the model continues the pattern. The GPT-3 paper (Brown and colleagues, 2020), titled "Language models are few-shot learners", showed that this ability, **in-context learning**, grows with model size: no weight changes, yet the model's answers improve with each example in its context. The induction heads of D12 appear to be one of the mechanisms behind it. Exercise 2 checks whether our tiny model can do it.
+
+**Chain-of-thought** prompting (Wei and colleagues, 2022) asks the model to write out intermediate steps before the answer. Since each token is computed with a fixed amount of work, writing steps gives the model more computation, and the steps it has written become context for the next ones. Many models are now trained, with reinforcement learning on problems whose answers can be checked, to produce long chains of reasoning before they answer.
+
+### Evaluation, and what goes wrong
+
+Perplexity on held-out text is the first measure, but it says little about usefulness. LLMs are tested on **benchmarks**, such as MMLU (multiple-choice questions on 57 subjects) or collections of programming problems checked by running tests. A base model can be scored on a multiple-choice question without generating anything: compute the log-probability of each option as a continuation of the question and pick the highest. Cells 4 and 5 use that method to measure how much the model prefers question word order. Chat models are also judged by people, or by another LLM, comparing pairs of answers.
+
+Benchmarks have two well-known problems. **Contamination**: if the test questions are on the web, they may be in the training data, and the model may have memorised the answers. And benchmarks saturate: once every model scores 90%, the test no longer separates them.
+
+The best-known failure of LLMs is **hallucination**: fluent, confident statements that are false, such as invented references. It follows from the objective. The model is trained to produce likely text, and a plausible citation is likely text whether or not the paper exists. Nothing in pretraining rewards saying "I don't know". Post-training can reduce it, and **retrieval-augmented generation** (RAG) helps by searching a document collection (D11) and putting the relevant passages into the prompt, so the model can quote rather than recall. Answers that matter still need checking.
+
+## <span class="sec-tag">The code</span>A small pretrained model, decoded and fine-tuned
+
+All five cells use one pretrained model. It is the GPT of D12 at a larger size ($d = 64$, 4 heads, 3 blocks, a context of 64 characters), and it was trained beforehand, for 8,000 steps of Adam, on Books I to III of *Opticks*; the cells download its weights (about 400 KB) and its code. Cells 4 and 5 fine-tune it; each takes under a minute in the browser.
+
+<Run title="1. The pretrained model, and its perplexity">
+
+```python
+import numpy as np, matplotlib.pyplot as plt, re, time, io, base64
+from pyodide.http import open_url               # on your own computer, download the files and use open(...)
+exec(open_url("../../data/tinygpt.py").read())  # the GPT of D12: init, forward, backward, softmax
+
+raw = open_url("../../data/opticks.txt").read()
+cut = raw.index("_Query_ 1.")                   # Newton's book ends with 31 "Queries"
+def clean(s):
+    s = s.lower().replace("æ", "ae").replace("œ", "oe")
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z .,;:'?\n]", "", s))
+books, queries = clean(raw[:cut]), clean(raw[cut:])
+chars = sorted(set(books + queries)); V = len(chars); stoi = {c: i for i, c in enumerate(chars)}
+encode = lambda s: np.array([stoi[c] for c in s]); decode = lambda ids: "".join(chars[i] for i in ids)
+bd = encode(books); n = int(0.9 * len(bd)); btrain, bval = bd[:n], bd[n:]
+print(f"Books I to III: {len(books):,} characters, with {books.count('?')} question marks; the Queries: {len(queries):,}, with {queries.count('?')}")
+
+# The pretrained base model: trained for 8,000 steps on Books I to III (not the Queries), saved as 16-bit numbers.
+z = np.load(io.BytesIO(base64.b64decode(open_url("../../data/opticks-gpt.b64").read())))
+base = {k: z[k].astype(np.float64) for k in z.files if k not in ("H", "L")}; base["H"], base["L"] = int(z["H"]), int(z["L"])
+T = base["pos"].shape[0]; d = base["tok"].shape[1]
+print(f"base model: d = {d}, {base['H']} heads, {base['L']} blocks, context {T}, "
+      f"{sum(v.size for v in base.values() if isinstance(v, np.ndarray)):,} parameters")
+
+def windows(src, B, r):
+    ix = r.integers(0, len(src) - T - 1, B)
+    return np.stack([src[i:i + T] for i in ix]), np.stack([src[i + 1:i + T + 1] for i in ix])
+def loss_on(p, src, n=256):
+    return forward(p, *windows(src, n, np.random.default_rng(9)))[1][0]
+
+C2 = np.ones((V, V)); np.add.at(C2, (btrain[:-1], btrain[1:]), 1); C2 /= C2.sum(1, keepdims=True)
+bigram = -np.log(C2[bval[:-1], bval[1:]]).mean(); L_base = loss_on(base, bval)
+print(f"held-out loss {L_base:.3f} nats per character: perplexity {np.exp(L_base):.2f}, {L_base / np.log(2):.2f} bits per character "
+      f"(bigram: perplexity {np.exp(bigram):.2f})")
+
+# Loss at each position of the window: the more context the model has, the better it predicts.
+xb, yb = windows(bval, 256, np.random.default_rng(9)); lg, _ = forward(base, xb)
+lp = np.log(softmax(lg)); per_pos = -np.take_along_axis(lp, yb[..., None], -1)[..., 0].mean(0)
+print(f"loss at position 1: {per_pos[0]:.2f}; at 8: {per_pos[7]:.2f}; at 64: {per_pos[-1]:.2f}")
+plt.figure(figsize=(6.4, 3.2)); plt.plot(range(1, T + 1), per_pos)
+plt.axhline(bigram, color="gray", ls="--", lw=1, label="bigram"); plt.legend()
+plt.xlabel("position in the context window"); plt.ylabel("loss (nats per character)")
+plt.title("More context, better predictions"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Newton wrote three question marks in the three books and 97 in the Queries, which is the change of style cells 4 and 5 will teach the model.
+
+The model's loss on the held-out tenth of Books I to III is 1.137 nats per character. That is a perplexity of 3.12: on average the model is as unsure as if it were choosing among about three characters, against nine for a bigram table and 33 for uniform guessing. In bits it is 1.64 per character; plain English text stored as bytes uses 8, so a compressor driven by this model would shrink the book about fivefold.
+
+The chart shows why context matters. At position 1 the model has seen one character and its loss is 2.20, almost exactly the bigram table's 2.22, because with one character of context it *is* a bigram model. By position 8 the loss has fallen to 1.08, and it creeps down to 1.06 at position 64. Most of the gain comes from the current word; the rest of a 64-character window helps a little. Large models, with contexts of hundreds of thousands of tokens, keep gaining from distant context for much longer.
+
+<Run title="2. Decoding: greedy, temperature, top-k and top-p">
+
+```python
+def next_probs(p, ids, temperature=1.0):
+    logits, _ = forward(p, np.array([ids[-T:]])); return softmax(logits[0, -1] / temperature)
+
+def sample(p, prompt, n, temperature=1.0, top_k=None, top_p=None, greedy=False, seed=0):
+    r = np.random.default_rng(seed); ids = list(encode(prompt))
+    for _ in range(n):
+        pr = next_probs(p, ids, temperature)
+        if greedy: ids.append(int(pr.argmax())); continue
+        order = np.argsort(pr)[::-1]
+        keep = order[:top_k] if top_k else order                                       # top-k: the k most likely
+        if top_p: keep = order[:np.searchsorted(np.cumsum(pr[order]), top_p) + 1]      # top-p: smallest set with mass >= p
+        q = np.zeros(V); q[keep] = pr[keep]; ids.append(int(r.choice(V, p=q / q.sum())))
+    return decode(ids)
+
+prompt = "the light of the sun is "
+pr = next_probs(base, list(encode(prompt))); top = np.argsort(pr)[::-1][:8]
+print("next character after", repr(prompt), ":", ", ".join(f"{chars[i]!r} {pr[i]:.2f}" for i in top))
+for t in [0.5, 1.0, 2.0]:
+    q = next_probs(base, list(encode(prompt)), t)
+    print(f"temperature {t}: top choice {q.max():.2f}, entropy {-(q * np.log(q)).sum():.2f} nats")
+cum = np.cumsum(np.sort(pr)[::-1]); print(f"top-p 0.9 keeps the {np.searchsorted(cum, 0.9) + 1} most likely characters")
+
+print("\ngreedy:      ", sample(base, prompt, 250, greedy=True))
+print("temperature 1:", sample(base, prompt, 120))
+print("temperature 2:", sample(base, prompt, 120, temperature=2.0))
+print("top-p 0.9:    ", sample(base, prompt, 120, top_p=0.9))
+
+fig, ax = plt.subplots(1, 3, figsize=(10, 2.8), sharey=True)
+for a, t in zip(ax, [0.5, 1.0, 2.0]):
+    q = next_probs(base, list(encode(prompt)), t)
+    a.bar([repr(chars[i])[1:-1] for i in top], q[top]); a.set_title(f"temperature {t}")
+ax[0].set_ylabel("probability"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+After *the light of the sun is* the model spreads its bets: *m* (for *manifest*, *made*, *more*), *t*, *a*, *s* and *d* together take 61% of the probability. Temperature changes how sharp that is: at 0.5 the top choice gets 31% and the entropy falls to 1.96 nats; at 2 the top choice gets 9% and the entropy rises to 3.11, close to the 3.50 of a uniform choice among 33 characters. Top-p with $p = 0.9$ keeps only 13 of the 33 characters here.
+
+The four samples show the trade-off. Greedy decoding starts well and then loops: *the same reason of the same reason of the second prism to be the sun's light* comes round again and again, because each repetition makes the next one more likely. Sampling at temperature 1 never loops but makes more mistakes. At temperature 2 the text falls apart into invented words. Top-p sampling with the same random numbers keeps the variety and cuts some of the worst choices. Chat models typically sample with a temperature between 0.7 and 1 and top-p around 0.9 to 0.95, and use greedy decoding (temperature 0) when the answer should be repeatable.
+
+<Run title="3. A key-value cache">
+
+```python
+def generate_cached(p, prompt, n, seed=0, temperature=1.0):
+    """Sampling with a key-value cache: each new character runs through the model alone,
+    attending to the keys and values stored for all earlier positions."""
+    r = np.random.default_rng(seed); H, L = p["H"], p["L"]; dh = d // H
+    cache = [([], []) for _ in range(L)]; ids = list(encode(prompt)); out = []
+    def step(tok, t):                                        # one position through all the blocks
+        x = p["tok"][tok] + p["pos"][t]
+        for l in range(L):
+            h, _ = ln_fwd(x, p[f"g1{l}"], p[f"b1{l}"])
+            q, k, v = np.split(h @ p[f"Wqkv{l}"], 3); K, Vs = cache[l]
+            K.append(k.reshape(H, dh)); Vs.append(v.reshape(H, dh))
+            Kc, Vc = np.stack(K, 1), np.stack(Vs, 1)          # (H, t+1, dh): everything seen so far
+            w = softmax(np.einsum("hd,htd->ht", q.reshape(H, dh), Kc) / np.sqrt(dh))
+            x = x + np.einsum("ht,htd->hd", w, Vc).reshape(d) @ p[f"Wo{l}"]
+            h2, _ = ln_fwd(x, p[f"g2{l}"], p[f"b2{l}"])
+            x = x + np.maximum(h2 @ p[f"W1{l}"] + p[f"c1{l}"], 0) @ p[f"W2{l}"] + p[f"c2{l}"]
+        h, _ = ln_fwd(x, p["gf"], p["bf"]); return h @ p["Wout"]
+    for t, tok in enumerate(ids): logits = step(tok, t)      # read the prompt once ("prefill")
+    for t in range(len(ids), len(ids) + n):                  # then one position per new character ("decode")
+        nxt = int(r.choice(V, p=softmax(logits / temperature))); out.append(nxt); logits = step(nxt, t)
+    return prompt + decode(out)
+
+def generate_plain(p, prompt, n, seed=0, temperature=1.0):  # recomputes the whole context for every character
+    r = np.random.default_rng(seed); ids = list(encode(prompt))
+    for _ in range(n): ids.append(int(r.choice(V, p=next_probs(p, ids, temperature))))
+    return decode(ids)
+
+prompt = "the light of the sun is "; n = T - len(prompt)            # stay inside the 64-character context
+t0 = time.time(); a = generate_plain(base, prompt, n); t1 = time.time(); b = generate_cached(base, prompt, n); t2 = time.time()
+print("same text with and without the cache:", a == b); print(a)
+print(f"positions pushed through the model: {sum(range(len(prompt) + 1, T + 1)):,} without the cache, {T} with it")
+print(f"time: {t1 - t0:.2f} s without, {t2 - t1:.2f} s with")
+```
+
+</Run>
+
+`generate_cached` keeps, for each of the 3 layers, a growing list of keys and values, one per position. Each step pushes a single position through the model: its query is compared with every cached key, and its own key and value are added to the cache. `generate_plain` is `sample` from cell 2, which runs the whole context through the model again for every new character.
+
+With the same random numbers they produce exactly the same text, which is the test that matters: the cache is an optimisation, not an approximation. (The text is also the first 64 characters of cell 2's temperature-1 sample, which used the same seed.) The work is very different: filling the 64-character context from a 24-character prompt pushes 1,780 positions through the model without the cache and 64 with it. In this tiny model each forward pass is so cheap that Python's own overhead dominates and the clock shows only a small gain; for a model with billions of parameters and thousands of tokens of context, the cache is the difference between practical and impossible. Our model has a fixed context of 64 positions, so the cell stops there; real models have much longer contexts, and when one fills up, the oldest entries have to be dropped or the cache rebuilt.
+
+<Run title="4. Full fine-tuning on Newton's Queries">
+
+```python
+# Fine-tuning data: the 31 Queries, which the base model never saw. Seven short ones are held out for testing.
+parts = [x for x in re.split(r"(?=(?:qu|quest|query)\. \. )", queries) if x]
+held = {3, 7, 13, 17, 20, 24, 27}
+qtrain = encode("".join(x for i, x in enumerate(parts, 1) if i not in held and i <= 27))
+qval = encode("".join(x for i, x in enumerate(parts, 1) if i in held))
+print(f"{len(parts)} queries: fine-tune on {len(qtrain):,} characters, test on {len(qval):,} (queries {sorted(held)})")
+print("a query starts like this:", parts[1][:100], "...")
+
+def adam(params, grad_fn, steps, lr, warmup=20):          # Adam (D4) with warm-up and cosine decay
+    m = {k: np.zeros_like(v) for k, v in params.items()}; s = {k: np.zeros_like(v) for k, v in params.items()}
+    for t in range(1, steps + 1):
+        g = grad_fn(); a = lr * min(1, t / warmup) * (0.1 + 0.45 * (1 + np.cos(np.pi * t / steps)))
+        for k in params:
+            m[k] = 0.9 * m[k] + 0.1 * g[k]; s[k] = 0.99 * s[k] + 0.01 * g[k] ** 2
+            params[k] -= a * (m[k] / (1 - 0.9 ** t)) / (np.sqrt(s[k] / (1 - 0.99 ** t)) + 1e-8)
+
+def logp(p, prompt, cont):                                # log-probability the model gives to a continuation
+    ids = encode(prompt + cont); lp = np.log(softmax(forward(p, ids[None, -T:])[0][0]))
+    return sum(lp[i - 1, ids[i]] for i in range(len(prompt), len(ids)))
+pairs = [("do not the rays of light", "the rays of light do not"), ("is not the heat", "the heat is not"),
+         ("are not bodies", "bodies are not")]           # question order versus statement order
+openers = ["do not", "is not", "are not", "have not", "may not", "doth not"]
+results = {}
+def report(name, p):
+    if name in results: print(results[name]); return
+    pref = [logp(p, "qu. . ", a) - logp(p, "qu. . ", b) for a, b in pairs]
+    p_open = sum(np.exp(logp(p, "qu. . ", o + " ")) for o in openers)
+    lb, lq = loss_on(p, bval), loss_on(p, qval)
+    results[name] = (f"{name:14s} loss on Books {lb:.3f}, on held-out Queries {lq:.3f};  question order preferred by "
+                     f"{', '.join(f'{x:+.1f}' for x in pref)} nats;  P(opener) {p_open:.1e}")
+    results[name + " losses"] = (lb, lq); print(results[name])
+report("base", base)
+
+# Full fine-tuning: every one of the 157,632 weights is free to move.
+full = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in base.items()}
+r = np.random.default_rng(0); t0 = time.time()
+def grads():
+    _, cache = forward(full, *windows(qtrain, 8, r)); return backward(full, cache)
+adam({k: v for k, v in full.items() if isinstance(v, np.ndarray)}, grads, steps=150, lr=1e-3)
+print(f"150 steps of full fine-tuning in {time.time() - t0:.1f} s"); report("full fine-tune", full)
+```
+
+</Run>
+
+The Queries are split at each *qu. . * marker. Seven short ones are kept aside for testing, and the model is fine-tuned on the other 20 of the first 27 (30,397 characters). The model is measured three ways: its loss on held-out Books text (has it forgotten?), its loss on the held-out Queries (has it learned the new text?), and two tests of style that score continuations by their log-probability, as benchmarks do with multiple-choice answers. The first compares three phrases in question order (*do not the rays of light*) with the same words in statement order (*the rays of light do not*) after the marker *qu. . *. The second adds up the probability of starting a query with one of six openers Newton uses, such as *do not*, *is not* and *are not*.
+
+The base model strongly prefers statements, by 5 to 7 nats (a factor of over 100), and gives the openers a total probability of 5 in a million: the marker *qu. . * never appears in Books I to III at all. After 150 steps of full fine-tuning on eight 64-character windows each, the loss on the held-out Queries falls from 1.301 to 1.117, the openers' probability rises to about 1% (some 1,800 times higher), and question order now wins in two of the three pairs. The loss on the Books rises only from 1.137 to 1.161: the model learned the new style while keeping most of what it knew. In the browser the cell takes about 45 seconds.
+
+<Run title="5. LoRA, from scratch">
+
+```python
+# LoRA: freeze every base weight. Beside each big matrix W (d_in x d_out) learn two thin ones,
+# A (d_in x r) and B (r x d_out), and use W + (alpha / r) A B in its place.
+rank, alpha = 8, 8
+targets = [f"{w}{l}" for l in range(base["L"]) for w in ("Wqkv", "Wo", "W1", "W2")]
+rA = np.random.default_rng(1); lora = {}
+for k in targets:
+    din, dout = base[k].shape
+    lora[k + "_A"] = rA.normal(0, 1 / np.sqrt(din), (din, rank))   # random
+    lora[k + "_B"] = np.zeros((rank, dout))                          # zero: the tuned model starts as the base model
+def merged():
+    p = dict(base)
+    for k in targets: p[k] = base[k] + (alpha / rank) * lora[k + "_A"] @ lora[k + "_B"]
+    return p
+n_lora = sum(v.size for v in lora.values()); n_base = sum(v.size for v in base.values() if isinstance(v, np.ndarray))
+print(f"LoRA rank {rank} on {len(targets)} matrices: {n_lora:,} trainable numbers, {n_lora / n_base:.1%} of the model")
+xb, yb = windows(qval, 4, np.random.default_rng(5))
+print("before training, merged model gives the same loss as the base model:",
+      np.isclose(forward(merged(), xb, yb)[1][0], forward(base, xb, yb)[1][0]))
+
+r = np.random.default_rng(0); t0 = time.time()
+def lora_grads():
+    p = merged(); _, cache = forward(p, *windows(qtrain, 8, r)); g = backward(p, cache); s = alpha / rank
+    out = {}
+    for k in targets:                        # chain rule through W = W0 + s A B (the full gradient g[W] is reused)
+        out[k + "_A"] = s * g[k] @ lora[k + "_B"].T
+        out[k + "_B"] = s * lora[k + "_A"].T @ g[k]
+    return out
+adam(lora, lora_grads, steps=150, lr=1e-2)
+tuned = merged(); print(f"150 steps of LoRA in {time.time() - t0:.1f} s")
+report("base", base); report("full fine-tune", full); report("LoRA", tuned)
+
+x = np.random.default_rng(2).normal(size=(5, d)); k = "W10"   # the merged weight gives the same layer output
+print("x @ (W + sAB) equals x @ W + s (x @ A) @ B:",
+      np.allclose(x @ tuned[k], x @ base[k] + (alpha / rank) * (x @ lora[k + "_A"]) @ lora[k + "_B"]))
+for name, m in [("base", base), ("LoRA", tuned)]:            # what comes right after the query marker?
+    pr = next_probs(m, encode("qu. . ")); top = np.argsort(pr)[::-1][:5]
+    print(f"{name:5s} model, first letter after 'qu. . ':", "  ".join(f"'{chars[i]}' {pr[i]:.2f}" for i in top))
+
+names = ["base", "full fine-tune", "LoRA"]
+B_loss, Q_loss = zip(*[results[n + " losses"] for n in names])
+xs = np.arange(3); plt.figure(figsize=(6.4, 3.2))
+plt.bar(xs - 0.2, B_loss, 0.4, label="Books (old text)"); plt.bar(xs + 0.2, Q_loss, 0.4, label="held-out Queries (new style)")
+plt.xticks(xs, names); plt.ylim(1.0, 1.35); plt.ylabel("loss (nats per character)"); plt.legend()
+plt.title("Fine-tuning learns the new style and keeps most of the old"); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+LoRA is applied to the four weight matrices of each of the three blocks: the attention projections $W_{qkv}$ and $W_o$ and the two MLP matrices. With rank 8 that is $8 \times (64 + 192) + 8 \times (64 + 64) + 2 \times 8 \times (64 + 256) = 8{,}192$ numbers per block and 24,576 in all, 15.6% of the model; every base weight stays exactly as it was. Before training, the merged model gives the same loss as the base model, because $B = 0$.
+
+The gradient for $A$ and $B$ reuses the ordinary backward pass: it computes the gradient for the merged weight, and two matrix products turn it into the gradients for $A$ and $B$. After 150 steps the held-out Queries loss is 1.156 and the openers' probability has risen about 2,000 times, as with full fine-tuning; the first letter after *qu. . * shifts from *a* and *t* towards *i* (*is not*) and *d* (*do not*). Here LoRA learns the new text a little less well than full fine-tuning (1.156 against 1.117) and forgets a little more of the old (1.201 against 1.161) with this learning rate; with half the learning rate it forgets less (1.165) but also learns less (1.172). On a model this small, 15% of the parameters is not much of a saving and full fine-tuning is easy. LoRA pays off on big models, where rank 8 on a 4,096-wide matrix is 0.4% of it, and the frozen weights can be shared between many adapters.
+
+The last check confirms the merge: multiplying by the merged weight $W + sAB$ gives the same output as running the base layer and the adapter side by side, so a merged LoRA model costs nothing extra to run. The cell takes about 35 seconds in the browser.
+## <span class="sec-tag">PyTorch</span>LoRA as an nn.Module
+
+PyTorch is not available in the browser, so this is for your own computer (`pip install torch numpy`). Save [the text of Opticks](../../data/opticks.txt) and [the base model's weights](../../data/opticks-gpt.b64) next to the script. It rebuilds the lesson's base model as an `nn.Module`, loads the same weights, wraps the four linear layers of each block in a `LoRALinear`, fine-tunes the adapters on the Queries, saves them on their own and finally merges them. It runs in a few seconds on a CPU.
+
+```python
+import re, io, base64, math, numpy as np, torch, torch.nn as nn, torch.nn.functional as F
+torch.manual_seed(0)
+raw = open("opticks.txt", encoding="utf-8").read(); cut = raw.index("_Query_ 1.")
+def clean(s):
+    s = s.lower().replace("æ", "ae").replace("œ", "oe")
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z .,;:'?\n]", "", s))
+books, queries = clean(raw[:cut]), clean(raw[cut:])
+chars = sorted(set(books + queries)); stoi = {c: i for i, c in enumerate(chars)}
+enc = lambda s: torch.tensor([stoi[c] for c in s])
+parts = [x for x in re.split(r"(?=(?:qu|quest|query)\. \. )", queries) if x]; held = {3, 7, 13, 17, 20, 24, 27}
+qtrain = enc("".join(x for i, x in enumerate(parts, 1) if i not in held and i <= 27))
+qval = enc("".join(x for i, x in enumerate(parts, 1) if i in held)); bval = enc(books)[int(0.9 * len(books)):]
+
+# The base model of this lesson, rebuilt as an nn.Module and loaded from the same file
+z = np.load(io.BytesIO(base64.b64decode(open("opticks-gpt.b64").read())))
+W = {k: torch.tensor(z[k].astype(np.float32)) for k in z.files if k not in ("H", "L")}
+V, T, d, H, L = len(chars), W["pos"].shape[0], W["tok"].shape[1], int(z["H"]), int(z["L"])
+
+class Block(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
+        self.qkv, self.proj = nn.Linear(d, 3 * d, bias=False), nn.Linear(d, d, bias=False)
+        self.fc1, self.fc2 = nn.Linear(d, 4 * d), nn.Linear(4 * d, d)
+    def forward(self, x):
+        B, T_, _ = x.shape
+        q, k, v = [t.view(B, T_, H, d // H).transpose(1, 2) for t in self.qkv(self.ln1(x)).split(d, -1)]
+        x = x + self.proj(F.scaled_dot_product_attention(q, k, v, is_causal=True).transpose(1, 2).reshape(B, T_, d))
+        return x + self.fc2(F.relu(self.fc1(self.ln2(x))))
+class GPT(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.tok, self.pos = nn.Embedding(V, d), nn.Embedding(T, d)
+        self.blocks = nn.ModuleList([Block() for _ in range(L)]); self.ln = nn.LayerNorm(d); self.head = nn.Linear(d, V, bias=False)
+    def forward(self, idx):
+        x = self.tok(idx) + self.pos(torch.arange(idx.shape[1]))
+        for b in self.blocks: x = b(x)
+        return self.head(self.ln(x))
+model = GPT()
+with torch.no_grad():                         # nn.Linear stores W transposed: (out, in)
+    model.tok.weight.copy_(W["tok"]); model.pos.weight.copy_(W["pos"])
+    model.ln.weight.copy_(W["gf"]); model.ln.bias.copy_(W["bf"]); model.head.weight.copy_(W["Wout"].T)
+    for l, b in enumerate(model.blocks):
+        b.ln1.weight.copy_(W[f"g1{l}"]); b.ln1.bias.copy_(W[f"b1{l}"]); b.ln2.weight.copy_(W[f"g2{l}"]); b.ln2.bias.copy_(W[f"b2{l}"])
+        b.qkv.weight.copy_(W[f"Wqkv{l}"].T); b.proj.weight.copy_(W[f"Wo{l}"].T)
+        b.fc1.weight.copy_(W[f"W1{l}"].T); b.fc1.bias.copy_(W[f"c1{l}"]); b.fc2.weight.copy_(W[f"W2{l}"].T); b.fc2.bias.copy_(W[f"c2{l}"])
+
+class LoRALinear(nn.Module):
+    """y = x W^T + b + (alpha / r) (x A) B, with W and b frozen."""
+    def __init__(self, base: nn.Linear, r=8, alpha=8, dropout=0.0):
+        super().__init__()
+        self.base, self.scale = base, alpha / r
+        for p in self.base.parameters(): p.requires_grad_(False)
+        self.A = nn.Parameter(torch.randn(base.in_features, r) / math.sqrt(base.in_features))
+        self.B = nn.Parameter(torch.zeros(r, base.out_features))       # zero, so training starts from the base model
+        self.drop = nn.Dropout(dropout)
+    def forward(self, x):
+        return self.base(x) + self.scale * (self.drop(x) @ self.A @ self.B)
+    def merge(self):                                                    # fold the update into W: no cost at inference
+        with torch.no_grad(): self.base.weight += self.scale * (self.A @ self.B).T
+        return self.base
+
+def add_lora(model, names=("qkv", "proj", "fc1", "fc2"), r=8, alpha=8):
+    for p in model.parameters(): p.requires_grad_(False)               # freeze everything
+    for block in model.blocks:
+        for name in names: setattr(block, name, LoRALinear(getattr(block, name), r, alpha))
+
+def windows(src, B, g):
+    ix = torch.randint(len(src) - T - 1, (B,), generator=g)
+    return torch.stack([src[i:i + T] for i in ix]), torch.stack([src[i + 1:i + T + 1] for i in ix])
+@torch.no_grad()
+def loss_on(src):
+    x, y = windows(src, 256, torch.Generator().manual_seed(9)); return F.cross_entropy(model(x).reshape(-1, V), y.reshape(-1)).item()
+
+print(f"base: Books {loss_on(bval):.3f}, held-out Queries {loss_on(qval):.3f}")
+add_lora(model)
+trainable = [p for p in model.parameters() if p.requires_grad]
+print(f"trainable: {sum(p.numel() for p in trainable):,} of {sum(p.numel() for p in model.parameters()):,}")
+opt = torch.optim.AdamW(trainable, lr=5e-3, weight_decay=0.0)
+sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=5e-3, total_steps=200, pct_start=0.1)
+g = torch.Generator().manual_seed(0)
+for step in range(200):
+    x, y = windows(qtrain, 16, g); loss = F.cross_entropy(model(x).reshape(-1, V), y.reshape(-1))
+    opt.zero_grad(); loss.backward(); opt.step(); sched.step()
+print(f"LoRA: Books {loss_on(bval):.3f}, held-out Queries {loss_on(qval):.3f}")
+torch.save({k: v for k, v in model.state_dict().items() if k.endswith((".A", ".B"))}, "queries-lora.pt")   # the adapter alone
+
+for block in model.blocks:                     # merge: back to plain nn.Linear layers, same outputs
+    for name in ("qkv", "proj", "fc1", "fc2"): setattr(block, name, getattr(block, name).merge())
+print(f"merged: Books {loss_on(bval):.3f}, held-out Queries {loss_on(qval):.3f}")
+```
+
+In our run it printed a held-out Queries loss of 1.267 for the base model (the windows differ from cell 4's), 24,576 trainable parameters out of 182,208 (the 157,632 frozen ones plus the adapters), and after 200 steps a Books loss of 1.218 and a Queries loss of 1.130, the same before and after merging. The saved adapter file is about 100 KB, against 630 KB for the whole model in 32-bit numbers; for a 7-billion-parameter model the ratio is closer to a few megabytes against 14 GB.
+
+For real models you would not write this by hand. The Hugging Face `peft` library wraps any of its models in a few lines, here GPT-2, whose attention and MLP layers are called `c_attn`, `c_proj` and `c_fc`:
+
+```python
+from transformers import AutoModelForCausalLM
+from peft import LoraConfig, get_peft_model
+
+model = AutoModelForCausalLM.from_pretrained("gpt2")
+config = LoraConfig(r=8, lora_alpha=16, lora_dropout=0.05, target_modules=["c_attn", "c_proj", "c_fc"], task_type="CAUSAL_LM")
+model = get_peft_model(model, config)
+model.print_trainable_parameters()     # about 1% of GPT-2's 124 million
+# ... train as usual; model.save_pretrained("my-adapter") writes only A and B; model.merge_and_unload() merges them
+```
+
+## <span class="sec-tag">Check</span>Quiz
+
+<div class="quiz" data-q="llm"></div>
+
+## <span class="sec-tag">Practice</span>Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>How much rank does it need?
+
+Train LoRA adapters of rank 1, 4 and 16 on the Queries (the scale $\alpha / r$ kept at 1) and compare the number of trainable parameters, the held-out Queries loss and the Books loss. What does more rank buy, and what does it cost? (About two minutes in the browser.)
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def train_lora(rank, targets, steps=150, lr=1e-2, seed=1):
+    rA = np.random.default_rng(seed); ad = {}
+    for k in targets:
+        din, dout = base[k].shape
+        ad[k + "_A"] = rA.normal(0, 1 / np.sqrt(din), (din, rank)); ad[k + "_B"] = np.zeros((rank, dout))
+    def mrg():
+        p = dict(base)
+        for k in targets: p[k] = base[k] + ad[k + "_A"] @ ad[k + "_B"]      # alpha = rank, so the scale is 1
+        return p
+    rb = np.random.default_rng(0)
+    def gr():
+        p = mrg(); _, c = forward(p, *windows(qtrain, 8, rb)); g = backward(p, c)
+        return {**{k + "_A": g[k] @ ad[k + "_B"].T for k in targets}, **{k + "_B": ad[k + "_A"].T @ g[k] for k in targets}}
+    adam(ad, gr, steps, lr); return mrg(), sum(v.size for v in ad.values())
+for rk in (1, 4, 16):
+    m, n = train_lora(rk, targets)
+    print(f"rank {rk:2d}: {n:6,} trainable numbers   held-out Queries {loss_on(m, qval):.3f}   Books {loss_on(m, bval):.3f}")
+```
+
+In our run rank 1 (3,072 numbers) brought the Queries loss to 1.233 and left the Books almost untouched at 1.143; rank 4 reached 1.177 and 1.177; rank 16 (49,152 numbers) reached 1.144 and 1.219. Cell 5's rank 8 sits in between, at 1.156 and 1.201. More rank lets the adapter fit the new text better, and it also lets it move further from the base model, so more of the old text is forgotten. Even rank 1, a change of the form $\mathbf{a}\mathbf{b}^\top$ in each matrix, captures a good part of the shift in style. In large models the returns from rank flatten out quickly, which is why ranks of 8 to 64 are usual even for models with billions of parameters.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Can a prompt do the job?
+
+Large models learn a pattern from examples in their prompt, with no change to their weights. Give the base model a question from the Queries in its context before the marker *qu. . * and measure the probability of the openers again. Does the base model pick up the pattern? Compare with the LoRA model.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def p_open_after(p, context):
+    return sum(np.exp(logp(p, context, o + " ")) for o in openers)
+for ctx in ["qu. . ", "of light and colours? qu. . ", "and do not all bodies act upon light? qu. . "]:
+    print(f"{ctx!r:50s} base {p_open_after(base, ctx):.1e}   LoRA {p_open_after(tuned, ctx):.1e}")
+```
+
+It does not. With no context the base model gives the openers $5.3 \times 10^{-6}$; after a question ending in a question mark it gives $3.1 \times 10^{-6}$ and $4.1 \times 10^{-6}$, no higher. The LoRA model gives about $10^{-2}$ in all three cases. Our model has 157,632 parameters and a context of 64 characters, which leaves room for one short example at most, and in-context learning is an ability that appears only in much larger models: in the GPT-3 paper, few-shot prompting helped the 175-billion-parameter model far more than the smaller ones. For a model of this size, changing behaviour means changing weights.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Turn up the learning rate
+
+Repeat the full fine-tuning of cell 4 with a learning rate of $3 \times 10^{-3}$ instead of $10^{-3}$. What happens to the new style, and to the old text? (About 45 seconds in the browser.)
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+hot = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in base.items()}
+r = np.random.default_rng(0)
+def hot_grads():
+    _, c = forward(hot, *windows(qtrain, 8, r)); return backward(hot, c)
+adam({k: v for k, v in hot.items() if isinstance(v, np.ndarray)}, hot_grads, steps=150, lr=3e-3)
+report("lr 3e-3", hot); report("lr 1e-3", full)
+```
+
+The higher learning rate learns the style harder: question order now wins in all three pairs (by 6.4, 0.8 and 1.2 nats) and the openers' probability rises to 6%, against 1% at $10^{-3}$. The held-out Queries loss is about the same (1.126 against 1.117), but the Books loss jumps from 1.161 to 1.242: the damage to the old text is more than four times what it was at $10^{-3}$. This is **catastrophic forgetting**: with only 30,000 characters of new text, large steps overwrite what the model learned from 400,000. The usual defences are small learning rates, few steps, mixing some of the original data into the fine-tuning set, or training only a small number of parameters, which is part of what LoRA does.
+
+</details>
+</div>
+
+## Summary
+
+- An LLM is a decoder-only transformer trained to predict the next token of a huge amount of text. The loss, its exponential (perplexity) and the bits per token measure how well it predicts, and loss falls as a smooth power law with parameters, data and compute.
+- Post-training turns a base model into an assistant: supervised fine-tuning on examples teaches the format, and preference tuning (RLHF with a reward model and a KL penalty, or DPO directly on preference pairs) pushes it towards the answers people prefer.
+- Decoding turns probabilities into text. Greedy decoding loops; temperature, top-k and top-p control how adventurous sampling is. A key-value cache makes generation one position per step, at the cost of memory that grows with the context.
+- LoRA freezes each weight matrix and learns a low-rank change $\frac{\alpha}{r}AB$ with $B$ starting at zero. It needs a fraction of the memory, stores as a small file, and merges into the weights at no cost.
+- Prompting steers large models without training, and in-context learning grows with scale. Benchmarks can be contaminated, and models hallucinate because plausible text is what they are trained to produce.

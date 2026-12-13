@@ -93,7 +93,7 @@ export const T = [
 ['d10','Recurrent networks','i','Sequences; the RNN; backpropagation through time; LSTM and GRU gates','A character-level RNN that writes names','recurrent-networks'],
 ['d11','Embeddings and NLP basics','i','Tokenisation; one-hot versus dense embeddings; word2vec; similarity; subword tokenisers','Train word vectors and find word analogies','embeddings-and-nlp-basics'],
 ['d12','Attention and transformers','a','Attention as a soft lookup; queries, keys and values; self-attention; multi-head attention; positional encoding; the transformer block','A tiny GPT, written line by line, that writes in the style of a book','attention-and-transformers','d10'],
-['d13','Large language models','a','Pretraining and next-token prediction; GPT and BERT; fine-tuning; LoRA; prompting and evaluation','Fine-tune a small language model with LoRA'],
+['d13','Large language models','a','Pretraining and next-token prediction; GPT and BERT; fine-tuning; LoRA; prompting and evaluation','Fine-tune a small language model with LoRA','large-language-models'],
 ['d14','Autoencoders and VAEs','a','Encoders, decoders and latent space; denoising autoencoders; the VAE, the ELBO and the reparameterisation trick','A VAE that generates new handwritten digits'],
 ['d15','Generative adversarial networks','a','Generator versus discriminator; the minimax game; mode collapse; DCGAN; training tricks','A DCGAN that draws faces from noise'],
 ['d16','Diffusion models','x','Adding noise step by step; learning to denoise; the DDPM objective; sampling; guidance','A small diffusion model on 2D points, then on images'],
