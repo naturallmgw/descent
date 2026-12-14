@@ -1,0 +1,704 @@
+---
+layout: ../../layouts/Lesson.astro
+title: NumPy arrays
+module: t2
+meta: About 50 minutes · Creating arrays; shape and dtype; indexing, slicing and masks; views and copies; strides and memory layout; reshaping · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Every number a machine learning library touches lives in an array: a table of data is a 2-D array, a photo is a 3-D array, a batch of photos is 4-D, and the weights of a network are arrays too. NumPy is where that idea comes from, and pandas, scikit-learn and PyTorch all follow its rules. This lesson builds the picture you need to use arrays well: one block of memory, a single type for every element, and a shape and strides that say how to walk through it. With that picture, indexing, masks, reshaping and the difference between a view and a copy stop being rules to memorise. At the end you draw a landscape with nothing but array maths and edit it the way an image library does.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>One block of memory, many ways to look at it
+
+<Fig name="t2-ndarray" wide caption="<b>Left:</b> a NumPy array is a small header plus one block of memory. The header records the <b>dtype</b> (how many bytes each element takes and how to read them), the <b>shape</b> and the <b>strides</b>, the number of bytes to step to move one place along each axis. A 3 × 4 array of 8-byte integers is 12 numbers in a row, 96 bytes, with strides (32, 8): 32 bytes to the next row, 8 to the next column. <b>Middle:</b> indexing picks out parts of that grid. A single position gives one number, a slice gives a rectangle, a step skips elements, and a boolean mask picks the elements where a condition is true. <b>Right:</b> a slice is a <b>view</b>, a new header over the same memory, so changing it changes the original. Fancy and boolean indexing return a <b>copy</b> with memory of its own." />
+
+Three ideas carry this lesson:
+
+1. **An array is one block of numbers of one type.** That is why arithmetic on a whole array is fast, why it uses a fraction of a list's memory, and why mixing types converts everything to a single type.
+2. **Shape and strides decide how the block is read.** Indexing, slicing, transposing and reshaping mostly change only these numbers, not the data, so they cost almost nothing.
+3. **Views share memory; copies do not.** Knowing which operations give which is the difference between a fast program and one with a bug you cannot find.
+
+## <span class="sec-tag">The theory</span>Arrays from the bytes up
+
+### Why not just use lists?
+
+A Python list holds **references**. Each element is a full Python object somewhere else in memory, with its own type and reference count, and the list stores a pointer to each one. A list of a million integers is a million separate objects of 28 bytes each, plus 8 bytes per pointer. Adding 1 to each means a million trips through the interpreter: fetch the object, check its type, find its `__add__`, make a new object, store a new pointer.
+
+A NumPy array of a million `int64` values is one block of 8 million bytes, the numbers packed side by side with no per-element overhead. Because every element has the same type, NumPy knows how to add 1 to all of them before it starts, and does it in a loop written in C that runs straight through the block. That is **vectorisation**: you write one operation on the whole array, and the loop happens in compiled code. The speed-up is usually between 10 and 100 times, and the memory saving about 4 times. Lesson T3 is about writing code this way.
+
+The price is flexibility. An array cannot grow in place like a list, and every element must have the same type. For numerical work that is no loss at all.
+
+### Creating arrays
+
+| To make | Use | Example result |
+|---|---|---|
+| An array from a list | `np.array([1, 2, 3])` | `[1 2 3]` |
+| A 2-D array from nested lists | `np.array([[1, 2], [3, 4]])` | 2 × 2 |
+| All zeros or ones | `np.zeros((2, 3))`, `np.ones(4)` | floats by default |
+| One repeated value | `np.full(3, 7.5)` | `[7.5 7.5 7.5]` |
+| A range with a step | `np.arange(2, 20, 4)` | `[2 6 10 14 18]` |
+| A fixed number of points | `np.linspace(0, 1, 5)` | both ends included |
+| An identity matrix | `np.eye(3)` | 1s on the diagonal |
+| Random numbers | `rng = np.random.default_rng(seed)`, then `rng.normal(...)`, `rng.integers(...)` | reproducible |
+| The same shape as another | `np.zeros_like(a)`, `np.ones_like(a)` | |
+
+Two habits save trouble. Use `linspace` rather than `arange` when the step is a fraction, because `np.arange(0, 1, 0.1)` can include or miss the end point depending on rounding, while `linspace` always gives exactly the number of points you ask for. And make random numbers from a **generator**, `np.random.default_rng(seed)`, not the old `np.random.seed` functions: a generator with a seed gives the same numbers on every run, which you need for reproducible experiments.
+
+### The attributes every array carries
+
+| Attribute | Meaning | For a 3 × 4 array of `int64` |
+|---|---|---|
+| `ndim` | number of axes (dimensions) | 2 |
+| `shape` | length along each axis, as a tuple | `(3, 4)` |
+| `size` | total number of elements | 12 |
+| `dtype` | the type of every element | `int64` |
+| `itemsize` | bytes per element | 8 |
+| `nbytes` | bytes of data, `size × itemsize` | 96 |
+| `strides` | bytes to step along each axis | `(32, 8)` |
+
+Axes are numbered from 0. In a 2-D array, **axis 0 runs down the rows** and **axis 1 across the columns**, so `a.sum(axis=0)` adds down each column and gives one number per column. A good way to remember it: the axis you name is the one that disappears. Machine learning keeps to a few conventions about what the axes mean, and it is worth knowing them from the start:
+
+- A dataset `X` has shape `(n_samples, n_features)`: one row per example, one column per feature, as scikit-learn expects.
+- A grayscale image is `(height, width)`, a colour image `(height, width, 3)`.
+- A batch of images in PyTorch is `(N, C, H, W)`: the number of images, the channels, then height and width.
+- A batch of sequences is `(batch, time, features)`.
+
+### dtypes: one type for every element
+
+The **dtype** says how many bytes each element uses and how to read them.
+
+| dtype | Bytes | Range or precision | Typical use |
+|---|---|---|---|
+| `bool` | 1 | True or False | masks |
+| `uint8` | 1 | 0 to 255 | image pixels |
+| `int8`, `int16`, `int32` | 1, 2, 4 | ±127, ±32,767, about ±2.1 billion | compact labels and counts |
+| `int64` | 8 | about ±9.2 × 10<sup>18</sup> | default integers |
+| `float16` | 2 | about 3 significant digits | deep learning on GPUs |
+| `float32` | 4 | about 7 significant digits | deep learning default |
+| `float64` | 8 | about 16 significant digits | NumPy and scikit-learn default |
+| `complex128` | 16 | two float64 | signal processing |
+| `<U21`, `object` | varies | text or any Python object | avoid for numbers |
+
+Fixed-width types behave differently from Python's own numbers in two ways that catch everyone once.
+
+**Integers wrap round.** A Python `int` grows as large as it needs to, but an `int8` holds only −128 to 127. Add 1 to 127 and you get −128, with no error, because the result is computed in the same 8 bits and the bit pattern for 128 means −128. A `uint8` pixel of 250 plus 10 gives 4. Image code is full of this bug, and the fix is to convert to a wider type first, do the sum, clip to the valid range, and convert back, as cell 8 shows.
+
+**Floats are approximate.** A float stores a number in binary with a fixed number of significant bits, so most decimals, 0.1 among them, are stored as the nearest binary value. The gap between 1 and the next float is called **machine epsilon**: about $1.2 \times 10^{-7}$ for `float32` and $2.2 \times 10^{-16}$ for `float64`. Above $2^{24} = 16{,}777{,}216$, `float32` cannot even represent every whole number, so adding 1 changes nothing. That is why scientific code defaults to `float64`, and why deep learning, which needs speed and memory more than precision, accepts `float32` or less.
+
+When an operation mixes dtypes, NumPy chooses a result type that can hold both, by a set of **promotion** rules: an integer and a float give a float, `int64` and `uint8` give `int64`, and true division `/` of integers always gives a float. Converting explicitly is done with `astype`, which always returns a new array. Converting a float to an integer **cuts towards zero**, so round first with `np.round` if you mean to round. And since `NaN`, the marker for a missing value, exists only for floats, an integer column with a gap has to become a float column.
+
+### Indexing and slicing
+
+Indexing an array works like indexing a list, with one index per axis separated by commas.
+
+- `a[3]` is one element, `a[-1]` the last.
+- `a[2:5]` is elements 2, 3 and 4: the start is included and the stop is not. `a[::3]` takes every third, `a[::-1]` reverses.
+- On a 2-D array, `m[1, 3]` is row 1, column 3. `m[2]` is the whole of row 2, and `m[:, 0]` the whole of column 0. `m[1:3, 2:]` is a rectangle.
+- A slice that runs past the end is cut short without complaint, but a single index past the end raises `IndexError`.
+
+Write `m[1, 3]`, not `m[1][3]`. Both give the same element, but the second makes a temporary row first and is slower, and with slices the two forms mean different things: `m[:, 0]` is a column, while `m[:][0]` is row 0.
+
+Two more kinds of index select elements in ways a slice cannot. **Fancy indexing** uses an array or list of integer positions: `a[[7, 0, 7]]` picks elements 7, 0 and 7 again, in that order. With one list per axis, `m[[0, 1, 2], [4, 3, 2]]` pairs them up and picks `m[0, 4]`, `m[1, 3]` and `m[2, 2]`. **Boolean indexing** uses an array of `True` and `False` of the same shape: `a[a > 25]` picks the elements where the condition holds. It is how you filter data with NumPy, and it is the same idea pandas uses for selecting rows.
+
+### Masks
+
+A comparison on an array gives an array of booleans, a **mask**, with one answer per element. Masks combine with `&` (and), `|` (or) and `~` (not), and each comparison needs its own brackets, because `&` binds more tightly than `>`: `(t > 20) & (t < 26)`. Python's `and`, `or` and `not` do not work on arrays, because they need a single `True` or `False`, and NumPy refuses to guess whether you meant "all" or "any".
+
+Masks are also numbers. `True` counts as 1, so `mask.sum()` is how many elements matched and `mask.mean()` is the fraction. `np.where(cond, x, y)` builds a new array taking `x` where the condition holds and `y` elsewhere, and assigning through a mask, `a[a < 0] = 0`, changes only the matching elements.
+
+`NaN` needs care. Every comparison with `NaN` is `False`, even `NaN == NaN`, so a missing value is left out of `t > 25` but included in `~(t > 25)`, which is rarely what you meant. Find missing values with `np.isnan`, and use `np.nanmean` and its relatives, which skip them, when you want a summary despite them.
+
+### Views and copies
+
+Many operations return a new array object that looks at the **same memory** as the original. That new object is a **view**. Changing an element through a view changes the original, and the reverse, because there is only one copy of the numbers.
+
+| Operation | Returns |
+|---|---|
+| Basic slicing: `a[2:6]`, `m[::2, 1:]`, `m[:, 0]` | a view |
+| `a.T`, `a.transpose(...)`, `a.swapaxes(...)` | a view |
+| `a.reshape(...)`, `a.ravel()` | a view if the memory allows it, otherwise a copy |
+| `a.view(dtype)` | a view that reads the bytes as another type |
+| Fancy indexing: `a[[1, 2]]` | a copy |
+| Boolean indexing: `a[a > 0]` | a copy |
+| `a.copy()`, `a.flatten()`, `a.astype(...)` | a copy |
+| Arithmetic: `a + 1`, `np.sqrt(a)` | a new array |
+
+Views are why slicing a huge array costs nothing: no data moves. They are also the source of a classic bug, where you take a slice, change it, and find the original changed too. Two tools tell you where you stand: `np.shares_memory(a, b)` and the `base` attribute, which points to the array that owns the memory, or is `None` for an array that owns its own. When you need an independent piece, say so with `.copy()`.
+
+The rule for fancy and boolean indexing follows from the picture. A view can only describe elements that sit at evenly spaced positions in memory, one stride apart along each axis. Elements 7, 0 and 7, or whichever elements happen to pass a test, are not evenly spaced, so NumPy has to gather them into new memory.
+
+### Strides and memory layout
+
+Memory is a single line of bytes, so a 2-D array has to be laid out in one dimension. NumPy's default, called **C order** or row-major, stores the first row, then the second, and so on. The **strides** record the layout: for a 3 × 4 array of 8-byte integers, moving one column along means moving 8 bytes, and moving one row down means moving 4 × 8 = 32 bytes, so the strides are `(32, 8)`. In general, element $[i, j]$ sits at
+
+$$
+\text{offset}[i, j] = i \cdot s_0 + j \cdot s_1
+$$
+
+bytes from the start, where $s_0, s_1$ are the strides, and the same sum with one term per axis works for any number of dimensions.
+
+This one formula explains most of the cheap operations.
+
+- **Transposing** swaps the strides, `(32, 8)` becomes `(8, 32)`, and the shape. No data moves.
+- **A slice with a step** multiplies a stride: every other column has stride 16.
+- **Reversing** uses a negative stride, starting from the last element.
+- **Reshaping** a contiguous array only needs new shape and strides. But a transposed array no longer reads its memory in order, so flattening it cannot be expressed with strides, and `reshape` quietly makes a copy.
+- **A sliding window** can even use a stride of 8 bytes along two axes at once, so that consecutive rows overlap in memory: `sliding_window_view` gives you every window of a series without copying anything.
+
+Layout matters for speed too. A processor reads memory in chunks of 64 bytes, so walking through an array in the order it is stored, along the last axis of a C-order array, is faster than jumping across it. Arrays laid out without gaps in C order are called **C-contiguous**; Fortran order, column-major, is the other common layout and is what some linear algebra libraries prefer. NumPy handles either, and `np.ascontiguousarray` makes a C-ordered copy when a library insists on one.
+
+<Callout kind="core">
+
+Under the hood, an array is a C struct called `PyArrayObject`. Its fields are a pointer to the first byte of data, the number of dimensions, a pointer to the shape, a pointer to the strides, a pointer to the **dtype descriptor** that says how to read each element, a `base` pointer that keeps the owning array alive for as long as a view needs it, and a set of flags such as `C_CONTIGUOUS` and `WRITEABLE`. A slice allocates a new struct with a different data pointer and strides, and the same block of memory. Every element-wise operation is a **ufunc**, a C loop written once per dtype, that walks the strides. NumPy also implements Python's **buffer protocol**, a standard way for C extensions to share memory, which is how PyTorch, pandas, OpenCV and Pillow can wrap a NumPy array without copying it: `torch.from_numpy(a)` returns a tensor over the very same bytes.
+
+</Callout>
+
+### Reshaping and axes
+
+`reshape` gives the same elements a new shape, reading them in C order. The total must stay the same, and one dimension can be `-1`, meaning "whatever makes the total work". A few relatives:
+
+- `ravel()` flattens to 1-D, as a view when it can; `flatten()` always copies.
+- `.T` reverses the axes; `transpose(axes)` puts them in any order you give, such as `(2, 0, 1)` to move an image's channels to the front for PyTorch.
+- `a[np.newaxis]` or `a[:, None]` adds an axis of length 1, turning a 1-D array into a row `(1, n)` or a column `(n, 1)`. `np.expand_dims` does the same, and `np.squeeze` removes axes of length 1. Lesson T3 shows why these matter for broadcasting.
+- `np.concatenate` joins arrays along an existing axis; `np.stack` joins them along a new one, which is how you build a batch from separate images. `np.split` cuts an array into pieces.
+
+Most mistakes with arrays in machine learning are shape mistakes: a column where a row was expected, a missing batch axis, channels in the wrong place. Printing `.shape` at each step is the quickest way to find them.
+
+<Callout kind="warn">
+
+Assigning to a slice of an array you were given changes the caller's data. A function that does `x = data[:100]; x -= x.mean()` has just centred the first 100 rows of the caller's array, silently. If a function needs to change an array it did not create, start with `x = data[:100].copy()`, or use operations such as `x = x - x.mean()` that return a new array instead of `-=`, which writes in place.
+
+</Callout>
+
+<Callout kind="tip">
+
+`np.set_printoptions(precision=3, suppress=True)` prints floats with 3 decimals and without scientific notation, which makes outputs much easier to read. Large arrays are printed with `...` in the middle; `np.set_printoptions(threshold=10_000)` shows more. In a notebook the setting lasts until the kernel restarts.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>From five temperatures to a landscape
+
+The first seven cells build up arrays piece by piece: making them, their dtypes, indexing, masks, views, reshaping and the speed and memory they save. The last cell puts all of it together on a picture drawn from scratch, a 160 × 240 grid of brightness values, because a grayscale image is simply a 2-D array of `uint8` numbers and is the easiest place to see what each operation does.
+
+<Run title="1. From a list to an array">
+
+```python
+import numpy as np
+
+# The same five temperatures as a list and as an array
+temps_list = [21.3, 19.1, 17.9, 25.6, 30.2]
+temps = np.array(temps_list)
+print("list + 1 fails:", end=" ")
+try:
+    temps_list + 1
+except TypeError as e:
+    print(e)
+print("array + 1:      ", temps + 1)
+print("array * 9/5 + 32:", temps * 9 / 5 + 32)          # every element, no loop
+
+# Every array carries the same few facts about itself
+grid = np.array([[1, 2, 3], [4, 5, 6]], dtype=np.int64)
+for name in ["ndim", "shape", "size", "dtype", "itemsize", "nbytes"]:
+    print(f"grid.{name:<9}= {getattr(grid, name)}")
+
+# Ways to make arrays without typing them
+print("\nzeros:   ", np.zeros(4))
+print("ones int:", np.ones(4, dtype=np.int64))
+print("full:    ", np.full(3, 7.5))
+print("arange:  ", np.arange(2, 20, 4, dtype=np.int64), "| with a float step:", np.arange(0, 1, 0.25))
+print("linspace:", np.linspace(0, 1, 5), "  (5 points, both ends included)")
+print("eye:\n", np.eye(3, dtype=np.int64))
+rng = np.random.default_rng(seed=0)
+print("random integers:", rng.integers(1, 7, size=8), "| normal:", rng.normal(0, 1, size=3).round(3))
+
+# An array has one type for every element, so mixed input is converted
+print("\n[1, 2.5, 3] ->", np.array([1, 2.5, 3]), "dtype", np.array([1, 2.5, 3]).dtype)
+print("[1, 'two'] ->", np.array([1, "two"]), "dtype", np.array([1, "two"]).dtype)
+```
+
+</Run>
+
+The first lines show the difference in one step. `+` on a list means "join two lists", so adding a number fails; on an array, `+ 1` and `* 9 / 5 + 32` apply to every element, here converting the temperatures to Fahrenheit, with no loop in sight.
+
+The small 2 × 3 `grid` then reports the facts every array carries: 2 axes, shape `(2, 3)`, 6 elements, each an 8-byte `int64`, 48 bytes in all. The creation functions follow. `zeros` and `ones` give floats unless you ask for another dtype. `arange` works like `range` but returns an array. `grid` and `arange` are given `dtype=np.int64` so that they print the same in the browser, where NumPy's default integer is only 32 bits. `linspace(0, 1, 5)` gives exactly five evenly spaced points including both ends. The random numbers come from a generator with a seed, so every run of this cell, here or on your computer, shows the same values.
+
+The last two lines show what one type for every element means. A list holding an `int` and a `float` becomes an array of floats, and one holding a number and a string becomes an array of strings, `<U` and a number meaning Unicode text of up to that many characters. The 1 is now the text `'1'`, and arithmetic on that array would fail. When a column of numbers arrives as text, this is usually why.
+
+<Run title="2. dtypes: overflow, precision and conversion">
+
+```python
+# Integers of fixed width wrap around when they overflow, with no error
+small = np.array([250, 251, 252], dtype=np.uint8)
+print("uint8 range:", np.iinfo(np.uint8).min, "to", np.iinfo(np.uint8).max)
+print("uint8 [250, 251, 252] + 10 =", small + np.uint8(10), " (wrapped past 255)")
+print("int8 127 + 1 =", np.array([127], dtype=np.int8) + np.int8(1))
+print("int64 range: up to", f"{np.iinfo(np.int64).max:,}")
+
+# Floats have limited precision; float32 has about 7 significant digits, float64 about 16
+for t in (np.float32, np.float64):
+    info = np.finfo(t)
+    print(f"{t.__name__}: eps = {info.eps:.2e}, largest = {info.max:.2e}, 0.1 + 0.2 = {t(0.1) + t(0.2)!r}")
+print("float32 16,777,216 + 1 =", np.float32(16_777_216) + np.float32(1), " (the 1 is lost)")
+
+# Converting: astype makes a new array of the requested type
+x = np.array([1.7, -1.7, 2.5, 300.0])
+print("\nfloats:        ", x)
+print("astype(int64): ", x.astype(np.int64), " (cuts towards zero)")
+print("round, then int:", np.round(x).astype(np.int64), " (2.5 rounds to the even 2)")
+print("clip, then uint8:", np.clip(x, 0, 255).astype(np.uint8))
+
+# Mixing types: the result gets a type that can hold both
+a, b = np.array([1, 2], dtype=np.int64), np.array([0.5, 0.5])
+print("\nint64 + float64 ->", (a + b).dtype, "| int64 / int64 ->", (a / a).dtype, "| int64 // int64 ->", (a // a).dtype)
+print("uint8 + int64 array ->", (small + a[:1]).dtype)
+print("missing values need floats:", np.array([1, np.nan, 3]), np.array([1, np.nan, 3]).dtype)
+print("bool -> int: ", np.array([True, False, True]).astype(np.int64), "| sum of bools:", np.array([True, False, True]).sum())
+```
+
+</Run>
+
+Fixed-width integers wrap round without warning. `uint8` holds 0 to 255, so 250 + 10 comes out as 4, which is 260 − 256, and `int8` 127 + 1 comes out as −128. The `np.uint8(10)` keeps the sum in 8 bits; with a plain Python `10`, recent versions of NumPy do the same, as long as the number fits in the type. `int64` is large enough that overflow is rare in practice, though it can happen with products of large counts.
+
+The float lines show the precision of each type. **eps** is the gap between 1 and the next number the type can store, about $10^{-7}$ for `float32` and $10^{-16}$ for `float64`. The famous `0.1 + 0.2` shows a rounding error in `float64`; in `float32` the same error is there but smaller than what `float32` prints, so it shows `0.3`. Past 16,777,216, which is $2^{24}$, `float32` cannot store odd whole numbers at all, so adding 1 is lost.
+
+`astype` converts and always returns a new array. Floats become integers by cutting off the fraction, towards zero, so 1.7 becomes 1 and −1.7 becomes −1; to round, call `np.round` first, which rounds halves to the nearest even number, so 2.5 becomes 2. Converting 300.0 straight to `uint8` would be meaningless, so the safe pattern is to clip to the valid range first. The promotion lines show the rules for mixed types: integer plus float is float, `/` on integers always gives a float while `//` keeps integers, and a missing value forces floats. Booleans become 0 and 1, which is why summing a mask counts it.
+
+<Run title="3. Indexing and slicing">
+
+```python
+a = np.arange(10, dtype=np.int64) * 10
+print("a =", a)
+print("a[0], a[-1], a[3]:", a[0], a[-1], a[3])
+print("a[2:5] =", a[2:5], "| a[::3] =", a[::3], "| a[::-1] =", a[::-1])
+
+# Two dimensions: one index per axis, separated by a comma
+m = np.arange(1, 21, dtype=np.int64).reshape(4, 5)
+print("\nm =\n", m)
+print("m[1, 3] =", m[1, 3], " (row 1, column 3)")
+print("m[2] =", m[2], " (a whole row)")
+print("m[:, 0] =", m[:, 0], " (a whole column)")
+print("m[1:3, 2:] =\n", m[1:3, 2:])
+print("m[::2, ::2] =\n", m[::2, ::2])
+print("m[-1, ::-1] =", m[-1, ::-1])
+
+# Integer arrays as indices ("fancy indexing") pick any elements, in any order, repeats allowed
+print("\na[[7, 0, 7, 2]] =", a[[7, 0, 7, 2]])
+print("rows 3 and 0 of m:\n", m[[3, 0]])
+print("m[[0, 1, 2], [4, 3, 2]] =", m[[0, 1, 2], [4, 3, 2]], " (pairs: (0,4), (1,3), (2,2))")
+
+# Indexing past the end is an error; slicing past the end is not
+try:
+    m[4, 0]
+except IndexError as e:
+    print("\nm[4, 0]:", e)
+print("m[3:10, 3:10] =", m[3:10, 3:10].tolist())
+
+# Assigning through an index or slice changes the array in place
+b = np.zeros((3, 4), dtype=np.int64)
+b[0] = 1                      # a whole row, broadcast from one number
+b[:, -1] = [7, 8, 9]          # a whole column
+b[1:, 1:3] = 5                # a block
+print("\nafter assignments:\n", b)
+```
+
+</Run>
+
+On a 1-D array, indexing and slicing behave exactly as they do on a list: `a[2:5]` includes the start and stops before the stop, `a[::3]` takes every third element, `a[::-1]` reverses.
+
+`m` is the numbers 1 to 20 laid out as 4 rows of 5. With two axes you give two indices, row first: `m[1, 3]` is 9. Leaving out the second index, `m[2]`, gives a whole row, and a bare `:` in the first place, `m[:, 0]`, gives a whole column. Two slices cut out a rectangle: `m[1:3, 2:]` is rows 1 and 2 from column 2 onwards, and `m[::2, ::2]` every other row and every other column. Steps and negatives can be mixed per axis, as `m[-1, ::-1]`, the last row backwards, shows.
+
+Fancy indexing uses lists of positions. `a[[7, 0, 7, 2]]` returns elements in the order asked, with repeats, which no slice can do, and `m[[3, 0]]` picks two rows. With a list for each axis the lists are paired: `m[[0, 1, 2], [4, 3, 2]]` picks three single elements, (0, 4), (1, 3) and (2, 2), a diagonal running the other way.
+
+An index past the end raises `IndexError`, but a slice past the end is cut short, so `m[3:10, 3:10]` is just the bottom-right corner. Assigning to an index or slice changes the array in place, and a single number on the right is copied into every position: a whole row, a column from a list of three, or a 2 × 2 block.
+
+<Run title="4. Masks: selecting by a condition">
+
+```python
+temps = np.array([21.3, 19.1, 17.9, 25.6, 30.2, 31.5, 28.8, 24.0, np.nan, 18.4])
+
+hot = temps > 25
+print("temps > 25:", hot)
+print("hot days:", temps[hot], "| how many:", hot.sum(), "| share:", hot.mean())
+
+# Combine conditions with &, |, ~, and brackets around each comparison
+mild = (temps >= 20) & (temps <= 26)
+print("between 20 and 26:", temps[mild])
+print("below 19 or above 30:", temps[(temps < 19) | (temps > 30)])
+print("not hot (careful, NaN > 25 is False):", temps[~hot])
+
+# NaN fails every comparison, so find it with isnan
+print("\nmissing:", np.isnan(temps).sum(), "| mean ignoring NaN:", round(np.nanmean(temps), 2), "| plain mean:", temps.mean())
+
+# Masks also assign: replace the missing reading, cap the extremes
+fixed = temps.copy()
+fixed[np.isnan(fixed)] = np.nanmean(temps)
+fixed[fixed > 30] = 30
+print("fixed:", fixed.round(1))
+
+# np.where picks from two arrays by a condition, element by element
+labels = np.where(temps > 25, "hot", np.where(temps < 20, "cool", "mild"))
+print("labels:", labels)
+
+# Where are the True values? any/all summarise them
+print("\nindices of hot days:", np.nonzero(hot)[0], "| any above 31:", (temps > 31).any(), "| all above 15:", (fixed > 15).all())
+
+# On a 2-D array a mask selects elements and flattens them; along an axis it selects rows
+week = np.array([[21, 23, 19], [30, 31, 29], [25, 24, 26], [17, 18, 16]], dtype=np.int64)
+print("week > 24:", week[week > 24])
+print("rows whose mean is above 24:\n", week[week.mean(axis=1) > 24])
+```
+
+</Run>
+
+`temps > 25` compares every element and returns a mask, an array of booleans. Using the mask as an index keeps the elements where it is `True`: the four hot days. Because `True` counts as 1, `hot.sum()` is how many matched and `hot.mean()` the share, 40%.
+
+Conditions combine with `&` and `|`, each in brackets. `~` flips a mask, and here it shows the trap with missing values: day 9 is `NaN`, which is not greater than 25, so it lands among the "not hot" days. `np.isnan` finds it; `np.nanmean` gives the average of the nine real readings, 24.09, while the ordinary `mean` returns `nan`, since any sum with a missing value is missing.
+
+Masks also work on the left of `=`. The cleaned copy has its missing reading replaced by the average and its two readings above 30 capped at 30. Copying first matters, because these assignments change the array in place. Nested `np.where` turns the numbers into three labels, element by element, the vectorised form of an if, elif, else.
+
+`np.nonzero` gives the positions where a mask is `True`, and `any` and `all` reduce a mask to one answer. On a 2-D array, a 2-D mask selects individual elements and returns them as a flat 1-D array, since the matches no longer form a grid. To keep whole rows, build a 1-D mask with one value per row, here from each row's mean, and index the first axis with it.
+
+<Run title="5. Views, copies and strides">
+
+```python
+a = np.arange(12, dtype=np.int64)
+
+s = a[2:6]                    # a slice is a view: a new array object over the same memory
+s[0] = 99
+print("after s[0] = 99, a =", a)
+print("s.base is a:", s.base is a, "| shares memory:", np.shares_memory(a, s))
+
+f = a[[2, 3, 4, 5]]           # fancy indexing makes a copy
+f[0] = -1
+print("after f[0] = -1, a[2] is still", a[2], "| shares memory:", np.shares_memory(a, f))
+g = a[a > 5]                  # so does a boolean mask
+print("mask result shares memory:", np.shares_memory(a, g))
+c = a[2:6].copy()             # an explicit copy
+print("a[2:6].copy() shares memory:", np.shares_memory(a, c))
+
+# Reshape and transpose are views too, when they can be
+m = a.reshape(3, 4)
+m[0, 0] = -5
+print("\nafter m[0, 0] = -5 through a reshaped view, a[0] =", a[0])
+print("m.T shares memory with a:", np.shares_memory(a, m.T))
+
+# Strides: how many bytes to step to reach the next element along each axis
+print(f"\nm: shape {m.shape}, strides {m.strides}, C-contiguous {m.flags['C_CONTIGUOUS']}")
+print(f"m.T: shape {m.T.shape}, strides {m.T.strides}, C-contiguous {m.T.flags['C_CONTIGUOUS']}")
+print(f"m[:, ::2]: shape {m[:, ::2].shape}, strides {m[:, ::2].strides}")
+print(f"m[::-1]: strides {m[::-1].strides}")
+
+# Element [i, j] lives at byte offset i*strides[0] + j*strides[1] from the start
+raw = m.tobytes()
+i, j = 2, 1
+off = i * m.strides[0] + j * m.strides[1]
+print(f"m[{i}, {j}] = {m[i, j]}; read from byte {off}: {np.frombuffer(raw[off:off + 8], dtype=np.int64)[0]}")
+
+# Reshaping a non-contiguous view cannot be a view, so NumPy copies
+flat = m.T.reshape(-1)
+print("\nm.T.reshape(-1) =", flat, "| shares memory:", np.shares_memory(a, flat))
+print("m.ravel() shares memory:", np.shares_memory(a, m.ravel()), "| m.flatten() shares memory:", np.shares_memory(a, m.flatten()))
+```
+
+</Run>
+
+`s = a[2:6]` is a view: setting `s[0]` changed `a[2]` to 99, and `s.base` is `a`, the array that owns the memory. The fancy index `a[[2, 3, 4, 5]]` selects the same four elements, but as a copy: changing it leaves `a` alone. A boolean mask also copies, and `.copy()` does so on purpose.
+
+`reshape` and `.T` gave views too: writing −5 through the reshaped `m` changed `a[0]`. The strides show how. For `m`, a 3 × 4 array of 8-byte integers, the strides are `(32, 8)`: 32 bytes to the next row, 8 to the next column. The transpose has the same memory with the strides swapped, `(8, 32)`, so it is no longer C-contiguous, since reading it row by row jumps around memory. Taking every other column doubles the column stride to 16, and reversing the rows makes the row stride −32.
+
+To prove the formula from the theory, the cell takes the raw bytes of `m` and finds element `[2, 1]` at byte $2 \times 32 + 1 \times 8 = 72$; reading 8 bytes there gives 9, the same as `m[2, 1]`.
+
+The last lines show when reshaping must copy. Flattening `m.T` means reading `0, 4, 8, 1, ...`, which is not evenly spaced in memory, so no single stride can describe it and NumPy makes a copy. `m.ravel()` on the original order could be a view, while `flatten()` always copies, whether it needs to or not.
+
+<Run title="6. Reshaping, axes and joining">
+
+```python
+a = np.arange(12, dtype=np.int64)
+print("a.reshape(3, 4):\n", a.reshape(3, 4))
+print("a.reshape(2, -1) has shape", a.reshape(2, -1).shape, " (-1: work it out)")
+print("a.reshape(2, 3, 2)[1]:\n", a.reshape(2, 3, 2)[1])
+try:
+    a.reshape(5, -1)
+except ValueError as e:
+    print("a.reshape(5, -1):", e)
+
+m = a.reshape(3, 4)
+print("\nm.T has shape", m.T.shape, "\n", m.T)
+print("column means:", m.mean(axis=0), "| row sums:", m.sum(axis=1))
+
+# Adding an axis of length 1 turns a 1-D array into a row or a column
+v = np.array([10, 20, 30], dtype=np.int64)
+print("\nv.shape", v.shape, "| v[np.newaxis, :].shape", v[np.newaxis, :].shape, "| v[:, None].shape", v[:, None].shape)
+print("np.expand_dims(v, 0).shape", np.expand_dims(v, 0).shape, "| squeeze back:", np.squeeze(v[None, :, None]).shape)
+
+# Joining and splitting
+x, y = np.array([[1, 2], [3, 4]]), np.array([[5, 6]])
+print("\nconcatenate along axis 0:\n", np.concatenate([x, y], axis=0))
+print("hstack of two columns:\n", np.hstack([x, x * 10]))
+s = np.stack([v, v * 2, v * 3])
+print("stack makes a new axis:", s.shape, "| stack along axis 1:", np.stack([v, v * 2], axis=1).shape)
+left, right = np.split(np.arange(8), [3])
+print("split at index 3:", left, right)
+
+# Images use a fixed order of axes: (height, width) or (height, width, channels)
+rgb = np.zeros((4, 6, 3), dtype=np.uint8)
+print("\nan RGB image:", rgb.shape, "| PyTorch wants channels first:", np.transpose(rgb, (2, 0, 1)).shape)
+batch = np.stack([rgb, rgb, rgb])
+print("a batch of 3 images:", batch.shape, "| flattened per image for a linear model:", batch.reshape(len(batch), -1).shape)
+```
+
+</Run>
+
+`reshape` lays the same 12 numbers out in a new shape, filling it row by row. `-1` asks NumPy to work out one dimension, here 6 columns for 2 rows. A 3-D shape `(2, 3, 2)` is two 3 × 2 blocks, and indexing the first axis picks one of them. Shapes that do not divide the total are refused.
+
+The reductions show what an axis means. `mean(axis=0)` collapses axis 0, the rows, leaving one mean per column; `sum(axis=1)` collapses the columns, leaving one sum per row.
+
+Adding an axis of length 1 is how a 1-D array becomes an explicit row, shape `(1, 3)`, or column, shape `(3, 1)`. `None` is a shorter spelling of `np.newaxis`, and `squeeze` removes every axis of length 1. Lesson T3 uses these constantly.
+
+`concatenate` joins arrays along an axis that already exists, so the shapes must match along every other axis; `hstack` is the shortcut for joining columns side by side. `stack` adds a new axis, so three arrays of shape `(3,)` become one of `(3, 3)`. `split` is the reverse, cutting at the positions you give.
+
+The image lines show the axis conventions in practice. An RGB image is height × width × channels; PyTorch wants channels first, and `transpose((2, 0, 1))` moves them, as a view. Stacking three images makes a batch of shape `(3, 4, 6, 3)`, and reshaping to `(3, -1)` turns each image into one row of 72 numbers, the input a linear model or a fully connected layer expects.
+
+<Run title="7. Why it is faster, and how bytes are read">
+
+```python
+import time
+
+n = 1_000_000
+values = list(range(n))
+arr = np.arange(n, dtype=np.int64)
+
+def best(f, k=3):
+    t = []
+    for _ in range(k):
+        t0 = time.perf_counter(); f(); t.append(time.perf_counter() - t0)
+    return min(t) * 1000
+
+t_list = best(lambda: [v * 2 + 1 for v in values])
+t_arr = best(lambda: arr * 2 + 1)
+print(f"double and add one to {n:,} numbers: list {t_list:.1f} ms, array {t_arr:.2f} ms, "
+      f"{t_list / t_arr:.0f}x as fast")
+
+import sys
+list_bytes = sys.getsizeof(values) + sum(sys.getsizeof(v) for v in values[:1000]) * n // 1000
+print(f"memory: list about {list_bytes / 1e6:.0f} MB, array {arr.nbytes / 1e6:.0f} MB")
+
+# A dtype describes the bytes, so the same memory can be read as another type
+b = np.array([1, 256, 65535], dtype=np.uint16)
+print("\nuint16", b, "is the bytes", list(b.tobytes()))
+print("the same 6 bytes viewed as uint8:", b.view(np.uint8))
+print("byte order:", b.dtype.byteorder, "(= native) | this machine is", sys.byteorder, "endian")
+
+# Sliding windows without copying: a view with a repeated stride
+from numpy.lib.stride_tricks import sliding_window_view
+series = np.arange(8, dtype=np.int64)
+w = sliding_window_view(series, 3)
+print("\nwindows of 3:\n", w)
+print("shape", w.shape, "strides", w.strides, "| shares memory:", np.shares_memory(series, w))
+print("moving average:", w.mean(axis=1))
+```
+
+</Run>
+
+Doubling and adding one to a million numbers takes tens of milliseconds as a list comprehension and a couple of milliseconds as one array expression, because the array version runs a single loop in C with no Python objects in it. The exact times depend on the computer and are slower in the browser, but the ratio is typically 10 to 50 times. Memory tells the same story: the list needs a pointer per element plus a separate object for each number, several times the array's 8 bytes per number. The browser's 32-bit Python has smaller pointers and objects than a 64-bit computer, so its figure for the list is lower, but still well above the array's.
+
+A dtype is only a rule for reading bytes. The `uint16` values 1, 256 and 65535 are stored as the six bytes 1, 0, 0, 1, 255, 255, low byte first, because the machine is **little-endian**; `view(np.uint8)` reads the same memory, without copying, as six separate bytes. This is the mechanism behind reading binary files and sharing memory between libraries.
+
+`sliding_window_view` takes the idea further. It returns every window of three consecutive values as the rows of a 6 × 3 array, and yet no data is copied: both strides are 8 bytes, so moving to the next row starts one element later in the same memory, and the rows overlap. Averaging along axis 1 gives a moving average in one line. Windows like these are how convolutions and many time-series features can be computed without loops. Views of this kind are read-only by default, because writing through overlapping rows would change several windows at once.
+
+<Run title="8. Project: draw a landscape, then edit it">
+
+```python
+import matplotlib.pyplot as plt
+
+# Draw a 160 x 240 grayscale picture with array maths and masks, 0 = black, 255 = white
+H, W = 160, 240
+y, x = np.mgrid[0:H, 0:W]                     # row and column number of every pixel
+img = 60 + 120 * (y / H)                      # sky: darker at the top, lighter lower down
+img[(x - 175) ** 2 + (y - 45) ** 2 < 18 ** 2] = 250          # the sun: inside a circle
+ridge = 105 + 18 * np.sin(x / 23) + 9 * np.sin(x / 7 + 1)    # height of the hills at each column
+img[y > ridge] = 70 + 0.4 * (y[y > ridge] - 105)            # the hills: below the ridge line
+img[(y > 135) & (np.abs(x - 60) < 14 - (y - 135) // 2)] = 30  # a small dark rock
+img += np.random.default_rng(1).normal(0, 6, size=img.shape)  # a little sensor noise
+img = np.clip(img, 0, 255).astype(np.uint8)
+print("image:", img.shape, img.dtype, "| darkest", img.min(), "| brightest", img.max(), "| mean", round(img.mean(), 1))
+
+crop = img[20:80, 140:220]                    # rows 20-79, columns 140-219: the sun
+mirror = img[:, ::-1]                         # flip left to right
+upside = img[::-1]                            # flip top to bottom
+small = img[::4, ::4]                         # keep every 4th pixel each way
+rot = img.T[::-1]                             # rotate 90° anticlockwise, like np.rot90
+print("crop", crop.shape, "| small", small.shape, "| rot", rot.shape,
+      "| all views:", all(np.shares_memory(img, v) for v in (crop, mirror, upside, small, rot)))
+print("rot matches np.rot90:", np.array_equal(rot, np.rot90(img)))
+
+wrong = img + np.uint8(80)                    # overflow: bright pixels wrap round to dark
+right = np.clip(img.astype(np.int16) + 80, 0, 255).astype(np.uint8)
+print("brighten the sun pixel at (45, 175):", img[45, 175], "-> wrong", wrong[45, 175], "| right", right[45, 175])
+
+lo, hi = np.percentile(img, [2, 98])          # stretch the contrast: 2nd percentile to 0, 98th to 255
+stretched = np.clip((img.astype(np.float64) - lo) / (hi - lo) * 255, 0, 255).astype(np.uint8)
+negative = 255 - img
+print(f"contrast: values {lo:.0f}-{hi:.0f} stretched to 0-255 | negative of the sun pixel: {negative[45, 175]}")
+
+panels = [(img, "original"), (crop, "crop [20:80, 140:220]"), (mirror, "flip [:, ::-1]"),
+          (rot, "rotate .T[::-1]"), (wrong, "+80 in uint8: wraps"), (right, "+80, clipped"),
+          (stretched, "contrast stretch"), (negative, "255 - img")]
+fig, axes = plt.subplots(2, 4, figsize=(12, 5))
+for ax, (p, title) in zip(axes.flat, panels):
+    ax.imshow(p, cmap="gray", vmin=0, vmax=255)
+    ax.set_title(f"{title}\n{p.shape}", fontsize=9)
+    ax.axis("off")
+fig.tight_layout()
+```
+
+</Run>
+
+`np.mgrid` gives two arrays the size of the picture, `y` holding each pixel's row number and `x` its column number, so a formula in `x` and `y` computes a value for every pixel at once. The sky is a brightness that grows with `y`. The sun is a mask: the pixels whose distance from the point (175, 45) is less than 18. The hills use a ridge line, one height per column from two sine waves, and the mask `y > ridge` selects every pixel below it, filled with a slowly darkening ground. A triangle of rock is one more mask, and some random noise makes it look like a photo. Clipping to 0 to 255 and converting to `uint8` gives a real 8-bit image, 38,400 bytes.
+
+The edits after that are slices, which is how image libraries implement them. A crop is a rectangle, `img[20:80, 140:220]`. A step of −1 flips, along the columns for a mirror image and along the rows for upside down, and a step of 4 keeps every fourth pixel to make a small version. A transpose followed by a vertical flip rotates by 90°, and it matches `np.rot90` exactly. All five are views: no pixels were copied.
+
+Brightening shows overflow on a real picture. Adding 80 in `uint8` turns the sun's 245 into 69, because 325 wraps round to 325 − 256, so the brightest parts of the picture turn dark. Converting to `int16` first, adding, clipping and converting back gives 255, as intended. The contrast stretch maps the 2nd percentile to black and the 98th to white, and `255 - img` is a negative. The eight panels show each result with its shape; `vmin=0, vmax=255` keeps matplotlib from rescaling the brightness of each panel, so the panels can be compared honestly.
+## Check yourself
+
+<div class="quiz" data-q="numpyArrays"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>A checkerboard and a frame, with slices only
+
+Make an 8 × 8 checkerboard of 0s and 1s, with 0 in the top-left corner, using no loops and no formula: start from zeros and use two assignments to stepped slices. Check it against the rule that a square is 1 when its row plus its column is odd, using `np.indices`. Then make a 6 × 10 grid of zeros with a border of 1s, and fill the inside of the frame with 5s through a slice. Does the frame change?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# A checkerboard: start from zeros and set every other square with two stepped slices
+board = np.zeros((8, 8), dtype=np.int64)
+board[::2, 1::2] = 1          # even rows, odd columns
+board[1::2, ::2] = 1          # odd rows, even columns
+print(board)
+
+# Check it against a formula: a square is 1 when row + column is odd
+rows, cols = np.indices(board.shape)
+print("matches (row + col) % 2:", np.array_equal(board, (rows + cols) % 2))
+
+# A frame: ones round the edge of a 6 x 10 grid, using fancy indexes for the first and last row and column
+frame = np.zeros((6, 10), dtype=np.int64)
+frame[[0, -1]] = 1
+frame[:, [0, -1]] = 1
+print(frame)
+print("ones in the frame:", frame.sum(), "= 2 * 10 + 2 * (6 - 2)")
+
+# The inside of the frame is a view; filling it changes the frame
+inside = frame[1:-1, 1:-1]
+inside[:] = 5
+print("inside shape", inside.shape, "| frame row 2 now:", frame[2])
+```
+
+The two slices `[::2, 1::2]` and `[1::2, ::2]` pick the odd columns of the even rows and the even columns of the odd rows, exactly the squares where row plus column is odd, and `np.indices` confirms it by giving the row and column number of every position. The frame uses lists of positions, `[0, -1]`, to set the first and last row, then the first and last column; the corners are set twice, which is why the count is 28 and not 32. `frame[1:-1, 1:-1]` is the inside, a 4 × 8 view, and `inside[:] = 5` writes 5 into every element of it, which changes `frame`. Writing `inside = 5` instead would only make the name `inside` refer to the number 5 and change nothing, which is a common slip: `[:]` on the left means "into this array".
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Find the sun with masks
+
+Cell 8 drew the sun as a bright disc, but suppose you did not know where. Using the picture `img` from cell 8 and masks only, find the pixels brighter than 230, their bounding box, their centre and the radius of a disc with the same area. Mark the box in black on a copy of the picture and check the original is unchanged. Last, find what share of the hills is darker than 50.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Find the sun in the picture from cell 8 using only masks
+bright = img > 230
+print("bright pixels:", bright.sum())
+
+rows, cols = np.nonzero(bright)               # the row and column of every bright pixel
+top, bottom = rows.min(), rows.max()
+left, right = cols.min(), cols.max()
+print(f"bounding box: rows {top}-{bottom}, columns {left}-{right}")
+
+centre_row, centre_col = rows.mean(), cols.mean()
+radius = np.sqrt(bright.sum() / np.pi)        # a disc of area A has radius sqrt(A / pi)
+print(f"centre ({centre_col:.1f}, {centre_row:.1f}), radius {radius:.1f}  (drawn at (175, 45), radius 18)")
+
+# Mark the box on a copy of the picture: two rows and two columns set to black
+boxed = img.copy()
+boxed[[top, bottom], left:right + 1] = 0
+boxed[top:bottom + 1, [left, right]] = 0
+print("the original is unchanged:", img[top, left], "| the copy:", boxed[top, left])
+
+# What share of the hills is dark rock (below 50)?
+hills = np.arange(img.shape[0])[:, None] > 105 + 18 * np.sin(np.arange(img.shape[1]) / 23) + 9 * np.sin(np.arange(img.shape[1]) / 7 + 1)
+print(f"hill pixels: {hills.sum()}, of which dark: {(hills & (img < 50)).sum()} ({(hills & (img < 50)).sum() / hills.sum():.1%})")
+```
+
+The mask finds 1,005 bright pixels. `np.nonzero` turns it into the row and column of each one, so the bounding box is their minimum and maximum, rows 28 to 62 and columns 158 to 192, and the centre is their mean, (175.0, 45.0), exactly where the sun was drawn. A disc of area $A$ has radius $\sqrt{A / \pi}$, which gives 17.9 against the 18 used to draw it; the small gap is because a disc made of whole pixels is not a perfect circle. Drawing the box uses fancy indexes for two rows and two columns at once, on a `copy()`, so the original picture keeps its value. For the hills, the mask is rebuilt from the ridge formula with broadcasting, a column of row numbers compared with a row of ridge heights, which lesson T3 explains. About 3% of the hill pixels are darker than 50: the rock, plus a few dark specks of noise. This is the core of classical image processing, thresholding a picture into a mask and measuring the regions it finds, and it is still how many medical and industrial images are analysed.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>The function that changed its caller's data
+
+`centre_columns_buggy` is meant to return the first 100 rows of a dataset with each column's mean subtracted, a common step before training a model. Run it on a 500 × 3 array and print the first few values of the caller's array before and after. What went wrong, and why? Fix it, check the fix with `np.shares_memory`, and find a way to make NumPy refuse the buggy version outright.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def centre_columns_buggy(X):
+    """Subtract each column's mean from the first 100 rows (in place, by mistake)."""
+    part = X[:100]                # a view of the caller's array
+    part -= part.mean(axis=0)     # -= writes into that memory
+    return part
+
+def centre_columns(X):
+    """The same, returning a new array and leaving X alone."""
+    part = X[:100]
+    return part - part.mean(axis=0)   # - makes a new array
+
+rng = np.random.default_rng(3)
+data = rng.normal(50, 10, size=(500, 3))
+before = data[:3, 0].copy()
+
+out = centre_columns_buggy(data)
+print("buggy: first values before", before.round(2), "after", data[:3, 0].round(2))
+print("       result shares memory with data:", np.shares_memory(out, data))
+
+data = rng.normal(50, 10, size=(500, 3))
+before = data[:3, 0].copy()
+out = centre_columns(data)
+print("fixed: first values before", before.round(2), "after", data[:3, 0].round(2))
+print("       result shares memory with data:", np.shares_memory(out, data),
+      "| column means of the result:", out.mean(axis=0).round(12) + 0)
+
+# A safety net: mark an array read-only, and any attempt to change it in place fails
+data.flags.writeable = False
+try:
+    centre_columns_buggy(data)
+except ValueError as e:
+    print("read-only data:", e)
+```
+
+The buggy version changed the caller's data: the first values dropped from about 70, 44 and 30 to about 20, −6 and −20. `X[:100]` is a view, and `-=` subtracts **in place**, writing into the memory that view shares with `data`, so the caller's first 100 rows are now centred and nobody asked for it. The returned array also shares memory with `data`, so later changes to either would show in both. The fixed version uses `part - part.mean(axis=0)`, which builds a new array: `data` is untouched, the result owns its memory, and its column means are 0, as intended. Setting `data.flags.writeable = False` turns the silent change into an immediate error, a useful guard for arrays that must never change, such as a test set or a model's input. Libraries do the same: scikit-learn's transformers return new arrays by default, and PyTorch marks in-place operations with a trailing underscore, such as `add_`, so that you can see them.
+
+</details>
+</div>
+
+## Summary
+
+- An **ndarray** is a header, with a **dtype**, a **shape** and **strides**, over one block of memory. Every element has the same type, which makes whole-array arithmetic run in C, typically 10 to 100 times faster than a Python loop, with a fraction of the memory.
+- Make arrays with `np.array`, `zeros`, `ones`, `full`, `arange`, `linspace` and `eye`, and random numbers with a seeded generator, `np.random.default_rng(seed)`.
+- Fixed-width types have limits: integers **wrap round** when they overflow, and floats are approximate, about 7 significant digits for `float32` and 16 for `float64`. Mixed types are **promoted**; `astype` converts and copies, cutting floats towards zero.
+- Index with one entry per axis: `m[i, j]`, `m[2]`, `m[:, 0]`, `m[1:3, 2:]`, `m[::-1]`. **Fancy indexing** with lists of positions and **boolean masks** select any elements; combine masks with `&`, `|` and `~`, and find `NaN` with `np.isnan`.
+- Slices, transposes and most reshapes are **views** that share memory; fancy and boolean indexing, `copy`, `flatten` and `astype` make **copies**. Check with `np.shares_memory` or `.base`, and copy before changing an array you did not create.
+- Element $[i, j]$ is at byte $i \cdot s_0 + j \cdot s_1$. Transposing swaps the strides, steps multiply them and reversing negates them, so these cost nothing.
+- `reshape` (with `-1`), `.T`, `transpose`, `None` or `np.newaxis`, `squeeze`, `concatenate`, `stack` and `split` change the shape. Know the conventions: `(n_samples, n_features)` for data, `(H, W, C)` for an image, `(N, C, H, W)` for a PyTorch batch.
