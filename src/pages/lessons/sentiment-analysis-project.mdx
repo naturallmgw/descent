@@ -330,7 +330,7 @@ The same function trains a model **from scratch**: the same shape, but random we
 
 - **Fine-tuned**: 94.1% of our test reviews right, and 94.4% of those that use local slang, against 78.7% before fine-tuning. The model has learned what "cracking" and "naff" mean from about a thousand of our reviews.
 - **Used as it is**: 89.9%, as in cell 4.
-- **From scratch**: 65.7%, far below even the bag of words. A thousand reviews are not enough to learn language and sentiment together.
+- **From scratch**: about 66% (the exact figure moves a little between computers, because a run from random weights is sensitive to rounding), far below even the bag of words. A thousand reviews are not enough to learn language and sentiment together.
 
 The training curves tell the same story. The fine-tuned model starts low, because it already knows most of the task, and its loss keeps falling. The model trained from scratch starts at about 0.69, which is ln 2, the loss of guessing 50/50, and after six passes it has only crept down to about 0.6. The red curve shows why pretraining matters most when labels are few.
 
@@ -619,7 +619,7 @@ The frozen network with a new head reaches 90.2%, much like the model used as it
 - **Stars are noisy labels.** Drop the uncertain middle (3 stars), remove duplicate texts, and expect a ceiling below 100%.
 - **Start with a bag of words**: TF-IDF of words and pairs with logistic regression, tuned by cross-validation inside a pipeline. Here 84.4% from 1,192 reviews in well under a second, with weights you can read.
 - **Slice the test set** with simple patterns (negation, contrast, sarcasm, slang, new products) to see where a model fails. Word counts fail where the order of words carries the meaning.
-- **A transformer classifier** is the D12 network with a new head on the pooled hidden vectors. It needs far more data than our labels; trained from scratch on them it reached only 65.7%.
+- **A transformer classifier** is the D12 network with a new head on the pooled hidden vectors. It needs far more data than our labels; trained from scratch on them it reached only about 66%.
 - **Pretrain, then fine-tune**: a model trained on a large related set brings that knowledge with it. Words it never saw start with random vectors, and larger steps for them let fine-tuning teach them.
 - **Compare on the same data.** Given the public reviews too, the bag of words rose from 84.4% to 92.5%, most of the first gap. The transformer stayed 1.6 points ahead, an interval from -0.5 to +3.7, and well ahead on contrast.
 - **Count the cost**: weights, training (including the offline part), time to score and file size. Choose by the use: the simple model to count, the order-aware one where the hard cases are the ones that matter.
