@@ -1,0 +1,640 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Exploratory data analysis
+module: t8
+meta: About 75 minutes · an EDA checklist; data quality and outliers; kinds of missing data; distributions and skew; rates with confidence intervals; interactions; correlation, confounding and Simpson's paradox; target leakage · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Before you fit a model, you need to know your data: what each column means, what is wrong with it, how the values are spread, and which of them move with the thing you want to predict. Exploratory data analysis (EDA) is that work. It finds the errors that would quietly spoil a model, suggests which features matter, and catches the columns that would make a model look perfect while being useless. This lesson gives a checklist and works through it on a made-up passenger list from a fictional shipwreck, ending with a short written report.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A checklist, a confounder and a leak
+
+<Fig name="t8-eda" wide caption="<b>Left:</b> a checklist for exploring a new dataset. It runs top to bottom, but what you find at any step can send you back to an earlier one. <b>Middle:</b> a confounder. Passengers who boarded at one port survived more often, but that port's passengers were mostly in first class, and class affected survival. Port and survival move together without one causing the other. <b>Right:</b> target leakage. A feature recorded after the outcome, such as a lifeboat number, gives the answer away. A model trained with it looks excellent and fails when it has to predict before the outcome is known."/>
+
+Three ideas carry this lesson:
+
+1. **Check before you trust.** Duplicates, impossible values and gaps are found by looking for them on purpose. Each fix is a decision; write it down.
+2. **Compare with care.** A difference between groups is only interesting if it is larger than chance would give for groups of that size, and if it survives comparing like with like.
+3. **Ask when each value was known.** A feature is only usable if it would be available at the moment a prediction is made. Anything recorded later is a leak.
+
+## <span class="sec-tag">The theory</span>Looking at data with a purpose
+
+### What EDA is for
+
+The statistician John Tukey named **exploratory data analysis** in the 1970s and contrasted it with confirmatory analysis. Exploration is detective work: it looks at the data from many angles to find patterns, problems and questions. It does not prove anything. Its findings are hypotheses, to be tested later on fresh data or by a model evaluated properly.
+
+EDA has four practical jobs before any modelling:
+
+- **Understand** what each row and column is, in the units and categories the data really uses.
+- **Find problems** that would spoil any later result: duplicates, typing errors, impossible values, gaps and inconsistent codes.
+- **Find signal:** which features differ between outcomes, how strongly, and whether they interact.
+- **Find traps:** confounders that create misleading differences, and leaks that would make a model look far better than it is.
+
+### Data quality
+
+**Duplicates.** Rows entered twice inflate counts and, if they end up in both the training and the test data, let a model "remember" answers. Check for exact duplicate rows, and also for a key, such as an ID, that should be unique.
+
+**Impossible and suspicious values.** Some values cannot be right, such as an age of 290 or a negative price. Others are possible but unusual. Two common ways to flag unusual numbers:
+
+| Rule | Flags a value if | Good for |
+|---|---|---|
+| Tukey's fences | below $Q_1 - 1.5\,\text{IQR}$ or above $Q_3 + 1.5\,\text{IQR}$ | any shape; uses quartiles, so outliers do not affect it |
+| z-score | $\lvert x - \bar x \rvert / s > 3$ | roughly normal data; the mean and $s$ are themselves pulled by outliers |
+
+A flagged value is not automatically an error. A first-class fare ten times the median may be correct. The choices are to correct it when the right value is certain, to set it to missing when it is impossible, to keep it, or to cap it, and each choice should be recorded so the analysis can be repeated and questioned.
+
+### Missing data
+
+How data came to be missing decides what you can safely do about it. Statisticians distinguish three cases:
+
+| Kind | Meaning | Example | What it implies |
+|---|---|---|---|
+| missing completely at random (MCAR) | the chance of a gap has nothing to do with any value | a page of a form was lost at random | dropping rows loses data but does not bias results |
+| missing at random (MAR) | the chance depends on other, observed columns | ages were recorded less often in third class | fill in within groups of those columns, such as by class |
+| missing not at random (MNAR) | the chance depends on the missing value itself | people with high incomes skip the income question | no fix from the data alone; think about why and say so |
+
+You can never prove which case holds, but you can test for MAR against MCAR: compare the share missing across groups. If ages are missing four times as often in third class, filling every gap with one overall median would give third-class passengers ages typical of the whole ship. Two habits help: fill in within groups, and add a column that flags which values were filled in, because missingness can itself carry information.
+
+### One variable at a time
+
+For a number, look at its distribution: centre, spread, shape and extreme values. **Skewness** measures asymmetry; prices, incomes and counts often have a long right tail, and a logarithm makes them far more symmetric, which suits many models and plots. For a category, count each level: very rare levels are unreliable on their own and are often merged into an "other" group.
+
+### Features against the target
+
+For a yes-or-no target, the natural summary per group is the **rate**, the share of ones. A rate from a small group is unreliable, so it needs a confidence interval. Each outcome is 0 or 1, so a rate $\hat p$ from $n$ people has standard error $\sqrt{\hat p(1-\hat p)/n}$, and an approximate 95% interval is
+
+$$\hat p \pm 1.96\sqrt{\frac{\hat p\,(1-\hat p)}{n}}.$$
+
+The interval shrinks only with the square root of $n$: four times as many people halves its width. A group of 12 with a rate of 0.42 has an interval from about 0.14 to 0.70, which says almost nothing. Plot rates with their intervals and the count of each group, and do not tell stories about groups too small to support them.
+
+Features also **interact**: the effect of one depends on another. Survival might fall with class much more for women than for men. A pivot table of two features against the target, with the count in each cell, shows this where one-at-a-time tables cannot.
+
+<Callout type="core" title="Under the hood: why the interval has that shape">
+Think of each passenger's outcome as a draw that is 1 with probability $p$ and 0 otherwise. One draw has mean $p$ and variance $p(1-p)$. The rate is the average of $n$ independent draws, so its variance is $p(1-p)/n$ and its standard deviation, the standard error, is the square root of that. By the central limit theorem the average of many draws is close to normally distributed, and 95% of a normal distribution lies within 1.96 standard deviations of its mean. Replacing the unknown $p$ by the observed $\hat p$ gives the formula. It is poor for very small groups or rates near 0 or 1; better intervals, such as the Wilson interval, exist for those cases.
+</Callout>
+
+### Correlation is not causation
+
+The **correlation coefficient**
+
+$$r = \frac{\sum_i (x_i - \bar x)(y_i - \bar y)}{\sqrt{\sum_i (x_i - \bar x)^2}\,\sqrt{\sum_i (y_i - \bar y)^2}}$$
+
+measures how well a straight line describes how two numbers move together, from −1 to 1. With a 0-or-1 variable it still works, and then measures how different the two groups' means are. It misses curved relationships entirely, as a U shape can have $r$ near zero.
+
+Two things can move together without either causing the other when a third, a **confounder**, affects both. In the passenger data, boarding port and survival are related because first-class passengers boarded mostly at one port, and first-class passengers survived more often. The test is to compare like with like: look at the relationship within each level of the suspected confounder. If the difference disappears within every class, class explains it.
+
+Sometimes a relationship even reverses within groups, which is **Simpson's paradox**. A treatment can look worse overall yet better in every hospital, if the hospitals with sicker patients used it more often. One summary of within-group results is **standardisation**: take each group's rate within each level of the confounder, and average them using the same weights for every group,
+
+$$\text{adjusted rate}_g = \sum_k w_k \, \hat p_{g,k},$$
+
+where $w_k$ is the share of the whole population in level $k$. This compares groups as if they had the same make-up. It only adjusts for the confounders you measured; the reliable way to show cause and effect is a randomised experiment, where chance, not a hidden common cause, decides who gets what.
+
+### Target leakage
+
+**Leakage** is information in the training data that would not be available when the model is used. It makes models look better in testing than they can ever be in use. Common forms:
+
+- **Features recorded after the outcome**, such as a lifeboat number for survival, a "days in collections" column for loan default, or a treatment given because of the diagnosis being predicted.
+- **Proxies for the target**, columns computed from it, or updated when it was known.
+- **Preprocessing fitted on all the data**, such as scaling or filling gaps with statistics that include the test rows. Lesson L7 shows how pipelines prevent this.
+- **Duplicates or near-duplicates** shared between training and test data, and time series split at random so the model sees the future.
+
+The warning signs are a model that is suspiciously accurate, a single feature that nearly determines the target, a column whose missingness lines up with the outcome, and features whose meaning or collection date you cannot explain. For every column ask: would I know this value at the moment I need the prediction?
+
+<Callout type="warn" title="Looking at everything finds something">
+If you split the data in fifty ways, a few splits will show striking differences by chance alone. EDA findings are leads, not conclusions: count how many comparisons you made, prefer patterns that are large, consistent and sensible, and confirm them on data you did not explore, for example a held-out test set.
+</Callout>
+
+### The EDA report
+
+The result of EDA is a short document someone else can act on: what the data is, what was wrong and what was done about it, the main patterns with their sizes and uncertainties, the confounders and leaks found, and the decisions for modelling, such as which columns to drop, how to fill gaps and which features to build. The project writes such a report with code, so it can be regenerated whenever the data changes.
+
+## <span class="sec-tag">The code</span>Working through the checklist
+
+The cells follow the checklist on a made-up passenger list for the fictional liner Northwind: 1,200 people, with survival generated from rules that echo patterns seen in real shipwrecks. The file was built with problems for you to find, and the script that made it is in the site's source code, in `tools/data/passengers.py`. Nothing in it describes real people or a real ship.
+
+<Run title="1. First look: what is in the file?">
+
+```python
+import numpy as np
+import pandas as pd
+from pyodide.http import open_url        # fetches a file from this website; on your own computer use
+raw = pd.read_csv(open_url("../../data/passengers.csv"))   # pd.read_csv("passengers.csv")
+
+# Step 1 of the checklist: what is in the file?
+print("shape:", raw.shape)
+print(raw.head(3).to_string())
+print()
+overview = pd.DataFrame({
+    "dtype": raw.dtypes.astype(str),
+    "missing": raw.isna().sum(),
+    "missing %": (100 * raw.isna().mean()).round(1),
+    "unique": raw.nunique(),
+    "example": raw.apply(lambda s: s.dropna().iloc[0]),
+})
+print(overview.to_string())
+print()
+print("exact duplicate rows:", int(raw.duplicated().sum()),
+      "| repeated passenger ids:", int(raw["passenger_id"].duplicated().sum()))
+print("overall survival rate:", round(raw["survived"].mean(), 3))
+```
+
+</Run>
+
+The file has 1,203 rows and 12 columns. The overview table is the first thing worth building for any new dataset: one row per column, with its type, how much is missing, how many distinct values it has and an example. It answers most of the "what is this?" questions at once.
+
+Several things stand out already. `passenger_id` has 1,200 distinct values in 1,203 rows, and there are 3 exact duplicate rows, so three passengers were entered twice. `age` is missing for about a fifth of the rows and `cabin` for nearly four in five. `lifeboat` is stored as text (`object`) because some boats were named with letters as well as numbers. `body_no` is missing for 94% of rows, which is natural for a column that only exists for some people, but its name already raises a question: when was it recorded? Keep that question for step 7.
+
+The overall survival rate, 0.394, is the baseline every later group is compared with.
+
+<Run title="2. Data quality: duplicates, odd values and gaps">
+
+```python
+import matplotlib.pyplot as plt
+
+# Step 2: is the data correct? Duplicates first
+df = raw.drop_duplicates().copy()
+assert df["passenger_id"].is_unique
+print("rows after removing duplicates:", len(df))
+
+# Impossible or suspicious values
+print(df[["age", "fare", "sibsp", "parch"]].describe().round(1).to_string())
+q1, q3 = df["age"].quantile([0.25, 0.75])
+fence = q3 + 1.5 * (q3 - q1)
+print(f"\nage: upper Tukey fence {fence:.1f}; values above it:", sorted(df.loc[df["age"] > fence, "age"].tolist()))
+z = (df["fare"] - df["fare"].mean()) / df["fare"].std()
+print("fares more than 3 standard deviations above the mean:", int((z > 3).sum()),
+      "| all in first class:", bool((df.loc[z > 3, "pclass"] == 1).all()))
+print("fares of exactly 0:", int((df["fare"] == 0).sum()))
+
+# 290 is almost certainly 29.0 typed wrongly, but we cannot know: mark it missing and record the decision
+df.loc[df["age"] > 120, "age"] = np.nan
+log = ["age 290 set to missing (impossible value)"]
+
+# Is the missingness random? Compare it across groups
+miss = df.assign(age_missing=df["age"].isna())
+print("\nshare of ages missing, by class:", miss.groupby("pclass")["age_missing"].mean().round(2).to_dict())
+print("share of cabins missing, by class:", df["cabin"].isna().groupby(df["pclass"]).mean().round(2).to_dict())
+
+fig, ax = plt.subplots(figsize=(9, 3.2))
+order = df.sort_values(["pclass", "passenger_id"])
+ax.imshow(order[["age", "cabin", "embarked", "lifeboat", "body_no"]].isna().T.to_numpy(),
+          aspect="auto", cmap="Greys", interpolation="nearest")
+ax.set_yticks(range(5), ["age", "cabin", "embarked", "lifeboat", "body_no"])
+bounds = order["pclass"].to_numpy()
+for k in (1, 2):
+    ax.axvline(np.searchsorted(bounds, k + 1) - 0.5, color="tab:red", lw=1.5)
+ax.set_xlabel("passengers, sorted by class (1st | 2nd | 3rd); black = missing")
+ax.set_title("Where the gaps are")
+fig.tight_layout()
+```
+
+</Run>
+
+After removing the three duplicates the `assert` confirms that every passenger id is now unique. Checks like this are cheap and stop a notebook from quietly running on bad data later.
+
+`describe` shows a maximum age of 290. Tukey's upper fence for age is 72.5, and three values lie above it: two passengers aged 73, which are unusual but believable, and the 290, which is impossible. It may be 29.0 with a slipped decimal point, but guessing would invent data, so it is set to missing and the decision goes into a `log` list. Fares are a different case: 33 fares are more than three standard deviations above the mean, but every one of them is first class, so they are expensive tickets, not errors. Eight fares are exactly 0, which could be crew, guests or missing values written as zero; worth asking whoever made the data.
+
+The two missingness lines are the important ones. Ages are missing for 4% of first-class passengers and 31% of third-class ones, and cabins for 22% against 98%. The gaps depend on class, so they are not missing completely at random. The picture shows the same thing: black marks, which are gaps, crowd into the third-class section on the right. `lifeboat` and `body_no` have gaps that do not follow class in the same way; step 7 shows what they follow instead.
+
+<Run title="3. One variable at a time">
+
+```python
+df["family"] = df["sibsp"] + df["parch"]
+fig, axes = plt.subplots(2, 3, figsize=(13, 7))
+
+a = axes[0, 0]
+a.hist(df["age"].dropna(), bins=range(0, 80, 4), color="tab:blue", alpha=0.8)
+a.set(title="age (missing values left out)", xlabel="years")
+
+a = axes[0, 1]
+a.hist(df["fare"], bins=40, color="tab:orange", alpha=0.8)
+a.set(title="fare: strongly skewed", xlabel="fare")
+
+a = axes[0, 2]
+a.hist(np.log10(df.loc[df["fare"] > 0, "fare"]), bins=30, color="tab:orange", alpha=0.8)
+a.set(title="log10 of fare: much less skewed", xlabel="log10(fare)")
+
+for a, col in zip(axes[1], ["pclass", "embarked", "family"]):
+    counts = df[col].value_counts(dropna=False).sort_index()
+    a.bar(counts.index.astype(str), counts.values, color="tab:gray")
+    a.set(title=f"{col}: counts")
+fig.tight_layout()
+
+print("skewness: age", round(df["age"].skew(), 2), "| fare", round(df["fare"].skew(), 2),
+      "| log10 fare", round(np.log10(df.loc[df["fare"] > 0, "fare"]).skew(), 2))
+print("median fare by class:", df.groupby("pclass")["fare"].median().round(1).to_dict())
+print("children under 13:", int((df["age"] < 13).sum()), "| oldest:", df["age"].max())
+print("family size counts:", df["family"].value_counts().sort_index().to_dict())
+print("ports:", df["embarked"].value_counts(dropna=False).to_dict())
+```
+
+</Run>
+
+Ages have a fairly symmetric shape, with skewness 0.16, and a bump of children at the left. Fares are very skewed, 2.45, because a few first-class tickets cost far more than the rest; after taking `log10` the skewness falls to 0.63 and the histogram shows three overlapping humps, one for each class, which the median fares by class confirm (78.4, 22.1 and 8.7). The eight zero fares had to be left out of the log, because the log of 0 is undefined; `np.log1p`, which computes $\log(1 + x)$, is the usual way round that and appears in later cells.
+
+The bar charts count each category. Most passengers travelled alone or with one relative; only a few had six or more, so any rate for those groups will be unreliable. Two passengers have no port recorded, which `value_counts(dropna=False)` reveals and the default `value_counts` would have hidden.
+
+<Run title="4. Each feature against the target">
+
+```python
+def rate_table(data, col):
+    """Survival rate per group, with a 95% confidence interval (normal approximation)."""
+    g = data.groupby(col, observed=True)["survived"].agg(["mean", "size"])
+    se = np.sqrt(g["mean"] * (1 - g["mean"]) / g["size"])
+    return g.assign(low=g["mean"] - 1.96 * se, high=g["mean"] + 1.96 * se).round(3)
+
+df["age_band"] = pd.cut(df["age"], [0, 12, 18, 30, 45, 60, 80],
+                        labels=["0–12", "13–18", "19–30", "31–45", "46–60", "61+"])
+tables = {c: rate_table(df, c) for c in ["sex", "pclass", "embarked", "age_band"]}
+for c, t in tables.items():
+    print(t.to_string(), end="\n\n")
+
+fig, axes = plt.subplots(1, 4, figsize=(14, 3.6), sharey=True)
+for a, (c, t) in zip(axes, tables.items()):
+    x = t.index.astype(str)
+    a.bar(x, t["mean"], color="tab:blue", alpha=0.75)
+    a.errorbar(x, t["mean"], yerr=[t["mean"] - t["low"], t["high"] - t["mean"]], fmt="none", color="black", capsize=3)
+    a.axhline(df["survived"].mean(), color="grey", ls=":")
+    a.set_title(f"by {c}")
+    a.tick_params(axis="x", rotation=30)
+axes[0].set_ylabel("survival rate")
+axes[0].set_ylim(0, 1)
+fig.tight_layout()
+```
+
+</Run>
+
+`rate_table` returns the survival rate for each group with a 95% confidence interval from the formula in the theory. The gap between women (0.702) and men (0.228) is enormous: their intervals are nowhere near each other. Class also matters: 0.476 in first class against 0.359 in third, with intervals that do not overlap.
+
+The port and age tables need more care. Carrow's rate is 0.428 and Queensmouth's 0.356, but their intervals overlap widely. The age bands jump around, with 19–30 at 0.300 and 31–45 at 0.435, and the oldest band has only 12 people, so its interval runs from 0.14 to 0.70 and tells you almost nothing. In the plots the error bars make this visible at a glance: a tall bar with a long whisker is a weak finding.
+
+`groupby(..., observed=True)` keeps only categories that actually appear, which matters for columns made by `pd.cut`, whose categories are fixed in advance.
+
+<Run title="5. Two features at once: interactions">
+
+```python
+pt = df.pivot_table(index="pclass", columns="sex", values="survived", aggfunc=["mean", "size"])
+print("survival by class and sex:")
+print(pt.round(2).to_string())
+
+children = df[df["age"] < 13]
+print("\nchildren under 13, survival by class:", children.groupby("pclass")["survived"].mean().round(2).to_dict(),
+      "| counts:", children["pclass"].value_counts().sort_index().to_dict())
+
+fam = df.assign(family=df["family"].clip(upper=5)).groupby("family")["survived"].agg(["mean", "size"])
+print("survival by family size (5 means 5 or more):", fam["mean"].round(2).to_dict())
+
+fig, axes = plt.subplots(1, 3, figsize=(14, 4))
+a = axes[0]
+m = pt["mean"]
+im = a.imshow(m, cmap="RdBu", vmin=0, vmax=1)
+a.set_xticks(range(2), m.columns)
+a.set_yticks(range(3), ["1st", "2nd", "3rd"])
+for i in range(3):
+    for j in range(2):
+        a.text(j, i, f"{m.iat[i, j]:.2f}\n(n={pt['size'].iat[i, j]})", ha="center", va="center", fontsize=9)
+fig.colorbar(im, ax=a, label="survival rate")
+a.set_title("class × sex")
+
+a = axes[1]
+for s, c in [("female", "tab:red"), ("male", "tab:blue")]:
+    part = df[df["sex"] == s]
+    r = part.groupby("age_band", observed=True)["survived"].mean()
+    a.plot(r.index.astype(str), r.values, "o-", color=c, label=s)
+a.set(title="age band × sex", ylabel="survival rate", ylim=(0, 1))
+a.legend(frameon=False)
+
+a = axes[2]
+a.bar(fam.index.astype(str), fam["mean"], color="tab:green", alpha=0.75)
+for x, (rate, size) in enumerate(zip(fam["mean"], fam["size"])):
+    a.text(x, rate + 0.02, f"n={size}", ha="center", fontsize=8)
+a.set(title="family size on board", xlabel="relatives (5 = 5 or more)", ylim=(0, 1))
+fig.tight_layout()
+```
+
+</Run>
+
+The class-by-sex table shows something the one-at-a-time tables could not. For women, survival falls steadily with class: 0.86, 0.80, then 0.61. For men the pattern is different: first class did best, 0.30, but second class (0.18) did no better than third (0.21). The effect of class depends on sex, which is what an interaction is. A model that adds a "class effect" to a "sex effect" will miss this; a tree, or a linear model with a product feature, can capture it.
+
+The counts printed beside the rates matter as much as the rates: 83 women in first class against 427 men in third.
+
+Children under 13 survived at about the same rate in second and third class, 0.54 and 0.55, and a little more in first, though only 22 children travelled first class. Family size has a clear shape: people with one to three relatives on board did slightly better than those alone, and families of four or more did much worse (0.12 and 0.22). The middle plot also shows a female 61+ point at 1.0, which comes from a handful of women and should be ignored.
+
+<Run title="6. Correlation, confounding and Simpson's paradox">
+
+```python
+# Passengers from Carrow survived more often. Did boarding at Carrow help?
+print("survival by port:", df.groupby("embarked")["survived"].mean().round(3).to_dict())
+print("\nclass mix of each port (row shares):")
+print(pd.crosstab(df["embarked"], df["pclass"], normalize="index").round(2).to_string())
+print("\nsurvival by port, within each class:")
+within = df.pivot_table(index="pclass", columns="embarked", values="survived", aggfunc="mean").round(2)
+print(within.to_string())
+
+# Standardise: what would each port's rate be if it had the overall class mix?
+mix = df["pclass"].value_counts(normalize=True).sort_index()
+adjusted = (df.groupby(["embarked", "pclass"])["survived"].mean().unstack() * mix).sum(axis=1)
+print("\nclass-adjusted survival by port:", adjusted.round(3).to_dict())
+
+# A numeric correlation table: what moves with survival?
+num = df.assign(female=(df["sex"] == "female").astype(int), has_cabin=df["cabin"].notna().astype(int),
+                log_fare=np.log1p(df["fare"]))
+corr = num[["survived", "female", "pclass", "age", "log_fare", "has_cabin", "family"]].corr()["survived"].drop("survived")
+print("\ncorrelation with survival:", corr.round(2).sort_values().to_dict())
+print("correlation of has_cabin with pclass:", round(num["has_cabin"].corr(num["pclass"]), 2))
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
+raw_rate = df.groupby("embarked")["survived"].mean()
+axes[0].bar(raw_rate.index, raw_rate.values, color="tab:purple", alpha=0.75, label="raw")
+axes[0].plot(adjusted.index, adjusted.values, "D", color="black", label="adjusted for class")
+axes[0].set(ylim=(0, 0.6), title="Survival by port", ylabel="survival rate")
+axes[0].legend(frameon=False)
+within.T.plot(kind="bar", ax=axes[1], rot=0, color=["tab:blue", "tab:orange", "tab:green"])
+axes[1].set(title="Within each class, Carrow has no advantage", ylabel="survival rate", ylim=(0, 0.8))
+axes[1].legend(title="class", frameon=False, ncol=3, loc="upper center")
+fig.tight_layout()
+```
+
+</Run>
+
+This cell tests the port finding from step 4. The class mix is very different by port: two-thirds of Carrow's passengers travelled first class, but most of Port Ellis's and Queensmouth's travelled third. Since first class survived more often, Carrow's high raw rate could be entirely about class.
+
+Within each class the advantage goes away. In first and second class, Port Ellis passengers actually did better than Carrow's; in third class all three ports are at about 0.36. The class-adjusted rates, computed with the standardisation formula from the theory, reverse the order of the two biggest ports: Port Ellis 0.406, Carrow 0.385. That is Simpson's paradox in a small form. Because this dataset is made up, we know the truth: the rules that generated survival never used the port at all, so every remaining difference between ports is chance.
+
+The correlation table is a quick ranking of numeric signals. Being female has by far the strongest correlation with survival, 0.46. The others are small, and `has_cabin` has a correlation of −0.69 with class, so it mostly repeats what class already says: two features that carry the same information should not both be read as separate effects.
+
+`within.T.plot(kind="bar", ax=...)` is pandas' own plotting, which calls matplotlib and draws onto the Axes you hand it.
+
+<Run title="7. Hunting for target leakage">
+
+```python
+from sklearn.model_selection import cross_val_score
+from sklearn.tree import DecisionTreeClassifier
+
+# Warning sign 1: a feature that almost determines the target on its own
+print("lifeboat recorded vs survived:")
+print(pd.crosstab(df["lifeboat"].notna(), df["survived"]).to_string())
+print("\nbody number recorded vs survived:")
+print(pd.crosstab(df["body_no"].notna(), df["survived"]).to_string())
+
+# Warning sign 2: a model that is too good to be true
+def features(data, leaky):
+    X = pd.DataFrame({"female": (data["sex"] == "female").astype(int), "pclass": data["pclass"],
+                      "age": data["age"].fillna(data["age"].median()), "family": data["family"],
+                      "log_fare": np.log1p(data["fare"])})
+    if leaky:
+        X["in_lifeboat"] = data["lifeboat"].notna().astype(int)
+        X["body_found"] = data["body_no"].notna().astype(int)
+    return X
+
+y = df["survived"]
+tree = DecisionTreeClassifier(max_depth=4, random_state=0)
+for leaky in (True, False):
+    acc = cross_val_score(tree, features(df, leaky), y, cv=5).mean()
+    print(f"\n5-fold accuracy {'with' if leaky else 'without'} lifeboat and body_no: {acc:.3f}")
+print("accuracy of always guessing 'died':", round(1 - y.mean(), 3))
+
+# Warning sign 3: an ID or row order that predicts the target
+print("\ncorrelation of passenger_id with survival:", round(df["passenger_id"].corr(df["survived"]), 3))
+tree.fit(features(df, True), y)
+imp = pd.Series(tree.feature_importances_, index=features(df, True).columns).sort_values(ascending=False)
+print("what the leaky tree relies on:", imp.round(2).to_dict())
+```
+
+</Run>
+
+Two columns nearly determine the outcome. Of the 454 passengers with a lifeboat recorded, 445 survived; of the 77 with a body number, none did. Both columns were filled in after the sinking, from the boats and from the recovery of bodies. At the moment a prediction would matter, before the voyage, neither exists.
+
+The cross-validated decision tree shows how much damage such columns do. With them it scores 0.967 accuracy; without them 0.728, against 0.606 for always guessing "died". The 0.967 is not a better model; it is a model that reads the answer. Its feature importances show it leaning almost entirely on `in_lifeboat`, at 0.98. A single feature carrying nearly all the importance is one of the strongest warning signs there is.
+
+The passenger id has a correlation of 0.008 with survival, which is what an id should have. If ids or row order had predicted the target, for example because the file was sorted by outcome, that would be leakage too.
+
+This cell fills missing ages with the median of the whole dataset before cross-validation, which strictly speaking lets each test fold influence its own preprocessing. The effect here is tiny, but lesson L7 shows how a pipeline avoids it properly.
+
+<Run title="8. Project: the EDA report">
+
+```python
+# Project: the EDA report. One table, one page of plots and a written list of findings.
+report = pd.DataFrame({
+    "type": df.drop(columns=["age_band"]).dtypes.astype(str),
+    "missing %": (100 * df.drop(columns=["age_band"]).isna().mean()).round(1),
+    "unique": df.drop(columns=["age_band"]).nunique(),
+})
+report["role"] = report.index.map({"passenger_id": "identifier", "survived": "target",
+                                   "lifeboat": "LEAK: recorded after", "body_no": "LEAK: recorded after"}).fillna("feature")
+print(report.to_string(), end="\n\n")
+
+fig, ax = plt.subplot_mosaic([["sex", "class", "age"], ["fare", "family", "gaps"]], figsize=(14, 8), layout="constrained")
+fig.suptitle(f"Northwind passengers (made up): {len(df)} people, {df['survived'].mean():.0%} survived", fontsize=14, weight="bold")
+for key, col in [("sex", "sex"), ("class", "pclass")]:
+    r = df.groupby(col)["survived"].mean()
+    ax[key].bar(r.index.astype(str), r.values, color="tab:blue", alpha=0.75)
+    ax[key].set(title=f"survival by {col}", ylim=(0, 1))
+for s, c in [(1, "tab:green"), (0, "tab:red")]:
+    ax["age"].hist(df.loc[df["survived"] == s, "age"].dropna(), bins=range(0, 80, 5), alpha=0.5, color=c,
+                   label="survived" if s else "died")
+ax["age"].set(title="age by outcome", xlabel="years")
+ax["age"].legend(frameon=False)
+ax["fare"].boxplot([np.log10(df.loc[(df["pclass"] == k) & (df["fare"] > 0), "fare"]) for k in (1, 2, 3)])
+ax["fare"].set_xticks([1, 2, 3], ["1st", "2nd", "3rd"])
+ax["fare"].set(title="log10 fare by class")
+ax["family"].bar(fam.index.astype(str), fam["mean"], color="tab:green", alpha=0.75)
+ax["family"].set(title="survival by family size", ylim=(0, 1))
+gaps = report["missing %"][report["missing %"] > 0].sort_values()
+ax["gaps"].barh(gaps.index, gaps.values, color=["tab:red" if "LEAK" in report.loc[i, "role"] else "tab:gray" for i in gaps.index])
+ax["gaps"].set(title="missing values, %  (red: leaky columns)", xlim=(0, 100))
+
+f, m_ = pt["mean"]["female"], pt["mean"]["male"]
+findings = [
+    f"Data: {len(raw)} rows, {len(raw) - len(df)} exact duplicates removed; one impossible age (290) set to missing.",
+    f"Target: {df['survived'].mean():.1%} survived, so a model must beat {1 - df['survived'].mean():.1%} accuracy to be useful.",
+    f"Sex is the strongest single factor: {df.loc[df['sex'] == 'female', 'survived'].mean():.0%} of women survived, "
+    f"{df.loc[df['sex'] == 'male', 'survived'].mean():.0%} of men.",
+    f"Class matters within each sex: women's survival falls from {f[1]:.0%} in 1st class to {f[3]:.0%} in 3rd; "
+    f"men in 1st class ({m_[1]:.0%}) did better than men in 2nd and 3rd ({m_[2]:.0%}, {m_[3]:.0%}).",
+    f"Children under 13 survived {df.loc[df['age'] < 13, 'survived'].mean():.0%} of the time; families of 4 or more relatives did badly.",
+    "Port of boarding shows a raw difference that mostly disappears within each class: a confounder, not a cause.",
+    f"Age is missing for {df['age'].isna().mean():.0%} of passengers, mostly in 3rd class, so filling with one overall median would be biased.",
+    "Cabin is missing for most 2nd and 3rd class passengers; 'has a cabin' mostly repeats the class.",
+    "lifeboat and body_no were recorded after the sinking and nearly determine the outcome: drop them before modelling.",
+]
+print("Findings:")
+for i, line in enumerate(findings, 1):
+    print(f"{i}. {line}")
+```
+
+</Run>
+
+The report has three parts. The column table gives each column a role, `identifier`, `target`, `feature` or `LEAK`, which turns the exploration into decisions a modelling step can follow. Note that `age` now shows 20.6% missing rather than 20.5%: the table is built after the 290 was set to missing and the duplicates removed.
+
+The one-page dashboard puts the main patterns side by side, with the leaky columns marked in red in the missing-values panel. `plt.subplot_mosaic` with `layout="constrained"` lays the six panels out by name, as in lesson T7.
+
+The findings are printed from the data, with every number computed, not typed, so the report stays right if the data changes. Each finding says how large the effect is, and the last three are decisions: fill age within class, treat cabin as nearly the same as class, and drop the two leaky columns. That is the hand-over to the modelling lessons.
+## Check yourself
+
+<div class="quiz" data-q="eda"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Is a missing age itself informative?
+
+Compare the survival of passengers whose age is known with those whose age is missing, first overall and then within each class. Decide whether the gap is about missing ages or about class, then fill the gaps with the median age of each class rather than one overall median.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+import pandas as pd
+from pyodide.http import open_url
+df = pd.read_csv(open_url("../../data/passengers.csv")).drop_duplicates()
+df.loc[df["age"] > 120, "age"] = np.nan
+
+df["age_known"] = df["age"].notna()
+print("share with age missing:", round(1 - df["age_known"].mean(), 3))
+print("\nsurvival, age known vs missing, overall:")
+print(df.groupby("age_known")["survived"].agg(["mean", "size"]).round(3).to_string())
+print("\nwithin each class:")
+print(df.pivot_table(index="pclass", columns="age_known", values="survived", aggfunc=["mean", "size"]).round(2).to_string())
+
+# One way to keep the information: fill within class, and keep a flag
+df["age_filled"] = df["age"].fillna(df.groupby("pclass")["age"].transform("median"))
+print("\nmedian age used for filling, by class:", df.groupby("pclass")["age"].median().to_dict())
+print("overall median, for comparison:", df["age"].median())
+```
+
+Overall, passengers with a missing age survived a little less often, 0.372 against 0.400. Within each class the picture changes: in third class, where 205 of the 247 missing ages are, both groups survived at 0.36. The overall gap is mostly a class effect, because missing ages are concentrated in third class, which is the MAR pattern from the theory. The first-class row has only 10 passengers with a missing age, too few to read anything into. In this dataset the missingness adds little beyond class, but that has to be checked, not assumed: in real data, a missing value often does carry information, for example when ages were recorded mostly for survivors. Filling within class uses 36 years for first class and 22 for third, where one overall median would have given everyone 28. Keeping the `age_known` flag as a feature lets a model use the missingness if it does matter.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>A leak detector
+
+Write a function that trains a small decision tree on each column alone, using its coded value and whether it is missing, and reports the cross-validated accuracy. Flag columns that are suspiciously accurate. Then add a second check for columns with gaps: when the column has a value, how fixed is the outcome? Does each check find both leaky columns?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+import pandas as pd
+from pyodide.http import open_url
+from sklearn.model_selection import cross_val_score
+from sklearn.tree import DecisionTreeClassifier
+
+df = pd.read_csv(open_url("../../data/passengers.csv")).drop_duplicates()
+y = df["survived"]
+baseline = max(y.mean(), 1 - y.mean())
+
+def screen(data, target, cv=5):
+    """Cross-validated accuracy of a small tree trained on each column alone,
+    using the value (coded) and whether it is missing."""
+    rows = []
+    for col in data.columns.drop(target.name):
+        s = data[col]
+        code = s.astype("category").cat.codes if s.dtype == object else s.fillna(-1)
+        X = pd.DataFrame({"value": code, "missing": s.isna().astype(int)})
+        acc = cross_val_score(DecisionTreeClassifier(max_depth=3, random_state=0), X, target, cv=cv).mean()
+        rows.append((col, round(acc, 3), round(acc - baseline, 3)))
+    return pd.DataFrame(rows, columns=["column", "accuracy", "gain over baseline"]).set_index("column").sort_values("accuracy", ascending=False)
+
+table = screen(df, y)
+print(f"baseline (always the commoner outcome): {baseline:.3f}")
+print(table.to_string())
+print("\nsuspicious (accuracy above 0.9):", table.index[table["accuracy"] > 0.9].tolist())
+
+# A second check: when a sometimes-missing column has a value, is the outcome nearly fixed?
+rows = []
+for col in df.columns[df.isna().any()]:
+    s = y[df[col].notna()]
+    rows.append((col, len(s), round(s.mean(), 3)))
+present = pd.DataFrame(rows, columns=["column", "rows with a value", "survival among them"]).set_index("column")
+print()
+print(present.to_string())
+```
+
+The accuracy screen catches `lifeboat` at once: 0.977 on its own, far above the 0.606 baseline and well above `sex`, the best honest feature at 0.747. It misses `body_no` completely, because a body number only ever points to "died", which is what the baseline already predicts, so it cannot change any predictions and cannot raise the accuracy. The second check catches it: among the 77 passengers with a body number the survival rate is exactly 0, and among those with a lifeboat it is 0.980. No honest feature fixes the outcome so completely. The lesson is that one test is not enough: accuracy hides a feature that is perfect for the minority of rows, so also look at how pure the outcome is where a value is present, and above all ask when each column was recorded. Note too that `pclass` scores below the baseline on its own, even though class matters: in every class most passengers died, so a tree that uses only class still predicts "died" for everyone, and the cross-validation noise does the rest.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>A permutation test for the port difference
+
+Carrow passengers survived more often than Queensmouth passengers. Using only those two ports, test whether the difference could be chance by shuffling the port labels 5,000 times. Then repeat the test comparing like with like: compute the gap within each class and shuffle the labels only within each class.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+import pandas as pd
+from pyodide.http import open_url
+import matplotlib.pyplot as plt
+
+df = pd.read_csv(open_url("../../data/passengers.csv")).drop_duplicates()
+d = df[df["embarked"].isin(["Carrow", "Queensmouth"])].reset_index(drop=True)
+is_c = (d["embarked"] == "Carrow").to_numpy()
+surv = d["survived"].to_numpy()
+pclass = d["pclass"].to_numpy()
+
+def gap(labels):
+    return surv[labels].mean() - surv[~labels].mean()
+
+def within_gap(labels):
+    # class-standardised difference, weighting each class by its share of these passengers
+    total = 0.0
+    for k in (1, 2, 3):
+        m = pclass == k
+        total += m.mean() * (surv[m & labels].mean() - surv[m & ~labels].mean())
+    return total
+
+rng = np.random.default_rng(0)
+obs, obs_w = gap(is_c), within_gap(is_c)
+plain, strat = [], []
+for _ in range(5000):
+    plain.append(gap(rng.permutation(is_c)))                   # shuffle port labels across everyone
+    shuffled = is_c.copy()
+    for k in (1, 2, 3):                                        # shuffle only within each class
+        m = np.flatnonzero(pclass == k)
+        shuffled[m] = rng.permutation(shuffled[m])
+    strat.append(within_gap(shuffled))
+plain, strat = np.array(plain), np.array(strat)
+p_plain = np.mean(np.abs(plain) >= abs(obs))
+p_strat = np.mean(np.abs(strat) >= abs(obs_w))
+print(f"raw gap Carrow minus Queensmouth: {obs:.3f}, permutation p = {p_plain:.3f}")
+print(f"within-class gap: {obs_w:.3f}, stratified permutation p = {p_strat:.3f}")
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 3.4), sharey=True)
+for a, sims, o, title in [(axes[0], plain, obs, "raw difference"), (axes[1], strat, obs_w, "within-class difference")]:
+    a.hist(sims, bins=40, color="tab:gray", alpha=0.7)
+    a.axvline(o, color="tab:red", lw=2)
+    a.set(title=f"{title}: observed in red", xlabel="survival gap if port labels were random")
+axes[0].set_ylabel("count of shuffles")
+fig.tight_layout()
+```
+
+A **permutation test** asks: if the port made no difference, how large a gap would random labelling produce? Shuffling the labels breaks any link between port and survival while keeping the group sizes, so the 5,000 shuffled gaps show the spread chance alone gives. The raw gap of 0.072 is matched or beaten by 14% of the shuffles (p = 0.142), so even before thinking about class the evidence is weak. The within-class gap is 0.035, and shuffling only within each class, which keeps each port's class mix fixed, gives p = 0.661: entirely what chance would give. This is the stratified version of the standardisation in cell 6. The two histograms also differ in width, because the within-class test compares smaller groups. Here we know the answer, since the generator never used the port, and the test agrees.
+
+</details>
+</div>
+
+## Summary
+
+- **EDA** finds problems, signal and traps before modelling. Its findings are leads to confirm, not proofs.
+- **Checklist:** look (shape, types, an overview table); check (duplicates, impossible values, gaps); one variable at a time; each feature against the target; two features at once; question every pattern.
+- **Data quality:** flag unusual numbers with Tukey's fences or z-scores, then decide case by case to correct, set missing, keep or cap, and write the decision down.
+- **Missing data:** MCAR, MAR or MNAR. Compare the share missing across groups; fill within groups and keep a flag for filled values.
+- **Rates need intervals:** a 95% interval is about $\hat p \pm 1.96\sqrt{\hat p(1-\hat p)/n}$. Small groups give wide intervals and weak findings; show the counts.
+- **Interactions:** look at two features together when the effect of one may depend on the other.
+- **Correlation is not causation:** a confounder can create or hide a difference. Compare within levels of the confounder, or standardise; a relationship can even reverse (Simpson's paradox).
+- **Leakage:** drop anything not known at prediction time. Warning signs are a model that is too good, one feature that carries nearly all the importance, and a value whose presence fixes the outcome.
+- **Report:** a column table with roles, one page of plots and numbered findings computed from the data, ending in decisions for modelling.

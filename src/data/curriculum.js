@@ -42,7 +42,7 @@ export const T = [
 ['t5','pandas Series and DataFrames','b','Series and DataFrames; reading CSV and Excel; loc and iloc; filtering; missing data; dtypes','Load a real dataset and answer five questions about it','pandas-series-and-dataframes'],
 ['t6','Wrangling with pandas','i','groupby and aggregation; merge and join; pivot and melt; apply; dates and times; tidy data','Combine three messy tables into one analysis-ready table','wrangling-with-pandas'],
 ['t7','Plotting with matplotlib and seaborn','b','Figures and axes; line, scatter, bar and histogram; subplots; styling; seaborn for distributions and relationships','A one-page visual summary of a dataset','plotting-with-matplotlib'],
-['t8','Exploratory data analysis','i','An EDA checklist; distributions and outliers; correlation versus causation; target leakage warning signs','A full EDA report on a passenger-survival dataset'],
+['t8','Exploratory data analysis','i','An EDA checklist; distributions and outliers; correlation versus causation; target leakage warning signs','A full EDA report on a passenger-survival dataset','exploratory-data-analysis'],
 ]},
 {id:'m',code:'M',depth:'400 m',name:'Maths for machine learning',short:'Maths',blurb:'Only the maths that machine learning really uses, each idea drawn as a picture first and then written in NumPy. You can read it before the models or come back to it when a lesson points here.',mods:[
 ['m1','Vectors and matrices','b','Vectors as arrows and as data points; dot product and angle; norms; a matrix as a transformation of space','Draw how a 2×2 matrix bends a grid','vectors-and-matrices'],
