@@ -1,0 +1,632 @@
+---
+layout: ../../layouts/Lesson.astro
+title: 'Project: predict house prices'
+module: x1
+meta: About 90 minutes · framing a prediction problem; choosing a metric; splitting by time; baselines first; features in one pipeline; comparing models with cross-validation; testing once; error analysis; uncertainty in the result; a written report · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Every earlier lesson taught one tool. This one puts them together the way a real project runs, from the question to a written report. You will value houses in a made-up town from two years of sales: frame the problem, lock away a test set, clean the data, set a baseline, build features in a pipeline, compare models fairly, test once, then find out where and why the model is wrong. The habits matter more than the final score, because they are what make a score believable.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>From a question to a report
+
+<Fig name="x1-project" wide caption="<b>Left:</b> the stages of a modelling project. The order matters most at two points: the test set is set aside before anything is learned from the data, and it is used once, after every choice has been made. Error analysis usually sends you back to cleaning or features. <b>Right:</b> how the house data is split. Each cross-validation fold trains on earlier sales and validates on the sales that follow, the same direction in which the model will be used. The latest four months are the test set, untouched until the end."/>
+
+Three ideas carry this lesson:
+
+1. **Decide before you look.** The question, the metric and the test set are fixed first, so the result cannot be bent towards a good-looking number.
+2. **Beat something simple.** A model is only worth its complexity if it clearly beats an obvious rule, with the gap measured and its uncertainty given.
+3. **Study the mistakes.** The average error hides where a model fails; slicing the errors shows what to fix and where not to trust it.
+
+## <span class="sec-tag">The theory</span>How a modelling project runs
+
+### Framing the problem
+
+Before any code, answer four questions in writing:
+
+- **Who uses the prediction, and for what decision?** Here: a buyer or an agent who wants to know what a house is likely to sell for before it goes on the market.
+- **When is the prediction made?** Before the sale. So only information available before the sale can be a feature, and the model will always be predicting sales later than any it learned from.
+- **What is a good answer?** A house agent thinks in percentages: being 30k off matters a lot on a 150k flat and little on a 900k detached house. That suggests measuring errors relative to the price.
+- **What would people do without a model?** Probably multiply the floor area by a typical price per square metre for the neighbourhood. That is the baseline to beat.
+
+### Choosing the metric
+
+Different metrics reward different behaviour, so choose them up front and report more than one:
+
+| Metric | Formula | Reads as | Sensitive to |
+|---|---|---|---|
+| mean absolute error (MAE) | $\frac1n\sum \lvert y_i-\hat y_i\rvert$ | the average miss in money | expensive houses dominate |
+| root mean squared error | $\sqrt{\frac1n\sum (y_i-\hat y_i)^2}$ | like MAE but punishes big misses more | a few large errors |
+| RMSE of log price | $\sqrt{\frac1n\sum (\log y_i-\log\hat y_i)^2}$ | roughly the typical error as a fraction | relative errors, cheap and dear houses alike |
+| median absolute percentage error | median of $\lvert \hat y_i/y_i - 1\rvert$ | "a typical house is off by this much" | robust to a few disasters |
+| share within 10% | share with $\lvert\hat y_i/y_i-1\rvert\le 0.1$ | how often the estimate is usable | the business threshold |
+
+For small differences, $\log\hat y - \log y \approx (\hat y - y)/y$, which is why the error on a log scale reads as a percentage.
+
+### A log target
+
+House prices are skewed and their errors grow with the price, so the model is trained on $\log(\text{price})$ and its predictions are turned back with $\exp$. Two things follow. On the log scale, effects multiply: a coefficient $w$ on a feature means each unit adds about $100w$ percent to the price, which matches how prices behave. And turning a prediction of the mean log price back with $\exp$ gives the **median** price for such a house, not the mean, because $\exp$ of an average is below the average of $\exp$. For valuing houses the median is a sensible target; if the mean matters, for example for totals, multiply by about $e^{\sigma^2/2}$, where $\sigma$ is the spread of the log errors.
+
+scikit-learn's `TransformedTargetRegressor` does the transform and its inverse inside the model, so cross-validation scores are in money.
+
+### Splitting by time
+
+A model is tested by how it does on data it has not seen, and that data has to look like what it will meet in use. For prices that are asked about the future, the honest split is by date: train on earlier sales, test on later ones. A random split lets the model learn from sales in December and be tested on sales in March of the same year, which is easier than real use, because prices drift. Exercise 2 measures how much a random split flatters the model.
+
+The same rule applies inside the training data. `TimeSeriesSplit` makes folds in which each validation block comes after the data it is trained on, as in the picture. Lesson L19 uses it for forecasting; here it guards against a quieter form of leakage.
+
+### Baselines first
+
+A **baseline** is the simplest reasonable prediction. Two are useful here: one price for every house (the median), which shows how much the features matter at all, and the neighbourhood's price per square metre times the area, which is what a sensible person would do without a model. A model that cannot clearly beat the second is not worth building. Baselines also catch bugs: a model that scores worse than the median price has something wrong in its pipeline.
+
+### Features in one pipeline
+
+Feature engineering turns raw columns into inputs that match how the target behaves: the log of the area, the age of the house at sale, the number of months since the start of the data to capture the market trend, a flag for missing values, and an indicator for a known special case (pre-1920 houses in Old Town, which buyers pay extra for). All of it goes into one scikit-learn pipeline with the imputation, scaling and one-hot encoding, as in lesson L7. Then every step is learned only from the training part of each fold, and the same steps are applied, unchanged, to new houses.
+
+### Comparing models fairly
+
+Compare candidates with the same folds, the same features and the same metric, and look at the spread across folds as well as the mean: if two models differ by less than the fold-to-fold spread, the data cannot tell them apart. Compare training and validation errors too. A model with a tiny training error and a large validation error is overfitting (lesson L6).
+
+Hyperparameters are tuned inside cross-validation (lesson L17), never on the test set. Simpler models deserve a fair chance: when the true relationship is smooth and the data is modest, a linear model on well-chosen features often beats a forest or boosted trees. Trees also cannot **extrapolate**: a tree predicts with averages of training rows, so for a date after the last training sale it predicts as if the date were the last one it saw, and a rising market leaves it behind. Cell 6 draws this.
+
+### Testing once
+
+Each look at the test set followed by a change to the model turns the test set into another validation set, and the reported score becomes optimistic, because you kept whatever happened to score well. So the test set is used once, at the end, for the chosen model. If the result is disappointing, the honest options are to report it, or to collect a fresh test set after making changes.
+
+<Callout type="core" title="Under the hood: why repeated peeking is biased">
+Suppose ten models are all equally good, with a true error of 30, and each is measured on the same test set with some noise. The smallest of ten noisy measurements is very likely below 30. Picking the winner by test score and reporting that score therefore reports something too good, even though no single measurement was biased. This is the **winner's curse**, and it is why the choice must be made on validation data and the test set kept for a single, final measurement. With many comparisons, even the validation score of the winner is optimistic, which is one more reason to prefer simple choices among models that are close.
+</Callout>
+
+### Error analysis
+
+A single average hides the structure of the errors. **Error analysis** slices them:
+
+- **by group:** neighbourhood, house type, size. A group with a large mean error (bias) points to something the features miss.
+- **by input:** plot the error against each feature. A trend, such as errors getting more negative with size in one neighbourhood, means the model's form is wrong there, here a missing interaction between neighbourhood and area.
+- **the worst cases:** read the largest misses row by row. They often turn up data errors, special cases or a feature that would help.
+- **over time:** a mean error that drifts in the latest data suggests the market has changed.
+
+One trap: grouping errors by the **actual** price makes the cheapest houses look over-predicted and the dearest under-predicted, even for a perfect model with random noise. A sale that came in low for its features falls into the cheap group because of that same luck. That is **regression to the mean**. Slice by the inputs, or by the predicted price, not by the true one.
+
+**Permutation importance** (lesson L21) asks how much the test error grows when one column is shuffled, breaking its link with the price. It measures what the model relies on, not what causes prices.
+
+### How sure is the result?
+
+A test set of 233 sales gives a noisy estimate. The **bootstrap** gives an interval: resample the test rows with replacement many times, recompute the metric each time, and take the middle 95% of the results. Bootstrapping the difference between the model and the baseline on the same resampled rows answers the question that matters, how much better the model is, with its uncertainty.
+
+<Callout type="warn" title="A good score is not the end">
+The test score describes the past four months. Prices move, new kinds of houses are built and a model's errors grow quietly. A real deployment retrains on a schedule, watches the error by group as new sales arrive, and has a plan for houses unlike any in the training data, such as a very large one in a cheap area. Lesson X5 returns to monitoring.
+</Callout>
+
+### The report
+
+The report is written for the person who will use the model. It states the question, the data and its period, the cleaning decisions, the final model in one sentence, the test result against the baseline with an interval, where the model is weak, and its limits. Generating it from code, as cell 8 does, keeps every number in it correct when anything upstream changes.
+
+## <span class="sec-tag">The code</span>The project, step by step
+
+The data is a made-up record of 1,600 house sales in the fictional town of Riverbend over 2023 and 2024, with prices in thousands of an unnamed currency. It was generated by `tools/data/houses.py` in the site's source, from rules that behave like a housing market, and it contains deliberate problems to find. Because we wrote the rules, we can sometimes check what the model learned against the truth, which is never possible with real data.
+
+<Run title="1. Frame the problem and lock away a test set">
+
+```python
+import numpy as np
+import pandas as pd
+from pyodide.http import open_url        # on your own computer: pd.read_csv("riverbend-houses.csv")
+df = pd.read_csv(open_url("../../data/riverbend-houses.csv"), parse_dates=["sale_date"])
+
+# 1. Frame the problem before touching a model
+print("rows:", len(df), "| sales from", df["sale_date"].min().date(), "to", df["sale_date"].max().date())
+print(df.head(4).to_string(), end="\n\n")
+
+# The question: "what will this house sell for?", asked before it is sold.
+# So the model must be tested on sales that happen AFTER the ones it learned from.
+cutoff = pd.Timestamp("2024-09-01")
+is_test = df["sale_date"] >= cutoff
+print(f"train: {(~is_test).sum()} sales before {cutoff.date()} | test: {is_test.sum()} sales after (kept locked away)")
+
+# The metrics we will report, decided now so we cannot pick the flattering one later
+def metrics(y_true, y_pred):
+    y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
+    return {"MAE (k)": round(float(np.mean(np.abs(y_true - y_pred))), 1),
+            "median APE %": round(float(100 * np.median(np.abs(y_true - y_pred) / y_true)), 1),
+            "RMSE log": round(float(np.sqrt(np.mean((np.log(y_true) - np.log(y_pred)) ** 2))), 3),
+            "within 10 %": round(float(np.mean(np.abs(y_pred / y_true - 1) <= 0.10)), 3)}
+
+print("\nexample: predicting 300 for houses that sold for 250, 300 and 400:", metrics([250, 300, 400], [300, 300, 300]))
+```
+
+</Run>
+
+The file holds 1,600 sales from 2 January 2023 to 30 December 2024, already in date order. The cut-off of 1 September 2024 leaves 1,365 sales for training and 235 for the test set. From here on the test rows are only touched to score the baselines and, once, the final model.
+
+The `metrics` function is written before any model exists, so the choice of metric cannot be bent towards whichever model looks best. The small example shows how the four numbers read: predicting 300 for houses that sold for 250, 300 and 400 is off by 50 on average, the middle percentage error is 20%, and only one of the three predictions (the exact one) lands within 10%. The RMSE of log price, 0.197, is close to a typical relative error of 20%.
+
+`float(...)` around each number keeps the printed dictionary clean: without it NumPy 2 prints `np.float64(50.0)`.
+
+<Run title="2. Look at the training data">
+
+```python
+import matplotlib.pyplot as plt
+
+train = df[~is_test].copy()
+print(train[["area_sqm", "price_k", "year_built", "lot_sqm"]].describe().round(1).to_string(), end="\n\n")
+print("missing values:", train.isna().sum()[lambda s: s > 0].to_dict())
+print("sale types:", train["sale_type"].value_counts().to_dict())
+
+train["ppsqm"] = train["price_k"] / train["area_sqm"]
+hood_ppsqm = train.groupby("neighbourhood")["ppsqm"].transform("median")
+odd = train[(train["ppsqm"] < 0.4 * hood_ppsqm) | (train["area_sqm"] > 600)]
+print("\nsuspicious rows (price per sqm under 40% of the neighbourhood median, or area over 600 sqm):")
+print(odd[["sale_id", "neighbourhood", "type", "area_sqm", "bedrooms", "sale_type", "price_k"]].to_string(index=False))
+
+fig, axes = plt.subplots(1, 3, figsize=(14, 3.8))
+axes[0].hist(train["price_k"], bins=40, color="tab:blue", alpha=0.8)
+axes[0].set(title="sale price: skewed", xlabel="price (thousands)")
+axes[1].hist(np.log(train["price_k"]), bins=40, color="tab:blue", alpha=0.8)
+axes[1].set(title="log price: nearly symmetric", xlabel="log(price)")
+for h, g in train.groupby("neighbourhood"):
+    axes[2].scatter(g["area_sqm"], g["price_k"], s=8, alpha=0.6, label=h)
+axes[2].set(xscale="log", yscale="log", title="price against area (log scales)", xlabel="area (sqm)", ylabel="price (k)")
+axes[2].legend(fontsize=7, frameon=False, markerscale=2)
+fig.tight_layout()
+```
+
+</Run>
+
+Everything in this cell uses the training period only, so nothing about the test set can shape a decision.
+
+`describe` shows a maximum area of 2,357 square metres, about twenty times a typical house, and the price is skewed with a long right tail. The scatter plot on log scales shows most sales on a tight band, with a handful of points far to the right: houses with huge areas and ordinary prices.
+
+The suspicious-rows table finds two kinds of problem. Six rows have areas between 936 and 2,357 with ordinary bedroom counts and prices. Dividing by 10.764, the number of square feet in a square metre, gives 87 to 219 square metres, perfectly normal sizes, so these were typed in square feet. Five rows have prices far below their neighbourhood's level, and all are marked `family transfer`. The `sale_type` column shows there are 10 such sales in the training period; the 40% rule found only half of them, which is why a column that records how the data was produced is worth more than any outlier rule.
+
+Two columns have gaps: `year_built` (35) and `lot_sqm` (76).
+
+<Run title="3. Clean, then score the baselines">
+
+```python
+# Cleaning decisions, written down
+def clean(data):
+    d = data.copy()
+    sqft = d["area_sqm"] > 600                               # areas typed in square feet
+    d.loc[sqft, "area_sqm"] = (d.loc[sqft, "area_sqm"] / 10.764).round(0)
+    d = d[d["sale_type"] != "family transfer"]               # not market sales: outside the question
+    return d, int(sqft.sum())
+
+train, fixed = clean(df[~is_test])
+test, fixed_test = clean(df[is_test])
+print(f"areas converted from square feet: {fixed} in train, {fixed_test} in test")
+print("rows left: train", len(train), "| test", len(test))
+
+# Baseline 1: everyone gets the median training price
+base1 = np.full(len(test), train["price_k"].median())
+# Baseline 2: the neighbourhood's median price per square metre, times the area
+ppsqm = (train["price_k"] / train["area_sqm"]).groupby(train["neighbourhood"]).median()
+base2 = test["neighbourhood"].map(ppsqm) * test["area_sqm"]
+
+y_test = test["price_k"]
+print("\nbaseline scores on the test set (we look at the test set only for baselines and the final model):")
+print(pd.DataFrame({"median price": metrics(y_test, base1), "neighbourhood price per sqm": metrics(y_test, base2)}).T.to_string())
+print("\nmedian price per sqm by neighbourhood (k):", ppsqm.round(2).to_dict())
+```
+
+</Run>
+
+The cleaning is a function, so exactly the same steps apply to the test set and to any new data. Converting the square-foot areas fixes a recording error. Dropping family transfers is a decision about scope: the question is the market price, and a sale to a relative at half the value is not an answer to it. Auctions stay in, with `sale_type` as a feature, because whether a house goes to auction is known before the sale.
+
+The two baselines set the bar. One price for everyone is off by 36.7% for a typical house. The neighbourhood's median price per square metre times the area is off by 11.6%, with 43% of sales within 10%. That second rule is what a careful person could do with a calculator, and any model has to beat it clearly.
+
+The price per square metre ranges from 1.78k in Eastgate to 3.77k in Old Town, where houses are small but central.
+
+<Run title="4. Features and a linear model in one pipeline">
+
+```python
+from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler, FunctionTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import RidgeCV
+from sklearn.model_selection import TimeSeriesSplit, cross_validate
+
+def add_features(d):
+    d = d.copy()
+    d["log_area"] = np.log(d["area_sqm"])
+    d["age"] = d["sale_date"].dt.year - d["year_built"]
+    d["year_missing"] = d["year_built"].isna().astype(int)
+    d["log_lot"] = np.log1p(d["lot_sqm"])
+    d["months"] = (d["sale_date"] - pd.Timestamp("2023-01-01")).dt.days / 30.44   # market trend
+    d["pre_1920_old_town"] = ((d["neighbourhood"] == "Old Town") & (d["year_built"] < 1920)).astype(int)
+    return d
+
+numeric = ["log_area", "bedrooms", "bathrooms", "age", "year_missing", "condition", "log_lot",
+           "garage", "dist_centre_km", "months", "pre_1920_old_town"]
+categorical = ["neighbourhood", "type", "sale_type"]
+
+prep = ColumnTransformer([
+    ("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), numeric),
+    ("cat", OneHotEncoder(handle_unknown="ignore"), categorical),
+])
+add = FunctionTransformer(add_features)
+linear = TransformedTargetRegressor(                       # fit on log(price), predict back in money
+    regressor=make_pipeline(add, prep, RidgeCV(alphas=np.logspace(-2, 3, 20))),
+    func=np.log, inverse_func=np.exp)
+
+X_train, y_train = train.drop(columns=["price_k", "sale_id"]), train["price_k"]
+cv = TimeSeriesSplit(n_splits=5)                           # each fold validates on later sales than it trains on
+for k, (tr, va) in enumerate(cv.split(X_train)):
+    if k in (0, 4):
+        print(f"fold {k + 1}: train {X_train['sale_date'].iloc[tr].min().date()} to {X_train['sale_date'].iloc[tr].max().date()}, "
+              f"validate {X_train['sale_date'].iloc[va].min().date()} to {X_train['sale_date'].iloc[va].max().date()}")
+
+res = cross_validate(linear, X_train, y_train, cv=cv, scoring=["neg_mean_absolute_error", "neg_median_absolute_error"])
+print("\nridge on log price, time-series CV MAE (k) per fold:", (-res["test_neg_mean_absolute_error"]).round(1))
+print("mean CV MAE:", round(-res["test_neg_mean_absolute_error"].mean(), 1))
+```
+
+</Run>
+
+`add_features` builds the inputs from the raw columns: the log of the area, the age at sale, a flag for a missing year, the log of the plot size plus one (flats have a plot of 0), months since January 2023 for the market trend, and an indicator for pre-1920 houses in Old Town. Wrapping it in a `FunctionTransformer` puts it inside the pipeline, so it runs the same way in every fold and on new houses.
+
+The `ColumnTransformer` fills gaps with medians and standardises the numbers, and one-hot encodes the three categories. `handle_unknown="ignore"` means a category never seen in training becomes all zeros instead of an error. `RidgeCV` picks its penalty from 20 values by its own internal cross-validation. `TransformedTargetRegressor` fits on log price and turns predictions back into money, so the scores are in thousands.
+
+The fold dates show how `TimeSeriesSplit` works: the first fold trains on January to mid-April 2023 and validates on the following three months, the fifth trains on everything up to late May 2024 and validates on June to August. The validation error ranges from 27.7k to 35.4k, 31.8k on average, already well below the baseline's 52k on the test set, although the two are measured on different periods.
+
+<Run title="5. Compare three kinds of model">
+
+```python
+from sklearn.ensemble import RandomForestRegressor, HistGradientBoostingRegressor
+from sklearn.base import clone
+
+def log_model(regressor):
+    return TransformedTargetRegressor(regressor=make_pipeline(add, clone(prep), regressor), func=np.log, inverse_func=np.exp)
+
+models = {
+    "ridge": linear,
+    "random forest": log_model(RandomForestRegressor(n_estimators=150, max_features=0.5, min_samples_leaf=2, random_state=0)),
+    "gradient boosting": log_model(HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, random_state=0)),
+}
+rows = {}
+for name, model in models.items():
+    r = cross_validate(model, X_train, y_train, cv=cv, scoring="neg_mean_absolute_error", return_train_score=True)
+    rows[name] = {"CV MAE (k)": round(-r["test_score"].mean(), 1), "fold spread": round(r["test_score"].std(), 1),
+                  "train MAE (k)": round(-r["train_score"].mean(), 1)}
+comparison = pd.DataFrame(rows).T
+print(comparison.to_string())
+
+fig, ax = plt.subplots(figsize=(7, 3))
+ax.barh(comparison.index, comparison["CV MAE (k)"], xerr=comparison["fold spread"], color="tab:blue", alpha=0.75, capsize=4)
+ax.barh(comparison.index, comparison["train MAE (k)"], color="none", edgecolor="black", ls="--", label="training error")
+ax.set(xlabel="mean absolute error (thousands), lower is better", title="Time-series cross-validation")
+ax.legend(frameon=False, loc="lower right")
+fig.tight_layout()
+```
+
+</Run>
+
+All three candidates use the same pipeline, the same log target and the same folds, so only the learning algorithm differs. `clone(prep)` gives each model its own unfitted copy of the preprocessing.
+
+Ridge has the lowest validation error, 31.8k. The random forest (41.5k) and gradient boosting (38.5k) do clearly worse, and the gap is several times the fold-to-fold spread, so it is not luck. The training errors tell the rest: boosting fits the training data to 11.3k and the forest to 18.4k, but neither carries that over to later sales. Ridge's training and validation errors are close, 27.3k and 31.8k, the sign of a model that is not overfitting.
+
+The dashed outlines in the plot are the training errors. A large gap between the outline and the bar is overfitting made visible.
+
+<Run title="6. Tune, understand the winner, then test once">
+
+```python
+# Tune boosting a little, still using only the training period
+import matplotlib.dates as mdates
+from sklearn.model_selection import GridSearchCV
+
+grid = GridSearchCV(models["gradient boosting"],
+                    {"regressor__histgradientboostingregressor__learning_rate": [0.03, 0.1],
+                     "regressor__histgradientboostingregressor__max_leaf_nodes": [7, 15]},
+                    cv=cv, scoring="neg_mean_absolute_error")
+grid.fit(X_train, y_train)
+print("best boosting settings:", {k.split("__")[-1]: v for k, v in grid.best_params_.items()},
+      "| CV MAE", round(-grid.best_score_, 1), "| ridge:", comparison.loc["ridge", "CV MAE (k)"])
+
+# Why do the trees lose here? Vary one input of one typical house and watch each model's prediction
+boost = clone(grid.best_estimator_).fit(X_train, y_train)
+ridge_fit = clone(linear).fit(X_train, y_train)
+house = X_train[(X_train["neighbourhood"] == "Millbrook") & (X_train["type"] == "semi-detached")].iloc[[0]]
+areas = np.arange(60, 260, 2)
+dates = pd.date_range("2023-01-01", "2025-12-31", freq="15D")
+sweep_a = pd.concat([house] * len(areas), ignore_index=True).assign(area_sqm=areas)
+sweep_d = pd.concat([house] * len(dates), ignore_index=True).assign(sale_date=dates)
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 3.6))
+for model, name, c in [(ridge_fit, "ridge", "tab:blue"), (boost, "boosting", "tab:orange")]:
+    axes[0].plot(areas, model.predict(sweep_a), color=c, label=name)
+    axes[1].plot(dates, model.predict(sweep_d), color=c, label=name)
+axes[0].set(title="one Millbrook house, area varied", xlabel="area (sqm)", ylabel="predicted price (k)")
+axes[1].axvline(X_train["sale_date"].max(), color="grey", ls=":")
+axes[1].text(X_train["sale_date"].max(), axes[1].get_ylim()[0], " end of training data", color="grey", fontsize=8, va="bottom")
+axes[1].set(title="same house, sale date varied", xlabel="sale date")
+axes[1].xaxis.set_major_locator(mdates.MonthLocator(bymonth=[1, 7]))
+axes[1].xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+axes[0].legend(frameon=False)
+fig.tight_layout()
+at_cut = sweep_d.iloc[[np.searchsorted(dates, X_train["sale_date"].max()) - 1]]
+for model, name in [(ridge_fit, "ridge"), (boost, "boosting")]:
+    a0, a1 = model.predict(at_cut)[0], model.predict(sweep_d.iloc[[-1]])[0]
+    print(f"{name:9s} price at the end of the training data {a0:.0f}k, at the end of 2025 {a1:.0f}k ({100 * (a1 / a0 - 1):+.1f}%)")
+
+# The decision is made on CV alone: ridge. Refit it on the whole training period, then, once, the test set.
+final = clone(linear).fit(X_train, y_train)
+X_test = test.drop(columns=["price_k", "sale_id"])
+pred = final.predict(X_test)
+print("\nFINAL MODEL (ridge) ON THE TEST SET:", metrics(y_test, pred))
+print("baseline (neighbourhood price per sqm): ", metrics(y_test, base2))
+```
+
+</Run>
+
+Tuning boosting over four settings helps a little, to 37.1k, but it is still well behind ridge.
+
+The plots show why. On the left, the area of one Millbrook semi-detached house is varied: ridge gives a smooth curve, boosting a staircase, because a tree predicts a constant within each region it has split off. On the right, the sale date is varied. Ridge continues the market trend it learned, and the house's predicted price rises 12.2% from the end of the training data to the end of 2025. Boosting's prediction stops changing at the last date it saw, −0.1% over the same period: trees cannot extrapolate. Since every prediction this model will ever make is for a date after its training data, that matters. Boosting's staircase also sits above ridge's line for large areas, because in the training data larger houses tend to be in dearer neighbourhoods and of dearer types, and a tree mixes those effects.
+
+So the choice, made on cross-validation alone, is ridge. It is refitted on the whole training period and scored on the test set exactly once: a typical miss of 7.5%, a mean absolute error of 32.5k, and 61% of sales within 10%, against 11.6%, 52.0k and 43% for the best baseline. The test MAE is close to the cross-validation estimate of 31.8k, which is what an honest process should give.
+
+<Run title="7. Error analysis">
+
+```python
+from sklearn.inspection import permutation_importance
+
+# Error analysis on the test set: where is the model wrong, and is the error random?
+err = test.assign(pred=pred, pct_err=100 * (pred / test["price_k"] - 1))
+print(f"mean error {err['pct_err'].mean():+.1f}% | median absolute error {err['pct_err'].abs().median():.1f}%", end="\n\n")
+for col in ["neighbourhood", "type"]:
+    t = err.groupby(col)["pct_err"].agg(n="size", mean_pct="mean", median_abs_pct=lambda e: e.abs().median()).round(1)
+    print(t.to_string(), end="\n\n")
+err["price band"] = pd.qcut(err["price_k"], 4, labels=["cheapest 25%", "2nd", "3rd", "dearest 25%"])
+print(err.groupby("price band", observed=True)["pct_err"].agg(["mean", lambda e: e.abs().median()]).round(1)
+      .rename(columns={"mean": "mean %", "<lambda_0>": "median |%|"}).to_string(), end="\n\n")
+
+print("the five largest misses:")
+cols = ["sale_id", "neighbourhood", "type", "area_sqm", "year_built", "condition", "sale_type", "price_k", "pred", "pct_err"]
+print(err.reindex(err["pct_err"].abs().sort_values(ascending=False).index)[cols].head(5).round(1).to_string(index=False))
+
+imp = permutation_importance(final, X_test, y_test, scoring="neg_mean_absolute_error", n_repeats=5, random_state=0)
+imp = pd.Series(imp.importances_mean, index=X_test.columns).sort_values()
+print("\nrise in test MAE (k) when each column is shuffled:", imp[imp > 0.5].round(1).iloc[::-1].to_dict())
+
+fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+axes[0].scatter(y_test, pred, s=12, alpha=0.6)
+lims = [y_test.min() * 0.9, y_test.max() * 1.1]
+axes[0].plot(lims, lims, color="black", lw=1)
+axes[0].fill_between(lims, [l * 0.9 for l in lims], [l * 1.1 for l in lims], color="grey", alpha=0.15, label="within 10%")
+axes[0].set(xscale="log", yscale="log", xlabel="actual price (k)", ylabel="predicted (k)", title="test set: predicted against actual")
+axes[0].legend(frameon=False)
+for h, c in [("Eastgate", "tab:red"), ("Riverside", "tab:blue")]:
+    g = err[err["neighbourhood"] == h]
+    axes[1].scatter(g["area_sqm"], g["pct_err"], s=14, alpha=0.7, color=c, label=h)
+    slope, icept = np.polyfit(np.log(g["area_sqm"]), g["pct_err"], 1)
+    xs = np.linspace(g["area_sqm"].min(), g["area_sqm"].max(), 50)
+    axes[1].plot(xs, icept + slope * np.log(xs), color=c)
+    print(f"{h}: error changes by {slope * np.log(2):+.1f} percentage points each time the area doubles")
+axes[1].axhline(0, color="black", lw=1)
+axes[1].set(xscale="log", xlabel="area (sqm)", ylabel="error (%)", title="errors by size, two neighbourhoods")
+axes[1].legend(frameon=False)
+axes[2].barh(imp.index[-8:], imp.values[-8:], color="tab:green", alpha=0.75)
+axes[2].set(title="permutation importance (test set)", xlabel="rise in MAE (k)")
+fig.tight_layout()
+```
+
+</Run>
+
+The model's mean error on the test set is +3.0%: on average it predicted prices a little higher than the houses fetched. That is a bias, not noise, and is worth watching in the next months; the market may have slowed in autumn. (In the made-up data there is a seasonal swing that the linear trend cannot follow.)
+
+By neighbourhood, the median absolute error ranges from 5.1% in Riverside to 9.1% in Hillcrest, and the mean error is positive almost everywhere. Flats and terraced houses are harder to value (about 9%) than detached ones (6.1%). The price-band table shows exactly the regression-to-the-mean trap from the theory: grouped by the actual price, the cheapest quarter looks 6% over-predicted and the dearest barely biased. Part of that is just luck in the sale prices and is not a fault of the model.
+
+The middle plot is more useful. In Riverside the error falls by about 7 percentage points each time the area doubles: the model undervalues big Riverside houses, as with the worst miss, a 180 square metre detached house that sold for 1,072k against a prediction of 758k. In Eastgate the trend runs weakly the other way. One coefficient on log area for the whole town cannot capture a neighbourhood where space is worth more; an interaction between neighbourhood and log area could, and Exercise 3 tries it.
+
+Permutation importance on the test set shows the model relying on area and neighbourhood above all (shuffling them adds 123k and 77k to the MAE), then plot size, age and condition.
+
+<Run title="8. Project: the report">
+
+```python
+# Project: the written report. Numbers first, each with its uncertainty, then what the model is for.
+rng = np.random.default_rng(0)
+yt, pt_ = y_test.to_numpy(), np.asarray(pred)
+boot = []
+for _ in range(2000):
+    i = rng.integers(0, len(yt), len(yt))
+    boot.append([np.mean(np.abs(yt[i] - pt_[i])), np.mean(np.abs(yt[i] - base2.to_numpy()[i]))])
+boot = np.array(boot)
+lo, hi = np.percentile(boot[:, 0], [2.5, 97.5])
+gain_lo, gain_hi = np.percentile(boot[:, 1] - boot[:, 0], [2.5, 97.5])
+
+summary = pd.DataFrame({"median price": metrics(y_test, base1),
+                        "neighbourhood price per sqm": metrics(y_test, base2),
+                        "ridge on log price (final)": metrics(y_test, pred)}).T
+print(summary.to_string(), end="\n\n")
+
+# What the linear model learned, back in plain units
+ridge = final.regressor_[-1]
+names = final.regressor_[-2].get_feature_names_out()
+scale = final.regressor_[-2].named_transformers_["num"][-1].scale_
+coef = pd.Series(ridge.coef_, index=names)
+per_unit = coef[[f"num__{c}" for c in numeric]] / scale
+print("alpha chosen by RidgeCV:", round(float(ridge.alpha_), 2))
+print(f"market trend: prices rise about {100 * (np.exp(12 * per_unit['num__months']) - 1):.1f}% a year")
+print(f"10% more floor area: about {100 * (1.1 ** per_unit['num__log_area'] - 1):.1f}% higher price")
+print(f"one step better condition: about {100 * (np.exp(per_unit['num__condition']) - 1):.1f}%")
+print(f"pre-1920 house in Old Town: about {100 * (np.exp(per_unit['num__pre_1920_old_town']) - 1):.1f}% premium")
+
+report = [
+    f"Task: estimate the sale price of a Riverbend house before it sells. Trained on {len(train)} market sales "
+    f"to 31 Aug 2024, tested once on the {len(test)} sales after that.",
+    f"Final model: ridge regression on log price with {len(numeric)} numeric and {len(categorical)} categorical inputs.",
+    f"Test error: typical miss {summary.iloc[2]['median APE %']}% of the price; mean absolute error {summary.iloc[2]['MAE (k)']}k "
+    f"(95% bootstrap interval {lo:.1f} to {hi:.1f}k); {summary.iloc[2]['within 10 %']:.0%} of sales predicted within 10%.",
+    f"Against the best simple rule (neighbourhood price per sqm) it saves {gain_lo:.1f} to {gain_hi:.1f}k per house on average (95% interval).",
+    "Random forest and gradient boosting did worse in time-series cross-validation: the price pattern is smooth, "
+    "and trees cannot carry the rising market past the last month they saw.",
+    f"Errors: the model is too high by {err['pct_err'].mean():.1f}% on average in the last four months, so the market may be slowing; "
+    "it undervalues large Riverside houses, a sign that floor area is worth more there than elsewhere.",
+    "Data decisions: six areas typed in square feet were converted; family transfers were removed as not market sales; "
+    "missing year built and plot size were filled with medians, with a flag for missing year.",
+    "Limits: made-up data; no information on interiors, views or street; retrain monthly and watch the error by neighbourhood.",
+]
+print("\nREPORT")
+for k, line in enumerate(report, 1):
+    print(f"{k}. {line}")
+
+fig, ax = plt.subplots(figsize=(7, 3.4))
+ax.hist(boot[:, 1] - boot[:, 0], bins=40, color="tab:green", alpha=0.75)
+ax.axvline(0, color="black", lw=1)
+ax.set(title="How much better than the simple rule? (2,000 bootstrap resamples of the test set)",
+       xlabel="MAE of simple rule minus MAE of model (k)", ylabel="count")
+ax.title.set_fontsize(10)
+fig.tight_layout()
+```
+
+</Run>
+
+The summary table puts the final model beside both baselines on all four metrics. The bootstrap resamples the 233 test sales 2,000 times; the model's MAE stays between 28.4k and 37.2k in the middle 95% of resamples. More useful is the difference from the simple rule, computed on the same resampled rows each time: the model saves 12.7k to 26.4k per house, and the histogram shows no resample anywhere near zero.
+
+The coefficients, turned back into units, say what the model learned. Prices rise about 9.0% a year; the made-up data used 7.5% plus a seasonal swing, so the estimate is in the right area but not exact, because two years is a short time to separate trend from season. 10% more floor area means about 8.3% more money, one step of condition about 6.6%. The Old Town premium comes out at about 25%, larger than the 12% the data was made with, because the model also applies a general age penalty to every house, and the indicator has to cancel that penalty for very old Old Town houses as well. A coefficient's meaning always depends on what else is in the model.
+
+The report itself is eight numbered lines, every figure computed. It ends with limits, because the person relying on the model needs to know where it should not be trusted.
+## Check yourself
+
+<div class="quiz" data-q="houseproject"></div>
+
+## Exercises
+
+The solutions reuse the variables from the lesson's cells, so run those first.
+
+<div class="ex">
+
+#### <span>Ex 1</span>A price range, not just a price
+
+A single number hides how unsure the model is. Collect the out-of-sample log errors from the time-series folds, use their 5% and 95% quantiles to put a 90% interval around every test prediction, and check how often the real sale price falls inside.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Uses train, test, X_train, y_train, X_test, y_test, linear, cv and metrics from the lesson's cells.
+from sklearn.base import clone
+
+# Out-of-sample log errors from the time-series folds: each comes from a model that never saw that sale
+resid = []
+for tr, va in cv.split(X_train):
+    m = clone(linear).fit(X_train.iloc[tr], y_train.iloc[tr])
+    resid.extend(np.log(y_train.iloc[va]) - np.log(m.predict(X_train.iloc[va])))
+resid = np.array(resid)
+lo_q, hi_q = np.quantile(resid, [0.05, 0.95])
+print(f"{len(resid)} validation errors; 5% and 95% quantiles of log error: {lo_q:.3f}, {hi_q:.3f}")
+
+final_ridge = clone(linear).fit(X_train, y_train)
+p = final_ridge.predict(X_test)
+low, high = p * np.exp(lo_q), p * np.exp(hi_q)
+inside = (y_test >= low) & (y_test <= high)
+print(f"90% interval: from {np.exp(lo_q):.3f} to {np.exp(hi_q):.3f} times the prediction")
+print(f"share of test sales inside their interval: {inside.mean():.3f}")
+print("coverage by neighbourhood:", inside.groupby(test["neighbourhood"]).mean().round(2).to_dict())
+
+example = X_test.iloc[[0]]
+pe = final_ridge.predict(example)[0]
+print(f"\nexample: {example['type'].iloc[0]} in {example['neighbourhood'].iloc[0]}, {example['area_sqm'].iloc[0]:.0f} sqm: "
+      f"estimate {pe:.0f}k, 90% interval {pe * np.exp(lo_q):.0f}k to {pe * np.exp(hi_q):.0f}k; sold for {y_test.iloc[0]:.0f}k")
+```
+
+Each of the 1,125 errors comes from a model that had not seen that sale, so together they show how wrong the model tends to be on new data. Their 5% and 95% quantiles, −0.181 and 0.192 on the log scale, turn into an interval from 0.834 to 1.212 times the prediction. On the test set 89.7% of sales land inside it, very close to the 90% aimed for. This is a simple form of **conformal prediction**: the interval is honest on average because it is built from honest errors, without any assumption about their shape. It is the same width for every house in relative terms, which is why coverage varies a little by neighbourhood (82% in Millbrook, 95% in Riverside); methods that adapt the width to each house exist, such as quantile regression. For the example house the statement "about 1,031k, very likely between 860k and 1,249k" is far more useful to a buyer than the point estimate alone.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>How much does a random split flatter the models?
+
+Score ridge and gradient boosting with ordinary shuffled 5-fold cross-validation and compare with the time-series scores from cell 5.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Uses X_train, y_train, linear, models, cv and the imports from the lesson's cells.
+from sklearn.model_selection import KFold, cross_val_score
+
+random_cv = KFold(n_splits=5, shuffle=True, random_state=0)
+rows = {}
+for name in ["ridge", "gradient boosting"]:
+    t = -cross_val_score(models[name], X_train, y_train, cv=cv, scoring="neg_mean_absolute_error").mean()
+    r = -cross_val_score(models[name], X_train, y_train, cv=random_cv, scoring="neg_mean_absolute_error").mean()
+    rows[name] = {"time-series CV MAE": round(t, 1), "random 5-fold MAE": round(r, 1), "flattered by %": round(100 * (1 - r / t), 1)}
+print(pd.DataFrame(rows).T.to_string())
+```
+
+Both models look better with random folds: ridge by 4.6%, boosting by 5.8%. With shuffled folds every validation sale has training sales from the weeks just before and after it, so the model never has to predict beyond its data, and boosting's inability to extrapolate is hidden, which is why it gains more. Here the effect is modest, because the trend in the made-up market is gentle and the `months` feature captures most of it. In a fast-moving market, or with features that drift, the gap can be large, and a random split would promise an accuracy the model will never reach in use. The honest validation mimics how the model will be used.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Fix the Riverside pattern
+
+Error analysis showed that big Riverside houses are undervalued. Give the ridge model a separate slope on log area for each neighbourhood, compare the cross-validation error, and see what the slopes say.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Uses X_train, y_train, X_test, y_test, test, numeric, categorical, add_features, cv, metrics and the imports from the lesson's cells.
+from sklearn.base import clone
+
+hood_names = sorted(X_train["neighbourhood"].unique())
+
+def add_interactions(d):
+    d = add_features(d)
+    for h in hood_names:                                   # a separate slope on log area for each neighbourhood
+        d[f"log_area_x_{h}"] = d["log_area"] * (d["neighbourhood"] == h)
+    return d
+
+numeric2 = numeric + [f"log_area_x_{h}" for h in hood_names]
+prep2 = ColumnTransformer([
+    ("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), numeric2),
+    ("cat", OneHotEncoder(handle_unknown="ignore"), categorical),
+])
+linear2 = TransformedTargetRegressor(
+    regressor=make_pipeline(FunctionTransformer(add_interactions), prep2, RidgeCV(alphas=np.logspace(-2, 3, 20))),
+    func=np.log, inverse_func=np.exp)
+
+for name, model in [("without interactions", linear), ("with interactions", linear2)]:
+    s = -cross_val_score(model, X_train, y_train, cv=cv, scoring="neg_mean_absolute_error")
+    print(f"{name:22s} CV MAE {s.mean():.1f}  (folds {np.round(s, 1)})")
+
+# A second look at the test set: its score is no longer an unbiased final result, only a check on the Riverside pattern
+m2 = clone(linear2).fit(X_train, y_train)
+p2 = m2.predict(X_test)
+print("\ntest set with interactions:", metrics(y_test, p2))
+e2 = 100 * (p2 / y_test - 1)
+riv = test["neighbourhood"] == "Riverside"
+slope = np.polyfit(np.log(test.loc[riv, "area_sqm"]), e2[riv], 1)[0]
+print(f"Riverside: error now changes by {slope * np.log(2):+.1f} points per doubling of area")
+
+r = m2.regressor_[-1]; names = m2.regressor_[-2].get_feature_names_out(); sc = m2.regressor_[-2].named_transformers_["num"][-1].scale_
+c = pd.Series(r.coef_, index=names)[[f"num__{n}" for n in numeric2]] / sc
+slopes = {h: round(float(c["num__log_area"] + c[f"num__log_area_x_{h}"]), 2) for h in hood_names}
+print("price elasticity of area by neighbourhood (1.0 = price rises in proportion to area):", slopes)
+```
+
+Multiplying `log_area` by a 0-or-1 indicator for each neighbourhood gives the linear model one extra slope per neighbourhood: an **interaction**. Cross-validation improves from 31.8k to 31.1k, and every fold improves, so the change is real even though it is small. The slopes are the **elasticity** of price with respect to area: 0.98 in Riverside means a house twice as big sells for almost twice as much, while 0.72 in Eastgate means doubling the area adds much less. These are close to the values the made-up data was generated with, 0.95, 0.85 and 0.75. In Riverside the error no longer falls with size (+1.0 points per doubling instead of about −7). The overall test score barely moves, because the gain is concentrated in a few large houses, a reminder that error analysis can find real improvements that an average hides. Looking at the test set a second time also means this score cannot be reported as the final, unbiased result; a real project would confirm the change on the next months of sales.
+
+</details>
+</div>
+
+## Summary
+
+- **Frame first:** who uses the prediction, when it is made, what a good answer is, and what people would do without a model.
+- **Fix the metric and the test set before modelling.** Report several metrics; on a log scale errors read as percentages.
+- **Split the way the model will be used:** for future prices, by time, both for the test set and inside cross-validation (`TimeSeriesSplit`).
+- **Baselines** set the bar and catch bugs. The simple rule here, neighbourhood price per square metre times area, was off by 11.6%; the final model by 7.5%.
+- **One pipeline** for features, imputation, encoding and the model, with a log target through `TransformedTargetRegressor`.
+- **Compare fairly:** same folds, mean and spread, training against validation error. Simple models often win on smooth problems; trees cannot extrapolate a trend.
+- **Test once.** Choosing by test score makes it optimistic (the winner's curse).
+- **Error analysis:** slice by group and by input, read the worst cases, watch the mean error over time, and do not slice by the true target (regression to the mean).
+- **Give uncertainty:** bootstrap intervals for the score and for the gain over the baseline; prediction intervals from honest out-of-sample errors.
+- **Report** in numbered findings computed from the data, ending with the model's limits.

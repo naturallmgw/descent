@@ -1,0 +1,1601 @@
+sale_id,sale_date,neighbourhood,type,area_sqm,bedrooms,bathrooms,year_built,condition,lot_sqm,garage,dist_centre_km,sale_type,price_k
+1,2023-01-02,Riverside,flat,74.0,3,1,1954.0,4,0.0,0,2.9,standard,184.0
+2,2023-01-02,Northfield,semi-detached,142.0,5,2,2015.0,4,270.0,1,5.9,auction,339.0
+3,2023-01-02,Northfield,semi-detached,139.0,4,2,2008.0,4,570.0,1,7.0,standard,370.0
+4,2023-01-03,Northfield,semi-detached,105.0,4,2,2014.0,3,440.0,1,6.8,standard,261.0
+5,2023-01-03,Millbrook,terraced,112.0,3,1,1954.0,3,240.0,1,4.1,standard,200.0
+6,2023-01-03,Hillcrest,detached,191.0,6,2,1978.0,4,670.0,1,4.9,standard,671.0
+7,2023-01-03,Riverside,semi-detached,236.0,7,3,1958.0,4,850.0,1,1.1,standard,791.0
+8,2023-01-04,Eastgate,flat,75.0,2,2,1992.0,3,0.0,0,4.7,standard,117.0
+9,2023-01-04,Northfield,detached,187.0,5,2,2005.0,1,1080.0,1,6.0,standard,466.0
+10,2023-01-04,Millbrook,terraced,75.0,2,1,1943.0,4,90.0,1,2.4,standard,160.0
+11,2023-01-04,Northfield,terraced,86.0,3,2,2024.0,5,160.0,0,7.1,standard,222.0
+12,2023-01-05,Hillcrest,semi-detached,131.0,4,1,1980.0,5,480.0,1,4.8,standard,380.0
+13,2023-01-05,Eastgate,flat,59.0,3,1,1974.0,4,0.0,0,5.0,standard,97.0
+14,2023-01-06,Eastgate,terraced,96.0,2,1,1994.0,2,250.0,0,6.0,standard,167.0
+15,2023-01-07,Riverside,flat,127.0,3,1,1926.0,5,0.0,0,2.6,standard,314.0
+16,2023-01-07,Hillcrest,semi-detached,122.0,4,2,1964.0,4,270.0,1,3.7,standard,243.0
+17,2023-01-09,Riverside,detached,250.0,7,3,1986.0,3,1250.0,1,2.8,standard,903.0
+18,2023-01-09,Hillcrest,detached,343.0,7,3,2006.0,2,1550.0,1,3.7,standard,739.0
+19,2023-01-09,Millbrook,semi-detached,148.0,4,2,1987.0,2,230.0,0,2.8,auction,248.0
+20,2023-01-09,Old Town,flat,57.0,1,1,1901.0,5,0.0,0,1.0,standard,259.0
+21,2023-01-10,Riverside,detached,182.0,5,2,1930.0,2,460.0,1,2.7,standard,484.0
+22,2023-01-10,Northfield,detached,128.0,4,1,2009.0,4,560.0,1,5.6,standard,407.0
+23,2023-01-10,Northfield,semi-detached,137.0,4,2,2023.0,4,480.0,1,5.6,standard,349.0
+24,2023-01-10,Hillcrest,detached,238.0,7,4,1982.0,4,1440.0,1,3.8,auction,675.0
+25,2023-01-11,Millbrook,detached,180.0,5,2,1948.0,4,960.0,0,2.2,standard,371.0
+26,2023-01-11,Old Town,flat,39.0,1,1,1906.0,3,0.0,0,0.2,standard,135.0
+27,2023-01-12,Millbrook,semi-detached,103.0,4,1,1959.0,3,410.0,1,2.8,standard,223.0
+28,2023-01-12,Eastgate,terraced,58.0,2,1,1977.0,5,80.0,0,5.0,standard,122.0
+29,2023-01-12,Northfield,detached,256.0,7,3,2017.0,4,1210.0,0,8.8,standard,598.0
+30,2023-01-13,Old Town,flat,56.0,2,1,1915.0,4,0.0,0,1.2,standard,190.0
+31,2023-01-13,Riverside,flat,121.0,3,1,1964.0,1,0.0,0,2.3,standard,304.0
+32,2023-01-13,Millbrook,semi-detached,171.0,6,2,1999.0,2,550.0,1,3.6,standard,391.0
+33,2023-01-13,Northfield,terraced,197.0,6,2,2022.0,4,520.0,0,7.0,standard,575.0
+34,2023-01-13,Northfield,detached,196.0,6,2,2006.0,5,570.0,0,6.6,standard,540.0
+35,2023-01-14,Riverside,flat,105.0,3,1,2010.0,4,0.0,0,2.3,standard,332.0
+36,2023-01-14,Millbrook,flat,60.0,2,1,1946.0,4,0.0,0,2.5,standard,135.0
+37,2023-01-15,Millbrook,semi-detached,96.0,2,2,1940.0,3,150.0,1,3.6,standard,196.0
+38,2023-01-15,Hillcrest,detached,252.0,7,4,1967.0,2,,1,3.7,standard,562.0
+39,2023-01-15,Hillcrest,semi-detached,119.0,3,1,1958.0,3,430.0,0,4.6,standard,275.0
+40,2023-01-15,Eastgate,terraced,85.0,2,1,1980.0,4,190.0,1,3.9,standard,150.0
+41,2023-01-16,Northfield,detached,199.0,6,3,2014.0,4,820.0,1,5.8,standard,616.0
+42,2023-01-16,Northfield,semi-detached,112.0,3,1,2023.0,4,350.0,1,5.5,standard,316.0
+43,2023-01-16,Northfield,semi-detached,184.0,7,4,2006.0,1,430.0,0,5.2,standard,387.0
+44,2023-01-16,Millbrook,terraced,111.0,4,2,1993.0,4,150.0,0,3.2,standard,254.0
+45,2023-01-17,Old Town,semi-detached,75.0,3,1,1938.0,3,130.0,1,0.2,standard,233.0
+46,2023-01-17,Old Town,flat,83.0,1,1,,4,0.0,0,1.4,auction,267.0
+47,2023-01-18,Hillcrest,terraced,163.0,5,2,,2,300.0,0,3.5,standard,424.0
+48,2023-01-18,Eastgate,flat,54.0,1,1,1987.0,2,0.0,0,4.2,standard,82.0
+49,2023-01-18,Hillcrest,detached,228.0,7,4,1988.0,3,1260.0,1,4.1,standard,609.0
+50,2023-01-18,Old Town,semi-detached,127.0,4,2,1884.0,5,200.0,1,1.0,auction,481.0
+51,2023-01-19,Eastgate,terraced,103.0,3,1,1984.0,5,210.0,0,3.2,standard,178.0
+52,2023-01-19,Riverside,semi-detached,100.0,3,1,2004.0,5,170.0,1,1.3,standard,351.0
+53,2023-01-19,Riverside,semi-detached,155.0,5,3,2008.0,3,530.0,1,2.1,standard,521.0
+54,2023-01-20,Hillcrest,detached,192.0,6,3,1987.0,3,1140.0,0,3.6,standard,496.0
+55,2023-01-22,Northfield,detached,155.0,5,2,2006.0,1,960.0,1,5.6,standard,394.0
+56,2023-01-22,Hillcrest,detached,299.0,7,3,1965.0,4,1750.0,1,4.3,standard,834.0
+57,2023-01-22,Riverside,semi-detached,196.0,7,4,2009.0,3,,0,2.8,standard,617.0
+58,2023-01-23,Hillcrest,detached,181.0,6,2,1972.0,3,770.0,1,4.7,standard,434.0
+59,2023-01-23,Old Town,flat,53.0,2,1,1897.0,4,0.0,0,0.9,standard,210.0
+60,2023-01-24,Eastgate,terraced,106.0,4,2,1975.0,3,130.0,1,5.9,standard,165.0
+61,2023-01-25,Riverside,terraced,173.0,6,2,1923.0,4,200.0,1,2.8,standard,483.0
+62,2023-01-26,Eastgate,semi-detached,85.0,3,1,1988.0,4,300.0,1,5.8,standard,151.0
+63,2023-01-27,Northfield,terraced,95.0,2,1,2023.0,4,110.0,0,7.6,standard,218.0
+64,2023-01-28,Riverside,detached,185.0,6,3,1937.0,3,680.0,0,1.6,standard,498.0
+65,2023-01-28,Eastgate,terraced,90.0,3,1,1960.0,4,240.0,0,3.4,standard,168.0
+66,2023-01-28,Millbrook,terraced,172.0,6,3,1999.0,4,240.0,0,3.7,standard,354.0
+67,2023-01-28,Millbrook,terraced,128.0,3,1,1959.0,4,190.0,0,3.4,standard,256.0
+68,2023-01-29,Eastgate,flat,52.0,2,1,1994.0,2,0.0,0,5.9,standard,93.0
+69,2023-01-29,Riverside,flat,89.0,3,1,,4,0.0,0,2.2,standard,256.0
+70,2023-01-30,Hillcrest,detached,196.0,6,3,1959.0,4,1060.0,0,4.6,standard,507.0
+71,2023-01-30,Riverside,terraced,198.0,6,3,1977.0,3,340.0,1,2.4,standard,552.0
+72,2023-01-30,Old Town,terraced,67.0,2,1,1947.0,3,60.0,1,1.1,standard,244.0
+73,2023-01-31,Eastgate,terraced,96.0,2,1,1993.0,3,260.0,1,5.1,standard,156.0
+74,2023-01-31,Millbrook,semi-detached,95.0,3,1,1965.0,3,200.0,0,2.4,standard,196.0
+75,2023-01-31,Hillcrest,detached,281.0,7,3,1952.0,4,940.0,0,2.9,standard,709.0
+76,2023-02-01,Eastgate,semi-detached,111.0,3,1,1987.0,3,370.0,1,3.3,standard,236.0
+77,2023-02-02,Old Town,flat,76.0,3,1,1895.0,3,0.0,0,1.5,standard,238.0
+78,2023-02-02,Old Town,semi-detached,80.0,3,1,1928.0,3,130.0,0,0.7,standard,208.0
+79,2023-02-02,Eastgate,terraced,129.0,4,1,1993.0,4,150.0,1,4.1,standard,203.0
+80,2023-02-03,Eastgate,terraced,78.0,3,1,1979.0,3,160.0,0,5.3,standard,127.0
+81,2023-02-03,Eastgate,flat,57.0,2,1,1965.0,3,0.0,0,3.4,standard,92.0
+82,2023-02-04,Eastgate,terraced,62.0,2,1,1995.0,3,140.0,1,5.7,standard,96.0
+83,2023-02-04,Eastgate,flat,84.0,2,1,1992.0,5,0.0,0,3.3,standard,121.0
+84,2023-02-04,Millbrook,semi-detached,122.0,4,2,1941.0,3,260.0,0,2.4,standard,213.0
+85,2023-02-05,Millbrook,terraced,105.0,4,2,1953.0,4,150.0,0,3.3,standard,177.0
+86,2023-02-06,Hillcrest,terraced,162.0,5,2,1958.0,3,400.0,1,4.5,standard,344.0
+87,2023-02-07,Millbrook,semi-detached,168.0,6,3,1970.0,5,530.0,1,2.2,standard,408.0
+88,2023-02-08,Riverside,detached,239.0,7,3,2002.0,5,950.0,1,1.4,standard,1096.0
+89,2023-02-08,Old Town,flat,50.0,1,1,1918.0,3,0.0,0,1.5,standard,205.0
+90,2023-02-09,Hillcrest,semi-detached,107.0,3,1,2008.0,2,170.0,1,2.8,standard,333.0
+91,2023-02-09,Millbrook,flat,100.0,4,3,1959.0,4,0.0,0,2.0,standard,195.0
+92,2023-02-10,Eastgate,terraced,78.0,4,2,1986.0,5,,1,5.0,standard,154.0
+93,2023-02-10,Riverside,semi-detached,209.0,7,2,,3,530.0,1,1.9,standard,702.0
+94,2023-02-11,Millbrook,semi-detached,89.0,2,1,1999.0,3,280.0,1,3.4,standard,189.0
+95,2023-02-11,Hillcrest,semi-detached,222.0,7,3,2009.0,3,640.0,1,4.0,auction,562.0
+96,2023-02-12,Eastgate,terraced,70.0,2,1,1962.0,3,150.0,0,4.1,standard,128.0
+97,2023-02-12,Eastgate,flat,72.0,1,1,1961.0,3,0.0,0,5.9,auction,114.0
+98,2023-02-12,Eastgate,semi-detached,65.0,2,1,1988.0,3,200.0,1,4.2,auction,125.0
+99,2023-02-12,Millbrook,semi-detached,110.0,3,1,1975.0,3,380.0,1,2.8,standard,282.0
+100,2023-02-13,Northfield,detached,183.0,6,3,,4,930.0,1,6.5,auction,422.0
+101,2023-02-13,Riverside,detached,184.0,6,2,1993.0,5,780.0,0,2.5,standard,806.0
+102,2023-02-14,Millbrook,terraced,122.0,3,1,1992.0,3,160.0,0,3.7,standard,240.0
+103,2023-02-15,Millbrook,terraced,99.0,3,2,1940.0,5,200.0,0,4.3,standard,235.0
+104,2023-02-15,Eastgate,flat,82.0,3,1,1981.0,2,0.0,0,4.8,standard,121.0
+105,2023-02-16,Old Town,flat,65.0,2,1,1889.0,3,0.0,0,0.3,standard,212.0
+106,2023-02-17,Old Town,terraced,98.0,3,1,1937.0,5,130.0,0,0.4,standard,354.0
+107,2023-02-17,Northfield,terraced,89.0,4,2,2011.0,4,190.0,0,6.2,standard,211.0
+108,2023-02-17,Hillcrest,detached,270.0,7,3,1971.0,3,940.0,1,4.3,standard,771.0
+109,2023-02-17,Old Town,terraced,84.0,3,1,1943.0,2,50.0,0,1.0,standard,215.0
+110,2023-02-18,Eastgate,terraced,80.0,3,1,1977.0,4,90.0,0,3.2,standard,145.0
+111,2023-02-19,Hillcrest,detached,207.0,7,3,1981.0,2,500.0,1,4.5,family transfer,194.0
+112,2023-02-21,Millbrook,terraced,122.0,4,2,1954.0,1,170.0,0,2.7,standard,185.0
+113,2023-02-21,Riverside,detached,249.0,7,4,1975.0,3,1420.0,0,2.8,standard,993.0
+114,2023-02-21,Old Town,terraced,79.0,1,1,1943.0,3,90.0,1,1.0,standard,237.0
+115,2023-02-22,Eastgate,semi-detached,124.0,3,1,1969.0,3,460.0,1,5.5,standard,219.0
+116,2023-02-23,Eastgate,flat,56.0,2,1,1993.0,3,0.0,0,4.0,standard,96.0
+117,2023-02-23,Hillcrest,semi-detached,204.0,6,3,1952.0,3,760.0,1,2.7,standard,555.0
+118,2023-02-23,Northfield,flat,129.0,4,2,2005.0,3,0.0,0,5.8,standard,245.0
+119,2023-02-24,Old Town,detached,118.0,4,2,1923.0,5,180.0,0,1.4,standard,475.0
+120,2023-02-24,Northfield,semi-detached,151.0,4,1,2016.0,4,450.0,0,7.9,standard,363.0
+121,2023-02-24,Hillcrest,semi-detached,143.0,6,3,1952.0,3,420.0,0,3.2,standard,351.0
+122,2023-02-24,Old Town,flat,49.0,2,1,1890.0,4,0.0,0,0.7,standard,192.0
+123,2023-02-25,Millbrook,semi-detached,136.0,4,2,1979.0,3,370.0,1,3.6,standard,271.0
+124,2023-02-25,Millbrook,terraced,111.0,3,2,1982.0,4,200.0,0,3.9,standard,214.0
+125,2023-02-25,Eastgate,terraced,67.0,2,1,1971.0,3,,1,3.1,standard,128.0
+126,2023-02-25,Hillcrest,terraced,129.0,5,3,1998.0,5,310.0,0,2.8,standard,341.0
+127,2023-02-25,Northfield,semi-detached,123.0,4,1,2016.0,4,410.0,1,5.9,standard,281.0
+128,2023-02-26,Riverside,semi-detached,126.0,5,2,1985.0,5,480.0,0,2.7,standard,472.0
+129,2023-02-27,Hillcrest,semi-detached,123.0,3,1,2006.0,3,,1,3.8,standard,346.0
+130,2023-02-27,Riverside,detached,293.0,7,4,1995.0,5,1810.0,1,1.4,standard,1149.0
+131,2023-02-28,Eastgate,flat,63.0,3,2,1974.0,1,0.0,0,5.1,standard,82.0
+132,2023-02-28,Millbrook,semi-detached,115.0,5,1,1940.0,3,330.0,1,3.8,standard,215.0
+133,2023-02-28,Old Town,terraced,112.0,3,1,1920.0,4,60.0,0,0.3,standard,406.0
+134,2023-02-28,Riverside,flat,76.0,3,1,1939.0,1,0.0,0,2.2,auction,136.0
+135,2023-03-01,Northfield,semi-detached,177.0,6,3,2014.0,4,450.0,1,7.5,standard,470.0
+136,2023-03-01,Northfield,terraced,137.0,4,2,2010.0,3,290.0,0,7.1,standard,285.0
+137,2023-03-02,Riverside,flat,117.0,4,2,,4,0.0,0,1.2,standard,316.0
+138,2023-03-02,Hillcrest,detached,251.0,7,3,1997.0,1,,0,4.5,standard,532.0
+139,2023-03-02,Millbrook,semi-detached,123.0,4,1,1969.0,3,,1,3.0,standard,249.0
+140,2023-03-02,Eastgate,semi-detached,74.0,2,1,1967.0,4,230.0,1,3.9,standard,145.0
+141,2023-03-03,Riverside,semi-detached,128.0,3,1,1937.0,3,400.0,1,2.6,standard,381.0
+142,2023-03-03,Eastgate,semi-detached,93.0,2,1,1984.0,3,310.0,0,3.5,standard,165.0
+143,2023-03-03,Eastgate,terraced,80.0,4,2,1964.0,2,110.0,1,5.4,standard,141.0
+144,2023-03-03,Millbrook,terraced,118.0,4,2,1955.0,5,160.0,0,4.3,standard,337.0
+145,2023-03-04,Northfield,detached,125.0,5,2,2015.0,4,340.0,0,8.8,standard,281.0
+146,2023-03-05,Hillcrest,detached,210.0,7,3,1972.0,4,720.0,1,4.9,standard,592.0
+147,2023-03-06,Millbrook,flat,99.0,5,3,1949.0,5,0.0,0,2.6,standard,225.0
+148,2023-03-06,Old Town,semi-detached,92.0,2,1,1891.0,2,,1,1.3,standard,305.0
+149,2023-03-07,Hillcrest,semi-detached,169.0,5,2,1975.0,1,600.0,0,3.5,standard,345.0
+150,2023-03-07,Hillcrest,detached,160.0,5,2,1963.0,5,840.0,1,2.5,standard,522.0
+151,2023-03-07,Old Town,terraced,104.0,4,2,1932.0,4,80.0,0,1.5,standard,296.0
+152,2023-03-07,Eastgate,terraced,73.0,2,1,1983.0,3,100.0,0,3.9,standard,123.0
+153,2023-03-08,Hillcrest,semi-detached,130.0,4,1,1951.0,3,280.0,1,4.8,standard,238.0
+154,2023-03-08,Millbrook,detached,124.0,4,3,1959.0,2,660.0,1,2.7,standard,294.0
+155,2023-03-08,Hillcrest,semi-detached,169.0,5,2,1982.0,4,370.0,1,3.7,standard,475.0
+156,2023-03-09,Hillcrest,semi-detached,170.0,5,2,1984.0,3,670.0,1,4.0,auction,394.0
+157,2023-03-09,Millbrook,terraced,108.0,3,1,1952.0,4,130.0,0,2.4,standard,208.0
+158,2023-03-09,Old Town,terraced,64.0,1,1,1941.0,2,60.0,1,0.6,standard,167.0
+159,2023-03-10,Millbrook,flat,71.0,2,1,1952.0,4,0.0,0,2.4,standard,119.0
+160,2023-03-11,Northfield,semi-detached,141.0,5,2,2016.0,4,220.0,1,7.6,standard,387.0
+161,2023-03-11,Old Town,flat,70.0,3,2,1882.0,3,0.0,0,1.0,standard,229.0
+162,2023-03-11,Riverside,terraced,148.0,5,2,1952.0,4,310.0,0,2.6,standard,456.0
+163,2023-03-11,Riverside,detached,164.0,6,3,1995.0,2,1000.0,1,2.0,standard,569.0
+164,2023-03-12,Northfield,terraced,89.0,3,2,2010.0,4,120.0,1,7.1,standard,252.0
+165,2023-03-12,Millbrook,semi-detached,201.0,7,3,1997.0,5,670.0,1,2.2,standard,523.0
+166,2023-03-13,Riverside,terraced,126.0,4,1,,4,230.0,1,2.1,standard,429.0
+167,2023-03-13,Riverside,terraced,139.0,5,3,2013.0,3,380.0,0,2.1,standard,463.0
+168,2023-03-13,Riverside,terraced,93.0,3,1,1953.0,3,100.0,0,2.3,standard,252.0
+169,2023-03-13,Eastgate,semi-detached,92.0,4,2,1983.0,5,350.0,0,4.9,standard,202.0
+170,2023-03-13,Riverside,terraced,150.0,4,2,1952.0,4,,1,2.2,standard,486.0
+171,2023-03-16,Riverside,detached,230.0,7,3,,5,720.0,1,2.2,standard,866.0
+172,2023-03-16,Hillcrest,terraced,112.0,2,1,1961.0,4,170.0,0,4.3,standard,295.0
+173,2023-03-16,Millbrook,semi-detached,158.0,5,2,1984.0,3,570.0,1,4.1,standard,299.0
+174,2023-03-17,Millbrook,terraced,107.0,3,1,1989.0,4,230.0,1,2.4,standard,267.0
+175,2023-03-17,Riverside,terraced,99.0,3,2,1942.0,3,110.0,0,2.3,standard,288.0
+176,2023-03-18,Old Town,semi-detached,64.0,2,1,1915.0,4,80.0,1,0.9,standard,254.0
+177,2023-03-18,Eastgate,terraced,68.0,2,1,1984.0,3,110.0,0,4.5,auction,109.0
+178,2023-03-18,Riverside,flat,74.0,2,1,1927.0,3,0.0,0,2.8,standard,146.0
+179,2023-03-18,Eastgate,terraced,92.0,3,1,1958.0,5,90.0,1,4.1,standard,169.0
+180,2023-03-19,Hillcrest,detached,130.0,5,2,1984.0,3,310.0,1,3.7,standard,408.0
+181,2023-03-19,Hillcrest,flat,125.0,4,2,1994.0,3,0.0,0,3.0,standard,237.0
+182,2023-03-20,Hillcrest,detached,137.0,4,2,1950.0,2,400.0,0,4.5,standard,290.0
+183,2023-03-20,Millbrook,semi-detached,110.0,3,1,1948.0,4,390.0,1,2.8,standard,284.0
+184,2023-03-21,Eastgate,semi-detached,89.0,4,2,1970.0,5,220.0,1,4.7,auction,165.0
+185,2023-03-22,Hillcrest,detached,238.0,6,2,1988.0,5,1190.0,1,2.8,standard,726.0
+186,2023-03-22,Old Town,terraced,91.0,2,2,1946.0,4,90.0,0,0.7,standard,303.0
+187,2023-03-23,Eastgate,semi-detached,67.0,2,1,1962.0,2,240.0,1,5.5,auction,110.0
+188,2023-03-23,Old Town,flat,57.0,2,1,1913.0,3,0.0,0,0.4,standard,232.0
+189,2023-03-24,Eastgate,terraced,74.0,2,2,1990.0,3,180.0,0,4.8,auction,106.0
+190,2023-03-26,Northfield,detached,149.0,6,3,2011.0,3,,0,7.4,standard,380.0
+191,2023-03-26,Old Town,flat,68.0,2,1,1950.0,3,0.0,0,0.2,standard,225.0
+192,2023-03-27,Old Town,flat,48.0,1,1,1941.0,4,0.0,0,1.1,standard,168.0
+193,2023-03-28,Millbrook,terraced,113.0,5,2,1988.0,3,230.0,0,2.1,standard,275.0
+194,2023-03-28,Northfield,detached,179.0,5,2,2022.0,4,,1,8.2,standard,514.0
+195,2023-03-28,Old Town,flat,60.0,2,1,1888.0,4,0.0,0,0.2,standard,248.0
+196,2023-03-29,Riverside,detached,223.0,7,4,2012.0,5,1330.0,1,2.0,standard,1026.0
+197,2023-03-30,Millbrook,detached,183.0,5,2,1960.0,3,1090.0,0,3.2,standard,430.0
+198,2023-03-31,Old Town,flat,79.0,2,1,1912.0,4,0.0,0,0.8,standard,293.0
+199,2023-03-31,Hillcrest,semi-detached,222.0,6,3,1968.0,3,740.0,1,2.8,standard,548.0
+200,2023-04-01,Eastgate,flat,44.0,3,2,1975.0,2,0.0,0,4.5,standard,73.0
+201,2023-04-01,Eastgate,terraced,88.0,2,1,1969.0,3,210.0,0,4.1,standard,159.0
+202,2023-04-01,Riverside,detached,254.0,7,3,1933.0,1,630.0,1,2.0,standard,792.0
+203,2023-04-03,Old Town,terraced,96.0,3,1,1938.0,3,80.0,0,0.5,standard,293.0
+204,2023-04-04,Old Town,terraced,95.0,2,1,1938.0,5,80.0,1,1.4,standard,278.0
+205,2023-04-04,Riverside,terraced,110.0,4,2,2003.0,3,,1,1.9,standard,354.0
+206,2023-04-04,Eastgate,flat,58.0,2,1,1995.0,2,0.0,1,3.9,standard,116.0
+207,2023-04-06,Northfield,terraced,125.0,4,2,2011.0,3,220.0,0,7.0,standard,296.0
+208,2023-04-07,Hillcrest,terraced,134.0,4,2,1974.0,2,240.0,1,3.4,standard,318.0
+209,2023-04-07,Millbrook,terraced,80.0,3,2,1971.0,2,140.0,0,4.5,standard,183.0
+210,2023-04-07,Northfield,semi-detached,134.0,5,2,2014.0,5,230.0,1,6.8,auction,320.0
+211,2023-04-07,Millbrook,semi-detached,128.0,4,2,1988.0,4,290.0,1,4.1,standard,285.0
+212,2023-04-07,Millbrook,terraced,129.0,3,1,1970.0,3,230.0,1,2.2,standard,227.0
+213,2023-04-08,Northfield,terraced,99.0,4,2,2020.0,4,200.0,0,6.4,standard,217.0
+214,2023-04-08,Riverside,detached,218.0,6,3,1920.0,3,610.0,1,2.2,standard,651.0
+215,2023-04-09,Old Town,flat,90.0,3,2,1898.0,2,0.0,0,1.2,standard,321.0
+216,2023-04-09,Northfield,semi-detached,133.0,4,1,2012.0,3,230.0,0,7.3,standard,271.0
+217,2023-04-10,Northfield,detached,157.0,5,2,2008.0,3,470.0,1,6.8,standard,408.0
+218,2023-04-10,Riverside,detached,151.0,5,2,2010.0,4,420.0,1,2.3,standard,552.0
+219,2023-04-11,Millbrook,detached,132.0,4,2,1973.0,4,780.0,1,4.3,standard,302.0
+220,2023-04-13,Eastgate,terraced,107.0,3,1,1957.0,5,290.0,0,5.8,standard,204.0
+221,2023-04-13,Millbrook,terraced,91.0,3,2,1954.0,2,120.0,0,3.9,standard,155.0
+222,2023-04-13,Riverside,semi-detached,158.0,4,2,1990.0,4,620.0,1,2.6,standard,437.0
+223,2023-04-13,Millbrook,terraced,87.0,3,2,1970.0,3,230.0,0,2.7,standard,185.0
+224,2023-04-14,Hillcrest,terraced,156.0,6,4,2004.0,4,180.0,1,4.0,family transfer,275.0
+225,2023-04-15,Riverside,detached,184.0,6,2,1941.0,3,970.0,1,1.5,standard,527.0
+226,2023-04-15,Northfield,detached,196.0,6,3,2009.0,5,1030.0,0,6.1,standard,632.0
+227,2023-04-15,Northfield,semi-detached,115.0,3,1,2023.0,4,460.0,1,7.0,standard,251.0
+228,2023-04-15,Northfield,terraced,171.0,6,3,2006.0,1,480.0,0,5.4,standard,361.0
+229,2023-04-16,Northfield,semi-detached,157.0,4,2,2005.0,3,420.0,0,8.1,standard,383.0
+230,2023-04-16,Hillcrest,semi-detached,138.0,5,3,2008.0,2,440.0,0,4.0,auction,307.0
+231,2023-04-16,Eastgate,flat,43.0,2,2,1989.0,5,0.0,0,3.1,standard,95.0
+232,2023-04-17,Eastgate,flat,59.0,1,1,1990.0,4,0.0,0,4.3,standard,111.0
+233,2023-04-18,Millbrook,flat,97.0,3,1,1995.0,3,0.0,0,3.1,standard,164.0
+234,2023-04-19,Northfield,detached,151.0,3,2,2005.0,4,410.0,0,5.5,standard,435.0
+235,2023-04-19,Riverside,flat,109.0,5,2,2010.0,4,0.0,0,2.8,standard,329.0
+236,2023-04-20,Hillcrest,detached,156.0,6,2,1952.0,2,570.0,0,4.3,standard,363.0
+237,2023-04-20,Hillcrest,semi-detached,125.0,3,2,1960.0,1,470.0,0,3.0,standard,329.0
+238,2023-04-20,Eastgate,flat,61.0,2,2,1977.0,4,0.0,0,4.9,standard,134.0
+239,2023-04-21,Hillcrest,semi-detached,150.0,5,3,1952.0,3,580.0,1,4.8,standard,317.0
+240,2023-04-21,Northfield,detached,117.0,4,2,2014.0,3,550.0,1,5.3,standard,302.0
+241,2023-04-21,Northfield,semi-detached,135.0,4,2,2017.0,4,510.0,1,5.9,auction,383.0
+242,2023-04-22,Riverside,flat,117.0,3,1,1934.0,3,0.0,0,1.9,standard,251.0
+243,2023-04-22,Northfield,terraced,115.0,4,2,2005.0,3,200.0,0,6.7,standard,266.0
+244,2023-04-23,Northfield,detached,156.0,5,2,2024.0,4,420.0,1,7.4,auction,379.0
+245,2023-04-23,Hillcrest,detached,198.0,7,3,1977.0,2,1130.0,0,3.7,standard,429.0
+246,2023-04-23,Old Town,terraced,83.0,4,2,1887.0,3,60.0,0,0.4,standard,341.0
+247,2023-04-23,Hillcrest,terraced,184.0,6,3,1950.0,5,330.0,0,4.1,standard,441.0
+248,2023-04-25,Old Town,terraced,115.0,4,1,1931.0,2,150.0,0,1.5,standard,324.0
+249,2023-04-25,Hillcrest,detached,249.0,7,4,1995.0,4,1050.0,1,4.7,standard,742.0
+250,2023-04-25,Riverside,detached,231.0,7,3,1964.0,3,1310.0,1,1.4,standard,839.0
+251,2023-04-25,Hillcrest,detached,293.0,7,4,1987.0,2,1000.0,1,4.0,standard,687.0
+252,2023-04-25,Northfield,semi-detached,157.0,6,3,2007.0,2,250.0,1,5.8,standard,294.0
+253,2023-04-25,Riverside,terraced,89.0,3,1,1978.0,4,130.0,0,1.9,standard,314.0
+254,2023-04-25,Hillcrest,detached,146.0,4,2,1954.0,3,770.0,1,4.1,standard,396.0
+255,2023-04-26,Millbrook,semi-detached,114.0,3,2,1980.0,4,410.0,1,2.7,standard,274.0
+256,2023-04-26,Old Town,terraced,89.0,4,2,1925.0,4,40.0,0,0.8,family transfer,144.0
+257,2023-04-27,Eastgate,semi-detached,96.0,3,1,1965.0,2,230.0,1,4.5,standard,167.0
+258,2023-04-27,Riverside,detached,305.0,7,3,1959.0,3,1080.0,1,2.8,standard,966.0
+259,2023-04-27,Millbrook,terraced,89.0,4,2,1980.0,3,130.0,0,2.7,standard,161.0
+260,2023-04-27,Eastgate,terraced,86.0,3,2,1958.0,2,240.0,0,4.1,standard,131.0
+261,2023-04-27,Eastgate,terraced,119.0,3,1,1965.0,4,140.0,0,3.7,standard,173.0
+262,2023-04-28,Millbrook,terraced,77.0,3,2,1959.0,4,210.0,0,2.1,standard,163.0
+263,2023-04-28,Northfield,semi-detached,113.0,4,2,2012.0,3,290.0,1,7.3,auction,281.0
+264,2023-04-29,Millbrook,terraced,92.0,2,1,1951.0,3,190.0,1,4.1,standard,170.0
+265,2023-04-29,Millbrook,semi-detached,106.0,3,2,1982.0,3,320.0,1,2.8,standard,307.0
+266,2023-04-29,Northfield,terraced,150.0,5,2,2016.0,4,280.0,0,6.6,standard,363.0
+267,2023-04-29,Old Town,flat,58.0,3,1,1924.0,3,0.0,0,1.2,standard,200.0
+268,2023-04-29,Eastgate,semi-detached,127.0,3,2,1967.0,4,330.0,1,3.8,standard,202.0
+269,2023-04-30,Northfield,semi-detached,164.0,6,3,2016.0,4,540.0,1,7.8,standard,433.0
+270,2023-04-30,Millbrook,flat,80.0,3,2,1963.0,3,0.0,0,4.2,standard,153.0
+271,2023-04-30,Northfield,semi-detached,148.0,6,3,2007.0,3,370.0,1,8.5,standard,336.0
+272,2023-04-30,Eastgate,detached,127.0,4,2,1973.0,4,480.0,1,3.3,standard,232.0
+273,2023-05-01,Hillcrest,detached,310.0,7,3,1953.0,3,1590.0,1,2.9,family transfer,305.0
+274,2023-05-01,Riverside,detached,148.0,4,2,2000.0,3,560.0,0,2.5,standard,489.0
+275,2023-05-01,Eastgate,flat,108.0,4,2,1957.0,2,0.0,0,4.2,standard,133.0
+276,2023-05-02,Northfield,semi-detached,121.0,4,2,2012.0,2,490.0,0,8.5,standard,237.0
+277,2023-05-02,Old Town,flat,50.0,1,1,1903.0,3,0.0,0,0.8,standard,177.0
+278,2023-05-02,Old Town,flat,57.0,2,1,1893.0,4,0.0,0,1.5,standard,176.0
+279,2023-05-03,Riverside,semi-detached,132.0,4,1,1936.0,3,300.0,1,1.2,standard,426.0
+280,2023-05-03,Millbrook,terraced,102.0,3,1,1982.0,3,110.0,1,2.9,standard,243.0
+281,2023-05-03,Hillcrest,detached,279.0,7,4,1976.0,3,1680.0,1,3.8,standard,847.0
+282,2023-05-03,Millbrook,semi-detached,84.0,2,1,1982.0,3,150.0,1,3.0,standard,194.0
+283,2023-05-04,Northfield,detached,141.0,4,2,2006.0,2,520.0,1,8.9,standard,343.0
+284,2023-05-04,Riverside,detached,158.0,6,3,1966.0,1,570.0,1,1.2,standard,451.0
+285,2023-05-04,Eastgate,terraced,103.0,3,1,1988.0,4,140.0,0,3.6,standard,196.0
+286,2023-05-05,Millbrook,semi-detached,111.0,4,1,1980.0,4,200.0,0,3.5,standard,285.0
+287,2023-05-05,Millbrook,detached,105.0,4,2,1992.0,3,390.0,0,2.5,auction,265.0
+288,2023-05-05,Old Town,flat,73.0,3,1,1950.0,4,0.0,0,0.4,standard,260.0
+289,2023-05-05,Riverside,semi-detached,130.0,5,2,1951.0,3,430.0,1,2.9,standard,376.0
+290,2023-05-07,Old Town,flat,57.0,2,1,1917.0,2,0.0,0,0.9,standard,169.0
+291,2023-05-07,Hillcrest,detached,200.0,5,2,1994.0,3,970.0,1,2.9,standard,558.0
+292,2023-05-07,Hillcrest,terraced,114.0,4,2,1996.0,2,190.0,1,3.5,standard,292.0
+293,2023-05-08,Millbrook,terraced,124.0,5,3,1994.0,3,190.0,0,3.5,standard,277.0
+294,2023-05-08,Old Town,flat,51.0,1,1,1902.0,4,0.0,0,0.5,standard,191.0
+295,2023-05-08,Hillcrest,detached,192.0,6,3,1963.0,4,440.0,0,3.7,standard,606.0
+296,2023-05-08,Northfield,terraced,118.0,3,1,2006.0,4,310.0,0,6.4,standard,263.0
+297,2023-05-09,Millbrook,semi-detached,131.0,4,2,1943.0,4,280.0,1,3.3,standard,266.0
+298,2023-05-10,Eastgate,flat,63.0,1,1,1965.0,3,0.0,0,5.8,standard,96.0
+299,2023-05-10,Riverside,detached,250.0,7,3,1984.0,4,1230.0,1,1.9,standard,1115.0
+300,2023-05-10,Old Town,terraced,85.0,3,2,1937.0,4,60.0,1,0.6,standard,294.0
+301,2023-05-11,Millbrook,flat,58.0,2,1,1971.0,3,0.0,0,4.2,standard,114.0
+302,2023-05-11,Old Town,terraced,84.0,3,1,1894.0,1,40.0,0,0.3,standard,265.0
+303,2023-05-12,Eastgate,semi-detached,125.0,4,2,1984.0,3,290.0,1,4.3,standard,246.0
+304,2023-05-13,Millbrook,terraced,117.0,3,2,1969.0,3,200.0,0,2.3,standard,260.0
+305,2023-05-13,Riverside,semi-detached,166.0,5,2,1948.0,3,430.0,1,2.1,standard,524.0
+306,2023-05-14,Northfield,detached,186.0,6,2,2018.0,4,740.0,1,7.0,standard,511.0
+307,2023-05-15,Millbrook,detached,116.0,3,1,1991.0,5,360.0,0,3.2,standard,297.0
+308,2023-05-16,Eastgate,terraced,86.0,3,2,1974.0,4,190.0,0,3.6,standard,179.0
+309,2023-05-16,Northfield,terraced,98.0,4,2,2015.0,4,210.0,0,7.7,standard,251.0
+310,2023-05-17,Riverside,semi-detached,138.0,5,2,1973.0,5,480.0,1,1.1,standard,586.0
+311,2023-05-18,Millbrook,semi-detached,109.0,3,2,1987.0,3,310.0,1,3.9,standard,217.0
+312,2023-05-18,Millbrook,terraced,126.0,5,2,1978.0,4,350.0,0,2.2,standard,268.0
+313,2023-05-19,Hillcrest,semi-detached,136.0,4,2,1975.0,2,450.0,0,2.9,standard,347.0
+314,2023-05-20,Old Town,flat,51.0,2,1,1947.0,4,0.0,0,0.2,auction,126.0
+315,2023-05-20,Hillcrest,flat,74.0,2,1,1990.0,2,0.0,0,2.6,standard,179.0
+316,2023-05-20,Millbrook,semi-detached,120.0,4,2,1969.0,2,230.0,1,3.5,standard,227.0
+317,2023-05-20,Riverside,detached,246.0,7,4,1925.0,4,900.0,1,2.7,standard,950.0
+318,2023-05-22,Northfield,semi-detached,120.0,4,2,2019.0,4,410.0,0,8.8,standard,312.0
+319,2023-05-23,Northfield,semi-detached,121.0,4,2,2006.0,3,500.0,0,8.7,standard,252.0
+320,2023-05-23,Eastgate,detached,116.0,4,2,1966.0,3,440.0,0,4.7,standard,163.0
+321,2023-05-24,Old Town,terraced,63.0,2,1,1919.0,3,60.0,0,0.4,standard,247.0
+322,2023-05-24,Northfield,terraced,142.0,5,2,2010.0,3,220.0,0,8.7,standard,291.0
+323,2023-05-24,Eastgate,terraced,62.0,2,1,1995.0,3,150.0,0,5.5,standard,126.0
+324,2023-05-24,Old Town,flat,56.0,2,1,1927.0,3,0.0,0,0.3,standard,224.0
+325,2023-05-25,Northfield,semi-detached,143.0,5,2,2021.0,4,500.0,1,7.6,standard,373.0
+326,2023-05-25,Riverside,flat,146.0,5,2,2006.0,4,0.0,0,1.2,standard,388.0
+327,2023-05-25,Hillcrest,detached,236.0,7,4,1999.0,1,650.0,0,4.2,standard,557.0
+328,2023-05-26,Eastgate,terraced,98.0,4,2,1987.0,3,170.0,1,3.6,standard,180.0
+329,2023-05-27,Millbrook,terraced,186.0,5,2,1954.0,3,190.0,0,2.5,standard,379.0
+330,2023-05-27,Riverside,terraced,133.0,4,2,1983.0,2,160.0,0,2.9,standard,377.0
+331,2023-05-27,Millbrook,flat,89.0,3,2,1969.0,4,0.0,0,2.5,standard,166.0
+332,2023-05-29,Hillcrest,semi-detached,130.0,4,2,2006.0,4,270.0,1,3.4,standard,401.0
+333,2023-05-29,Millbrook,semi-detached,175.0,5,2,1990.0,3,610.0,1,4.3,standard,366.0
+334,2023-05-29,Old Town,flat,92.0,1,1,1947.0,3,0.0,0,1.3,standard,268.0
+335,2023-05-30,Northfield,semi-detached,200.0,6,3,2007.0,3,530.0,1,7.4,standard,415.0
+336,2023-05-31,Millbrook,terraced,104.0,3,2,2000.0,1,200.0,0,3.6,standard,203.0
+337,2023-05-31,Hillcrest,semi-detached,200.0,7,3,1961.0,3,330.0,1,4.4,standard,499.0
+338,2023-06-01,Hillcrest,semi-detached,324.0,7,3,2005.0,2,1050.0,1,3.8,standard,820.0
+339,2023-06-01,Riverside,detached,211.0,6,3,1952.0,2,550.0,0,1.5,standard,577.0
+340,2023-06-03,Old Town,terraced,77.0,3,1,1917.0,3,80.0,0,1.1,standard,263.0
+341,2023-06-04,Northfield,semi-detached,117.0,4,1,2024.0,4,,0,8.9,standard,278.0
+342,2023-06-04,Old Town,detached,126.0,4,2,1902.0,3,280.0,1,0.6,standard,497.0
+343,2023-06-04,Northfield,detached,224.0,7,4,2015.0,4,1120.0,1,7.9,standard,684.0
+344,2023-06-05,Northfield,semi-detached,116.0,4,2,2009.0,3,220.0,0,5.8,standard,340.0
+345,2023-06-05,Millbrook,detached,113.0,3,2,1957.0,3,530.0,1,3.1,standard,245.0
+346,2023-06-05,Hillcrest,semi-detached,193.0,7,3,1967.0,4,460.0,1,4.5,standard,533.0
+347,2023-06-05,Hillcrest,semi-detached,194.0,7,3,1990.0,2,660.0,1,3.2,standard,519.0
+348,2023-06-06,Millbrook,semi-detached,144.0,5,2,1959.0,4,590.0,1,2.3,standard,323.0
+349,2023-06-06,Northfield,flat,82.0,2,1,2016.0,4,0.0,0,8.3,standard,203.0
+350,2023-06-06,Eastgate,terraced,86.0,2,1,1975.0,2,90.0,0,4.0,standard,126.0
+351,2023-06-06,Northfield,semi-detached,139.0,5,3,2007.0,5,550.0,1,6.8,standard,418.0
+352,2023-06-06,Millbrook,terraced,184.0,6,2,1971.0,3,500.0,0,2.6,standard,353.0
+353,2023-06-07,Riverside,detached,139.0,4,2,1940.0,4,330.0,0,1.4,standard,474.0
+354,2023-06-08,Hillcrest,terraced,149.0,5,2,1973.0,4,260.0,0,4.9,standard,337.0
+355,2023-06-08,Millbrook,semi-detached,95.0,2,1,,4,350.0,1,2.5,standard,314.0
+356,2023-06-08,Hillcrest,detached,213.0,6,4,1973.0,2,1190.0,1,4.0,standard,559.0
+357,2023-06-08,Riverside,terraced,136.0,4,3,1922.0,3,330.0,1,2.9,standard,344.0
+358,2023-06-08,Eastgate,flat,68.0,3,1,1981.0,2,0.0,0,5.6,standard,118.0
+359,2023-06-08,Hillcrest,terraced,102.0,3,1,1966.0,5,100.0,0,4.3,standard,254.0
+360,2023-06-09,Hillcrest,detached,291.0,7,2,1956.0,4,1720.0,1,5.0,standard,843.0
+361,2023-06-10,Millbrook,terraced,113.0,4,2,1964.0,2,160.0,0,3.0,standard,202.0
+362,2023-06-10,Millbrook,detached,154.0,5,3,1989.0,2,820.0,1,4.1,standard,342.0
+363,2023-06-11,Eastgate,terraced,92.0,1,1,1959.0,4,150.0,0,5.5,standard,158.0
+364,2023-06-11,Riverside,semi-detached,160.0,6,3,1958.0,3,550.0,1,2.2,standard,522.0
+365,2023-06-13,Hillcrest,detached,198.0,7,3,1998.0,3,620.0,1,3.0,standard,662.0
+366,2023-06-14,Hillcrest,terraced,133.0,5,2,1962.0,4,340.0,0,4.7,standard,354.0
+367,2023-06-14,Northfield,terraced,93.0,2,1,,3,140.0,0,5.6,standard,213.0
+368,2023-06-14,Riverside,detached,156.0,4,2,2001.0,2,840.0,1,2.1,standard,584.0
+369,2023-06-14,Hillcrest,semi-detached,159.0,5,3,1995.0,2,620.0,1,4.7,standard,438.0
+370,2023-06-15,Old Town,flat,63.0,2,1,1907.0,3,0.0,0,0.3,standard,246.0
+371,2023-06-16,Northfield,flat,70.0,3,1,2021.0,4,0.0,0,8.9,standard,139.0
+372,2023-06-16,Millbrook,flat,112.0,3,1,1994.0,4,0.0,0,3.9,standard,238.0
+373,2023-06-18,Old Town,flat,54.0,2,1,1918.0,5,0.0,0,0.3,auction,190.0
+374,2023-06-19,Eastgate,terraced,76.0,4,1,1974.0,5,140.0,0,3.1,standard,138.0
+375,2023-06-19,Eastgate,detached,99.0,3,2,1988.0,4,330.0,1,5.1,standard,203.0
+376,2023-06-19,Riverside,flat,86.0,2,1,1998.0,2,0.0,1,3.0,standard,204.0
+377,2023-06-19,Hillcrest,detached,182.0,7,3,1988.0,3,730.0,0,4.2,standard,491.0
+378,2023-06-20,Eastgate,terraced,110.0,3,1,1960.0,5,230.0,1,3.7,standard,193.0
+379,2023-06-20,Millbrook,terraced,126.0,4,2,1946.0,4,140.0,0,2.5,family transfer,128.0
+380,2023-06-20,Hillcrest,semi-detached,141.0,5,2,1955.0,3,480.0,1,4.8,standard,318.0
+381,2023-06-20,Riverside,detached,153.0,6,3,2011.0,5,520.0,1,2.7,standard,711.0
+382,2023-06-21,Old Town,flat,89.0,2,1,1905.0,3,0.0,1,1.4,standard,329.0
+383,2023-06-21,Northfield,flat,89.0,3,1,2008.0,4,0.0,0,7.8,standard,212.0
+384,2023-06-22,Eastgate,flat,74.0,3,1,1957.0,2,0.0,0,3.3,standard,104.0
+385,2023-06-22,Northfield,semi-detached,115.0,4,2,2024.0,4,280.0,1,7.5,standard,322.0
+386,2023-06-23,Eastgate,terraced,84.0,3,2,1974.0,5,130.0,0,4.6,standard,161.0
+387,2023-06-23,Old Town,terraced,100.0,4,1,1920.0,3,140.0,0,1.0,auction,357.0
+388,2023-06-23,Hillcrest,detached,215.0,7,3,1971.0,1,780.0,1,4.9,standard,501.0
+389,2023-06-24,Millbrook,terraced,100.0,4,2,1998.0,4,100.0,0,2.2,standard,300.0
+390,2023-06-25,Old Town,terraced,73.0,2,1,1938.0,2,,0,0.8,standard,238.0
+391,2023-06-25,Hillcrest,detached,228.0,6,2,1951.0,3,1260.0,1,3.0,standard,654.0
+392,2023-06-26,Riverside,terraced,86.0,4,2,1967.0,3,,1,2.8,standard,258.0
+393,2023-06-26,Northfield,semi-detached,173.0,5,2,2016.0,4,670.0,1,5.6,standard,480.0
+394,2023-06-27,Eastgate,terraced,92.0,3,1,1990.0,2,120.0,0,4.2,auction,103.0
+395,2023-06-27,Hillcrest,detached,136.0,4,2,1955.0,4,430.0,1,4.3,standard,401.0
+396,2023-06-27,Old Town,flat,73.0,3,1,1912.0,3,0.0,0,0.8,standard,219.0
+397,2023-06-27,Eastgate,flat,62.0,2,1,1983.0,3,0.0,1,3.3,standard,119.0
+398,2023-06-28,Eastgate,terraced,79.0,3,1,1973.0,3,,0,3.9,standard,134.0
+399,2023-06-28,Riverside,detached,283.0,7,3,1929.0,2,1330.0,1,2.7,standard,884.0
+400,2023-06-29,Northfield,semi-detached,83.0,2,1,2010.0,3,140.0,1,5.7,standard,223.0
+401,2023-06-29,Millbrook,flat,86.0,3,2,1983.0,4,0.0,0,4.0,standard,171.0
+402,2023-06-29,Riverside,detached,199.0,7,3,1928.0,3,440.0,1,2.7,standard,703.0
+403,2023-06-29,Millbrook,semi-detached,107.0,3,1,1976.0,4,400.0,1,4.3,standard,244.0
+404,2023-06-30,Northfield,detached,211.0,6,3,2022.0,4,1260.0,0,6.0,standard,564.0
+405,2023-06-30,Riverside,detached,220.0,7,3,1927.0,3,860.0,1,2.6,standard,824.0
+406,2023-06-30,Millbrook,terraced,105.0,4,2,1954.0,3,120.0,0,2.4,standard,202.0
+407,2023-06-30,Millbrook,terraced,151.0,5,2,1990.0,3,210.0,0,2.2,standard,302.0
+408,2023-07-01,Millbrook,flat,92.0,3,1,1955.0,4,0.0,0,2.7,standard,155.0
+409,2023-07-01,Hillcrest,terraced,107.0,3,1,1970.0,3,270.0,0,2.7,standard,281.0
+410,2023-07-01,Hillcrest,semi-detached,179.0,6,4,1960.0,2,340.0,1,4.9,standard,379.0
+411,2023-07-01,Eastgate,detached,145.0,4,1,1972.0,3,550.0,1,5.5,standard,229.0
+412,2023-07-01,Millbrook,semi-detached,87.0,3,2,1962.0,5,210.0,0,3.7,standard,189.0
+413,2023-07-02,Millbrook,terraced,93.0,4,2,1977.0,3,260.0,0,2.7,standard,171.0
+414,2023-07-02,Millbrook,flat,125.0,4,1,1993.0,3,0.0,0,3.8,standard,255.0
+415,2023-07-02,Hillcrest,detached,194.0,6,3,1992.0,3,670.0,1,2.9,standard,529.0
+416,2023-07-02,Millbrook,terraced,97.0,2,1,1963.0,2,160.0,1,2.3,standard,181.0
+417,2023-07-03,Eastgate,terraced,77.0,2,1,1978.0,4,200.0,1,3.2,standard,149.0
+418,2023-07-04,Old Town,semi-detached,105.0,3,1,1950.0,1,140.0,1,0.8,standard,331.0
+419,2023-07-05,Millbrook,flat,96.0,3,2,1961.0,2,0.0,0,3.1,standard,155.0
+420,2023-07-05,Riverside,terraced,125.0,4,2,1997.0,3,270.0,1,2.6,auction,362.0
+421,2023-07-06,Millbrook,terraced,68.0,3,1,1960.0,2,150.0,0,3.0,standard,145.0
+422,2023-07-07,Eastgate,terraced,106.0,3,2,1963.0,5,290.0,0,4.0,standard,194.0
+423,2023-07-07,Riverside,detached,117.0,4,2,1994.0,3,390.0,0,1.2,standard,567.0
+424,2023-07-08,Millbrook,semi-detached,164.0,5,3,,3,590.0,1,3.4,standard,309.0
+425,2023-07-09,Old Town,flat,88.0,4,2,1905.0,4,0.0,0,0.4,standard,370.0
+426,2023-07-10,Eastgate,semi-detached,105.0,3,1,,3,380.0,1,3.5,standard,196.0
+427,2023-07-11,Old Town,detached,106.0,4,1,1916.0,5,220.0,0,1.1,standard,476.0
+428,2023-07-13,Northfield,semi-detached,180.0,6,2,2006.0,5,490.0,1,7.2,standard,447.0
+429,2023-07-13,Hillcrest,semi-detached,204.0,7,4,2002.0,5,750.0,0,4.0,standard,598.0
+430,2023-07-14,Millbrook,terraced,93.0,4,2,1995.0,2,220.0,0,3.7,standard,163.0
+431,2023-07-14,Hillcrest,semi-detached,175.0,5,2,1953.0,2,480.0,1,2.7,standard,413.0
+432,2023-07-14,Northfield,semi-detached,122.0,3,1,2018.0,4,,0,6.8,standard,339.0
+433,2023-07-15,Northfield,detached,200.0,7,3,2009.0,3,900.0,1,6.6,standard,598.0
+434,2023-07-15,Hillcrest,terraced,154.0,5,2,1958.0,3,390.0,0,4.6,standard,397.0
+435,2023-07-15,Old Town,flat,102.0,3,1,1898.0,3,0.0,1,0.4,standard,300.0
+436,2023-07-16,Millbrook,terraced,96.0,3,1,1958.0,4,210.0,0,2.9,standard,187.0
+437,2023-07-16,Hillcrest,semi-detached,242.0,7,3,2000.0,4,430.0,0,4.6,standard,646.0
+438,2023-07-17,Old Town,semi-detached,109.0,3,1,1924.0,4,140.0,1,0.6,standard,411.0
+439,2023-07-17,Eastgate,flat,65.0,2,1,1981.0,5,0.0,0,4.6,standard,116.0
+440,2023-07-17,Northfield,detached,141.0,4,1,2020.0,4,770.0,1,5.9,standard,333.0
+441,2023-07-18,Eastgate,flat,72.0,1,1,1976.0,3,0.0,0,3.0,standard,142.0
+442,2023-07-20,Hillcrest,semi-detached,186.0,5,2,2010.0,2,270.0,1,4.3,standard,513.0
+443,2023-07-20,Old Town,terraced,90.0,2,2,1929.0,3,100.0,0,0.6,standard,300.0
+444,2023-07-20,Millbrook,flat,93.0,4,2,1945.0,4,0.0,0,3.4,standard,160.0
+445,2023-07-21,Old Town,terraced,1044.0,3,1,1947.0,3,80.0,0,0.9,standard,323.0
+446,2023-07-21,Riverside,semi-detached,89.0,4,2,1955.0,3,230.0,1,2.6,standard,300.0
+447,2023-07-21,Riverside,terraced,137.0,4,1,1955.0,2,290.0,0,2.1,standard,389.0
+448,2023-07-21,Old Town,flat,79.0,1,1,1950.0,3,0.0,0,0.2,standard,314.0
+449,2023-07-22,Northfield,semi-detached,100.0,2,1,2016.0,4,280.0,1,8.6,standard,275.0
+450,2023-07-22,Northfield,terraced,127.0,3,2,2011.0,5,280.0,1,5.2,standard,308.0
+451,2023-07-22,Riverside,detached,175.0,6,3,1963.0,1,390.0,1,1.9,standard,498.0
+452,2023-07-23,Eastgate,terraced,92.0,4,2,1988.0,2,120.0,1,4.1,standard,139.0
+453,2023-07-24,Eastgate,flat,55.0,2,1,1983.0,4,0.0,0,5.9,standard,110.0
+454,2023-07-24,Northfield,semi-detached,130.0,4,1,2007.0,3,310.0,1,6.2,standard,310.0
+455,2023-07-24,Hillcrest,detached,198.0,5,2,1969.0,5,1060.0,0,4.6,standard,760.0
+456,2023-07-24,Millbrook,semi-detached,65.0,2,1,1966.0,5,230.0,1,3.8,standard,191.0
+457,2023-07-24,Old Town,terraced,102.0,4,2,1950.0,3,90.0,1,0.8,standard,342.0
+458,2023-07-25,Eastgate,flat,53.0,1,1,1965.0,3,0.0,0,3.2,standard,90.0
+459,2023-07-25,Riverside,terraced,163.0,4,2,1954.0,2,450.0,1,1.3,standard,455.0
+460,2023-07-25,Riverside,detached,204.0,7,2,1986.0,3,760.0,1,2.1,auction,863.0
+461,2023-07-26,Eastgate,terraced,81.0,3,1,,2,,0,5.2,standard,123.0
+462,2023-07-26,Northfield,detached,156.0,6,3,2018.0,4,680.0,1,8.2,standard,351.0
+463,2023-07-27,Millbrook,terraced,113.0,5,2,1982.0,4,180.0,0,4.2,standard,307.0
+464,2023-07-27,Old Town,terraced,66.0,2,1,1931.0,4,60.0,0,0.5,standard,237.0
+465,2023-07-28,Riverside,detached,201.0,5,2,1921.0,3,1220.0,1,1.8,standard,598.0
+466,2023-07-28,Hillcrest,detached,250.0,7,2,1984.0,2,1080.0,1,4.2,standard,644.0
+467,2023-07-28,Eastgate,flat,71.0,2,1,1983.0,4,0.0,0,5.6,standard,120.0
+468,2023-07-29,Millbrook,semi-detached,96.0,4,2,1950.0,3,400.0,0,4.0,standard,181.0
+469,2023-07-29,Eastgate,terraced,83.0,2,1,1981.0,3,220.0,0,5.6,standard,153.0
+470,2023-07-31,Riverside,flat,81.0,2,1,1984.0,2,0.0,0,1.2,standard,223.0
+471,2023-07-31,Old Town,flat,50.0,1,1,1917.0,3,0.0,0,0.6,standard,210.0
+472,2023-07-31,Old Town,terraced,91.0,2,1,1904.0,2,,0,0.5,standard,360.0
+473,2023-07-31,Millbrook,detached,178.0,6,3,1948.0,3,1050.0,1,3.0,standard,499.0
+474,2023-07-31,Riverside,flat,90.0,2,1,2006.0,3,0.0,0,1.5,standard,255.0
+475,2023-07-31,Northfield,semi-detached,122.0,4,2,2012.0,2,390.0,1,6.0,auction,293.0
+476,2023-08-01,Eastgate,terraced,79.0,3,2,1961.0,4,90.0,0,5.3,standard,130.0
+477,2023-08-01,Northfield,detached,140.0,5,2,2006.0,4,460.0,1,8.6,standard,326.0
+478,2023-08-02,Old Town,terraced,78.0,2,1,1933.0,5,90.0,0,1.4,standard,288.0
+479,2023-08-02,Northfield,semi-detached,156.0,5,2,2015.0,4,440.0,1,5.0,standard,386.0
+480,2023-08-03,Hillcrest,semi-detached,163.0,5,2,1958.0,4,360.0,0,4.8,standard,381.0
+481,2023-08-03,Millbrook,terraced,96.0,3,2,1951.0,3,240.0,1,4.0,standard,214.0
+482,2023-08-05,Hillcrest,detached,148.0,5,2,1955.0,3,360.0,0,4.9,standard,347.0
+483,2023-08-05,Northfield,detached,125.0,4,2,2017.0,4,710.0,1,5.3,standard,339.0
+484,2023-08-05,Old Town,flat,62.0,2,1,1921.0,1,0.0,0,0.3,standard,170.0
+485,2023-08-06,Millbrook,semi-detached,129.0,4,2,1970.0,3,520.0,1,2.0,standard,320.0
+486,2023-08-06,Riverside,detached,204.0,7,3,1954.0,4,530.0,0,2.9,standard,762.0
+487,2023-08-06,Millbrook,semi-detached,174.0,6,3,1952.0,3,340.0,1,4.1,standard,376.0
+488,2023-08-06,Millbrook,semi-detached,138.0,4,2,1962.0,1,490.0,1,3.3,standard,268.0
+489,2023-08-07,Millbrook,terraced,120.0,3,2,1955.0,2,290.0,0,2.5,standard,204.0
+490,2023-08-07,Old Town,flat,48.0,1,1,1899.0,4,0.0,0,0.2,standard,196.0
+491,2023-08-07,Hillcrest,semi-detached,168.0,5,2,1973.0,4,310.0,1,4.4,standard,515.0
+492,2023-08-08,Millbrook,semi-detached,76.0,2,1,1979.0,1,170.0,1,2.9,standard,142.0
+493,2023-08-08,Northfield,semi-detached,128.0,4,2,2016.0,4,,1,7.6,standard,321.0
+494,2023-08-08,Eastgate,terraced,128.0,4,2,1991.0,2,180.0,1,4.5,standard,233.0
+495,2023-08-09,Eastgate,semi-detached,95.0,3,2,1971.0,1,260.0,0,5.3,standard,112.0
+496,2023-08-10,Eastgate,terraced,54.0,1,1,1971.0,5,,0,5.3,standard,110.0
+497,2023-08-11,Hillcrest,terraced,154.0,4,2,1956.0,3,270.0,0,4.4,standard,301.0
+498,2023-08-11,Millbrook,terraced,130.0,4,2,2000.0,3,280.0,0,3.8,standard,325.0
+499,2023-08-11,Hillcrest,semi-detached,190.0,6,3,1960.0,5,450.0,1,3.2,standard,585.0
+500,2023-08-11,Hillcrest,semi-detached,172.0,6,3,2002.0,3,630.0,1,4.9,standard,397.0
+501,2023-08-12,Eastgate,terraced,79.0,3,1,1977.0,3,170.0,0,4.9,auction,125.0
+502,2023-08-12,Northfield,terraced,113.0,3,1,2023.0,4,220.0,0,6.7,standard,307.0
+503,2023-08-13,Old Town,semi-detached,115.0,4,2,1884.0,3,240.0,0,1.2,standard,577.0
+504,2023-08-13,Old Town,flat,63.0,2,2,1881.0,2,0.0,0,0.9,standard,231.0
+505,2023-08-13,Millbrook,terraced,119.0,4,2,1985.0,3,130.0,1,3.5,standard,234.0
+506,2023-08-14,Northfield,semi-detached,107.0,3,1,2011.0,5,410.0,1,8.4,standard,320.0
+507,2023-08-14,Eastgate,semi-detached,95.0,2,1,1991.0,3,280.0,1,5.7,standard,188.0
+508,2023-08-15,Eastgate,terraced,96.0,2,1,1987.0,5,150.0,0,5.7,standard,193.0
+509,2023-08-15,Riverside,terraced,128.0,4,2,1969.0,2,,0,1.3,standard,384.0
+510,2023-08-15,Millbrook,terraced,94.0,3,1,1945.0,3,200.0,0,3.2,standard,214.0
+511,2023-08-16,Eastgate,terraced,104.0,3,2,1982.0,2,170.0,0,5.8,standard,171.0
+512,2023-08-16,Eastgate,flat,75.0,2,1,1994.0,3,0.0,0,5.3,standard,120.0
+513,2023-08-16,Old Town,terraced,78.0,3,1,1888.0,3,80.0,0,1.4,standard,279.0
+514,2023-08-16,Millbrook,flat,106.0,3,2,,5,0.0,0,2.1,standard,231.0
+515,2023-08-16,Northfield,detached,166.0,6,3,2014.0,3,860.0,0,8.5,auction,442.0
+516,2023-08-16,Northfield,terraced,114.0,3,1,2010.0,2,170.0,0,6.7,standard,249.0
+517,2023-08-17,Millbrook,terraced,93.0,2,1,1996.0,3,100.0,0,2.9,auction,230.0
+518,2023-08-17,Northfield,terraced,113.0,4,2,,4,,0,8.0,standard,272.0
+519,2023-08-17,Old Town,flat,57.0,2,1,1916.0,3,0.0,0,1.2,standard,238.0
+520,2023-08-17,Old Town,flat,66.0,1,1,1884.0,4,0.0,0,0.8,standard,269.0
+521,2023-08-18,Millbrook,semi-detached,104.0,3,2,1997.0,3,180.0,1,2.6,standard,196.0
+522,2023-08-20,Northfield,semi-detached,133.0,4,1,2023.0,4,470.0,1,5.0,standard,414.0
+523,2023-08-20,Riverside,detached,284.0,7,3,1939.0,3,800.0,1,2.1,standard,844.0
+524,2023-08-21,Eastgate,flat,36.0,2,1,1981.0,2,0.0,0,3.8,standard,65.0
+525,2023-08-22,Eastgate,semi-detached,93.0,2,1,1957.0,3,210.0,0,3.6,auction,163.0
+526,2023-08-22,Hillcrest,flat,94.0,4,2,1951.0,3,0.0,0,4.5,standard,186.0
+527,2023-08-22,Riverside,semi-detached,90.0,3,1,1932.0,3,310.0,1,2.1,standard,240.0
+528,2023-08-23,Millbrook,flat,97.0,3,1,1963.0,3,0.0,0,3.9,standard,193.0
+529,2023-08-23,Millbrook,flat,100.0,4,1,1958.0,3,0.0,0,3.8,standard,192.0
+530,2023-08-25,Old Town,flat,67.0,3,1,1897.0,3,0.0,0,1.0,standard,233.0
+531,2023-08-25,Riverside,detached,180.0,6,4,2009.0,3,,1,2.6,standard,762.0
+532,2023-08-26,Hillcrest,detached,221.0,7,3,1969.0,5,980.0,1,2.5,standard,690.0
+533,2023-08-26,Hillcrest,detached,271.0,7,4,1987.0,3,1570.0,1,4.3,standard,706.0
+534,2023-08-27,Riverside,detached,271.0,7,3,2004.0,4,910.0,1,2.8,standard,1129.0
+535,2023-08-28,Northfield,semi-detached,123.0,4,2,2005.0,2,230.0,0,5.6,standard,277.0
+536,2023-08-29,Eastgate,terraced,80.0,2,1,1961.0,3,100.0,1,4.0,standard,129.0
+537,2023-08-31,Northfield,semi-detached,102.0,2,1,2008.0,3,220.0,1,8.1,auction,248.0
+538,2023-08-31,Old Town,semi-detached,102.0,4,2,1882.0,4,190.0,0,1.2,standard,403.0
+539,2023-09-01,Riverside,semi-detached,152.0,4,3,1981.0,4,390.0,1,2.1,standard,552.0
+540,2023-09-01,Millbrook,semi-detached,89.0,2,1,1950.0,3,330.0,0,2.1,standard,189.0
+541,2023-09-01,Old Town,flat,58.0,2,1,1900.0,5,0.0,0,0.4,standard,222.0
+542,2023-09-01,Riverside,terraced,135.0,4,2,1997.0,4,170.0,0,1.5,standard,557.0
+543,2023-09-01,Riverside,terraced,120.0,3,1,,3,250.0,0,1.1,standard,389.0
+544,2023-09-01,Hillcrest,semi-detached,189.0,7,3,2002.0,3,280.0,1,4.8,standard,494.0
+545,2023-09-01,Hillcrest,semi-detached,212.0,7,2,1975.0,3,780.0,1,3.7,standard,656.0
+546,2023-09-02,Hillcrest,semi-detached,157.0,5,2,1967.0,3,290.0,1,2.7,standard,393.0
+547,2023-09-02,Northfield,detached,195.0,5,2,2006.0,4,820.0,1,5.9,standard,574.0
+548,2023-09-02,Hillcrest,detached,158.0,4,1,1954.0,3,970.0,1,3.6,standard,402.0
+549,2023-09-02,Riverside,terraced,90.0,3,2,2007.0,5,180.0,0,1.1,standard,342.0
+550,2023-09-03,Hillcrest,detached,211.0,7,3,1967.0,3,1180.0,1,4.3,standard,562.0
+551,2023-09-03,Hillcrest,detached,278.0,7,3,1986.0,4,1360.0,0,4.2,standard,645.0
+552,2023-09-03,Riverside,detached,197.0,5,2,1971.0,3,940.0,0,1.9,standard,750.0
+553,2023-09-04,Northfield,terraced,92.0,2,2,2024.0,4,150.0,0,7.5,standard,223.0
+554,2023-09-04,Old Town,terraced,89.0,3,2,1905.0,2,100.0,0,0.4,standard,298.0
+555,2023-09-04,Northfield,flat,63.0,2,1,2012.0,3,0.0,0,5.5,standard,142.0
+556,2023-09-05,Hillcrest,semi-detached,263.0,7,4,1989.0,3,800.0,0,4.2,standard,782.0
+557,2023-09-06,Hillcrest,detached,216.0,7,3,1996.0,3,,1,4.6,standard,648.0
+558,2023-09-06,Eastgate,semi-detached,77.0,3,1,1963.0,4,230.0,1,3.4,standard,146.0
+559,2023-09-07,Eastgate,terraced,78.0,3,2,1970.0,5,110.0,0,3.1,standard,146.0
+560,2023-09-07,Millbrook,flat,56.0,2,1,1987.0,4,0.0,0,3.2,standard,135.0
+561,2023-09-07,Hillcrest,semi-detached,200.0,5,1,2002.0,2,820.0,1,4.3,standard,467.0
+562,2023-09-08,Northfield,semi-detached,198.0,6,3,2005.0,3,730.0,1,7.6,standard,513.0
+563,2023-09-08,Eastgate,terraced,60.0,2,1,1965.0,3,80.0,0,3.2,standard,118.0
+564,2023-09-09,Millbrook,terraced,96.0,4,2,1971.0,2,180.0,0,2.2,standard,218.0
+565,2023-09-10,Hillcrest,semi-detached,160.0,6,3,1959.0,2,320.0,1,3.8,standard,382.0
+566,2023-09-10,Northfield,semi-detached,179.0,6,2,2014.0,4,,1,5.5,standard,398.0
+567,2023-09-11,Millbrook,flat,84.0,2,1,1962.0,5,0.0,0,2.4,standard,194.0
+568,2023-09-12,Old Town,flat,60.0,2,1,1889.0,3,0.0,0,0.9,standard,201.0
+569,2023-09-12,Old Town,flat,62.0,2,1,1893.0,4,0.0,0,0.3,standard,270.0
+570,2023-09-12,Northfield,detached,160.0,4,2,2013.0,4,460.0,1,7.9,standard,432.0
+571,2023-09-12,Millbrook,semi-detached,75.0,2,1,1971.0,3,180.0,0,2.4,standard,170.0
+572,2023-09-13,Riverside,semi-detached,186.0,6,3,1977.0,2,680.0,1,1.7,standard,691.0
+573,2023-09-13,Hillcrest,semi-detached,268.0,7,4,1986.0,4,,1,4.8,standard,727.0
+574,2023-09-14,Millbrook,semi-detached,106.0,3,2,1999.0,3,430.0,1,4.3,standard,248.0
+575,2023-09-14,Old Town,flat,81.0,2,1,1916.0,4,0.0,0,1.4,standard,427.0
+576,2023-09-15,Northfield,semi-detached,131.0,4,1,2019.0,4,430.0,1,7.1,standard,297.0
+577,2023-09-16,Millbrook,terraced,103.0,3,1,1984.0,3,210.0,0,3.1,standard,200.0
+578,2023-09-16,Old Town,terraced,102.0,3,2,1883.0,2,80.0,0,1.5,standard,387.0
+579,2023-09-18,Northfield,terraced,1098.0,4,2,2020.0,4,210.0,1,8.1,standard,203.0
+580,2023-09-18,Old Town,flat,52.0,1,1,1943.0,3,0.0,1,0.8,standard,197.0
+581,2023-09-18,Old Town,flat,45.0,1,1,1928.0,5,0.0,0,0.5,standard,149.0
+582,2023-09-19,Millbrook,flat,100.0,3,1,1956.0,4,0.0,0,2.4,standard,172.0
+583,2023-09-19,Millbrook,terraced,126.0,4,2,2000.0,3,250.0,0,2.9,standard,309.0
+584,2023-09-19,Millbrook,flat,63.0,1,1,1950.0,3,0.0,0,4.0,standard,111.0
+585,2023-09-20,Old Town,semi-detached,87.0,3,2,1911.0,1,100.0,1,1.0,standard,347.0
+586,2023-09-21,Northfield,semi-detached,123.0,3,1,2023.0,4,370.0,1,5.0,standard,300.0
+587,2023-09-21,Hillcrest,semi-detached,193.0,6,2,1983.0,1,670.0,0,4.8,standard,447.0
+588,2023-09-21,Hillcrest,semi-detached,164.0,6,3,1963.0,1,530.0,0,2.7,auction,448.0
+589,2023-09-21,Millbrook,semi-detached,93.0,2,1,1960.0,3,270.0,1,4.2,standard,174.0
+590,2023-09-24,Riverside,terraced,146.0,4,2,1985.0,3,330.0,0,2.5,standard,431.0
+591,2023-09-25,Old Town,detached,115.0,3,1,1947.0,2,260.0,1,1.0,standard,412.0
+592,2023-09-25,Old Town,flat,57.0,2,1,1942.0,4,0.0,1,1.3,standard,226.0
+593,2023-09-26,Riverside,flat,91.0,3,2,1961.0,3,0.0,0,1.8,standard,294.0
+594,2023-09-27,Old Town,flat,65.0,2,1,1900.0,1,0.0,0,0.9,standard,207.0
+595,2023-09-28,Hillcrest,semi-detached,161.0,4,2,2003.0,3,410.0,1,4.8,standard,442.0
+596,2023-09-29,Eastgate,semi-detached,95.0,3,2,1956.0,3,380.0,1,4.7,standard,130.0
+597,2023-09-30,Millbrook,semi-detached,124.0,5,2,1980.0,3,330.0,1,3.8,standard,267.0
+598,2023-09-30,Eastgate,flat,68.0,2,1,1961.0,3,0.0,0,3.4,standard,97.0
+599,2023-09-30,Northfield,terraced,133.0,5,2,2009.0,4,260.0,1,7.1,standard,377.0
+600,2023-10-01,Eastgate,terraced,52.0,1,1,1968.0,3,120.0,0,5.8,standard,108.0
+601,2023-10-02,Riverside,detached,260.0,7,4,1982.0,3,1260.0,1,2.8,standard,799.0
+602,2023-10-02,Old Town,flat,49.0,2,1,1944.0,4,0.0,0,1.3,standard,165.0
+603,2023-10-02,Eastgate,flat,44.0,2,1,1980.0,4,0.0,0,5.2,standard,98.0
+604,2023-10-03,Old Town,terraced,82.0,3,1,1943.0,3,50.0,0,0.2,standard,266.0
+605,2023-10-03,Old Town,semi-detached,90.0,3,2,1900.0,3,,1,0.4,auction,355.0
+606,2023-10-03,Riverside,detached,214.0,6,2,1921.0,5,630.0,1,1.8,standard,771.0
+607,2023-10-04,Hillcrest,semi-detached,147.0,4,2,1954.0,4,220.0,1,3.2,standard,337.0
+608,2023-10-04,Old Town,flat,44.0,1,1,1900.0,2,0.0,0,1.0,standard,198.0
+609,2023-10-04,Millbrook,detached,208.0,6,3,1950.0,4,560.0,1,3.4,standard,536.0
+610,2023-10-04,Old Town,semi-detached,62.0,2,2,1930.0,5,100.0,1,1.3,standard,250.0
+611,2023-10-04,Old Town,terraced,62.0,2,1,1909.0,3,40.0,0,0.4,standard,248.0
+612,2023-10-06,Old Town,terraced,70.0,2,1,1887.0,3,60.0,0,1.4,standard,217.0
+613,2023-10-06,Hillcrest,detached,177.0,5,2,1976.0,5,1010.0,0,3.3,standard,552.0
+614,2023-10-08,Hillcrest,detached,202.0,6,2,1960.0,3,700.0,1,4.4,auction,583.0
+615,2023-10-08,Riverside,detached,189.0,6,3,1979.0,3,530.0,1,2.6,standard,722.0
+616,2023-10-09,Hillcrest,detached,192.0,6,3,2005.0,3,1040.0,0,4.0,standard,501.0
+617,2023-10-09,Old Town,terraced,65.0,2,1,1915.0,3,60.0,0,0.4,standard,221.0
+618,2023-10-10,Millbrook,flat,64.0,1,1,1975.0,3,0.0,0,3.3,standard,135.0
+619,2023-10-10,Riverside,terraced,1367.0,4,2,2002.0,3,340.0,1,2.6,standard,530.0
+620,2023-10-10,Riverside,detached,177.0,6,2,1921.0,3,790.0,1,3.0,standard,587.0
+621,2023-10-10,Hillcrest,semi-detached,225.0,7,4,1985.0,3,420.0,0,3.7,standard,602.0
+622,2023-10-11,Riverside,detached,194.0,6,3,2010.0,5,700.0,1,1.8,standard,972.0
+623,2023-10-11,Eastgate,terraced,80.0,2,1,1982.0,5,150.0,1,3.5,standard,164.0
+624,2023-10-12,Northfield,semi-detached,1130.0,3,1,2021.0,4,370.0,0,7.9,standard,259.0
+625,2023-10-12,Northfield,semi-detached,166.0,6,2,2011.0,3,520.0,1,6.9,standard,384.0
+626,2023-10-12,Hillcrest,terraced,123.0,4,2,1959.0,3,,0,3.5,standard,250.0
+627,2023-10-12,Hillcrest,detached,174.0,5,3,2008.0,4,880.0,1,3.1,standard,495.0
+628,2023-10-13,Eastgate,terraced,57.0,2,1,1995.0,4,,0,5.5,standard,113.0
+629,2023-10-13,Hillcrest,detached,219.0,7,4,1976.0,2,650.0,1,3.8,standard,587.0
+630,2023-10-15,Riverside,detached,239.0,7,3,1992.0,3,840.0,0,2.1,standard,943.0
+631,2023-10-15,Eastgate,semi-detached,69.0,3,2,1980.0,2,150.0,1,5.9,auction,105.0
+632,2023-10-15,Riverside,flat,96.0,3,1,1994.0,3,0.0,0,1.8,standard,249.0
+633,2023-10-15,Eastgate,flat,71.0,3,1,1981.0,3,0.0,0,5.4,standard,113.0
+634,2023-10-15,Eastgate,terraced,93.0,3,1,1991.0,3,140.0,0,5.9,standard,163.0
+635,2023-10-16,Millbrook,semi-detached,88.0,3,2,1957.0,4,180.0,1,2.1,standard,203.0
+636,2023-10-16,Millbrook,detached,181.0,6,2,1945.0,3,980.0,0,3.5,standard,392.0
+637,2023-10-16,Hillcrest,terraced,167.0,5,2,1981.0,4,,0,4.0,standard,522.0
+638,2023-10-17,Millbrook,flat,70.0,3,1,1979.0,2,0.0,0,2.2,standard,128.0
+639,2023-10-17,Old Town,detached,145.0,4,2,1903.0,5,200.0,1,1.1,standard,691.0
+640,2023-10-17,Northfield,terraced,99.0,4,2,2019.0,5,120.0,1,6.4,standard,352.0
+641,2023-10-18,Northfield,terraced,103.0,3,2,2022.0,4,140.0,1,7.7,standard,233.0
+642,2023-10-18,Millbrook,detached,190.0,5,2,,3,,1,3.3,standard,405.0
+643,2023-10-18,Northfield,detached,184.0,5,2,2013.0,3,640.0,1,6.1,standard,534.0
+644,2023-10-18,Eastgate,terraced,50.0,2,1,1986.0,3,80.0,1,5.5,standard,87.0
+645,2023-10-19,Hillcrest,semi-detached,202.0,7,3,1960.0,5,570.0,1,3.6,standard,610.0
+646,2023-10-19,Millbrook,semi-detached,122.0,3,1,1976.0,5,280.0,1,3.2,standard,341.0
+647,2023-10-19,Eastgate,terraced,95.0,4,2,1971.0,4,220.0,0,4.1,standard,168.0
+648,2023-10-19,Hillcrest,detached,141.0,5,2,1961.0,5,400.0,1,3.6,auction,357.0
+649,2023-10-19,Millbrook,flat,97.0,2,1,1998.0,3,0.0,0,2.1,standard,192.0
+650,2023-10-19,Riverside,flat,80.0,3,1,2008.0,4,0.0,0,2.3,standard,267.0
+651,2023-10-20,Old Town,flat,82.0,3,2,1899.0,3,0.0,0,1.1,standard,217.0
+652,2023-10-20,Eastgate,flat,59.0,3,1,1970.0,5,0.0,0,4.9,standard,134.0
+653,2023-10-20,Millbrook,semi-detached,104.0,4,2,1957.0,4,370.0,1,4.4,standard,270.0
+654,2023-10-21,Millbrook,semi-detached,103.0,3,1,1996.0,3,390.0,0,3.3,standard,218.0
+655,2023-10-21,Hillcrest,semi-detached,162.0,4,2,1953.0,4,,1,3.7,standard,435.0
+656,2023-10-21,Eastgate,terraced,97.0,3,1,1965.0,3,110.0,1,5.7,auction,146.0
+657,2023-10-21,Old Town,terraced,74.0,2,1,1908.0,4,40.0,0,1.2,standard,324.0
+658,2023-10-22,Millbrook,terraced,94.0,5,3,1997.0,3,250.0,1,3.6,standard,218.0
+659,2023-10-22,Hillcrest,terraced,145.0,5,2,1965.0,3,280.0,0,4.5,standard,344.0
+660,2023-10-22,Millbrook,semi-detached,139.0,4,2,1987.0,4,260.0,1,2.7,standard,311.0
+661,2023-10-23,Northfield,semi-detached,136.0,4,1,2014.0,5,490.0,1,7.7,standard,440.0
+662,2023-10-23,Millbrook,semi-detached,137.0,5,2,1985.0,3,320.0,1,4.4,standard,323.0
+663,2023-10-24,Old Town,detached,86.0,4,2,1938.0,3,220.0,1,1.2,auction,335.0
+664,2023-10-24,Eastgate,semi-detached,88.0,3,1,,4,330.0,1,5.6,standard,205.0
+665,2023-10-25,Hillcrest,detached,203.0,7,3,1959.0,3,650.0,1,4.2,standard,492.0
+666,2023-10-25,Eastgate,terraced,100.0,3,1,1975.0,3,180.0,0,3.6,standard,154.0
+667,2023-10-26,Eastgate,flat,59.0,1,1,1976.0,4,0.0,0,4.0,standard,127.0
+668,2023-10-26,Old Town,flat,68.0,2,1,1919.0,1,0.0,0,0.4,standard,237.0
+669,2023-10-27,Riverside,terraced,104.0,3,1,2009.0,3,200.0,0,1.3,standard,465.0
+670,2023-10-28,Old Town,detached,116.0,4,2,1926.0,3,220.0,0,0.8,standard,470.0
+671,2023-10-28,Hillcrest,terraced,109.0,4,2,1997.0,3,130.0,1,4.0,auction,300.0
+672,2023-10-29,Northfield,detached,152.0,3,1,2016.0,4,350.0,0,8.0,standard,400.0
+673,2023-10-29,Hillcrest,terraced,131.0,3,2,1957.0,1,240.0,0,4.9,standard,227.0
+674,2023-10-30,Old Town,terraced,124.0,5,3,1936.0,3,110.0,0,1.2,standard,375.0
+675,2023-10-30,Eastgate,flat,64.0,2,1,1986.0,4,0.0,0,3.3,standard,127.0
+676,2023-10-30,Northfield,detached,268.0,7,3,2005.0,3,1090.0,1,6.5,standard,590.0
+677,2023-10-30,Hillcrest,semi-detached,174.0,6,3,,4,280.0,1,4.1,standard,470.0
+678,2023-10-31,Eastgate,semi-detached,108.0,3,1,1995.0,2,450.0,0,4.5,auction,171.0
+679,2023-10-31,Northfield,detached,188.0,6,3,2016.0,4,950.0,1,9.0,standard,547.0
+680,2023-10-31,Riverside,detached,198.0,5,3,1947.0,4,,1,1.3,standard,809.0
+681,2023-11-01,Old Town,terraced,97.0,3,1,1882.0,4,100.0,0,0.6,standard,375.0
+682,2023-11-01,Hillcrest,semi-detached,127.0,5,2,1961.0,3,500.0,1,4.2,standard,338.0
+683,2023-11-01,Eastgate,terraced,84.0,3,1,1992.0,2,130.0,0,4.8,standard,135.0
+684,2023-11-01,Eastgate,flat,80.0,2,1,1957.0,4,0.0,0,5.7,standard,131.0
+685,2023-11-02,Northfield,detached,208.0,7,3,2012.0,4,640.0,1,8.3,standard,543.0
+686,2023-11-02,Eastgate,flat,51.0,1,1,1990.0,4,0.0,0,3.4,standard,82.0
+687,2023-11-02,Riverside,semi-detached,132.0,4,1,1989.0,5,460.0,1,2.7,standard,527.0
+688,2023-11-03,Eastgate,terraced,68.0,2,1,,3,90.0,0,5.9,standard,109.0
+689,2023-11-03,Hillcrest,detached,212.0,6,3,1965.0,2,990.0,1,3.0,standard,507.0
+690,2023-11-04,Millbrook,semi-detached,134.0,5,3,1983.0,3,520.0,1,3.3,standard,293.0
+691,2023-11-04,Riverside,detached,141.0,4,2,1945.0,2,880.0,1,1.2,standard,453.0
+692,2023-11-05,Eastgate,semi-detached,128.0,5,2,1966.0,4,450.0,0,4.0,standard,225.0
+693,2023-11-05,Eastgate,detached,84.0,3,1,1993.0,2,430.0,1,5.6,standard,153.0
+694,2023-11-06,Northfield,detached,171.0,6,2,2008.0,2,370.0,1,5.7,standard,373.0
+695,2023-11-07,Riverside,flat,103.0,4,1,1976.0,4,0.0,0,1.3,auction,271.0
+696,2023-11-07,Northfield,flat,63.0,2,1,2010.0,4,0.0,0,7.7,standard,165.0
+697,2023-11-09,Eastgate,flat,82.0,2,1,1978.0,5,0.0,0,5.9,standard,138.0
+698,2023-11-09,Northfield,semi-detached,149.0,5,2,2016.0,4,580.0,1,5.8,standard,420.0
+699,2023-11-09,Hillcrest,semi-detached,177.0,6,3,2001.0,3,280.0,1,4.6,standard,456.0
+700,2023-11-09,Eastgate,flat,70.0,2,1,1986.0,3,0.0,0,3.7,standard,99.0
+701,2023-11-10,Northfield,semi-detached,126.0,4,3,2013.0,2,440.0,1,7.1,standard,364.0
+702,2023-11-11,Riverside,semi-detached,213.0,6,3,1972.0,2,340.0,1,2.7,standard,784.0
+703,2023-11-11,Riverside,detached,174.0,6,2,1941.0,2,510.0,1,2.2,standard,543.0
+704,2023-11-11,Hillcrest,semi-detached,181.0,6,3,1991.0,3,460.0,1,3.6,standard,482.0
+705,2023-11-11,Old Town,semi-detached,74.0,2,1,1927.0,3,60.0,1,1.2,standard,259.0
+706,2023-11-11,Eastgate,terraced,65.0,2,1,,4,110.0,0,5.9,standard,122.0
+707,2023-11-11,Hillcrest,detached,140.0,5,2,,3,340.0,1,3.1,standard,358.0
+708,2023-11-12,Eastgate,semi-detached,91.0,3,2,1992.0,3,,1,5.3,standard,185.0
+709,2023-11-12,Millbrook,terraced,118.0,3,2,1970.0,3,330.0,0,2.4,standard,285.0
+710,2023-11-12,Northfield,detached,166.0,4,3,2020.0,4,720.0,1,7.9,standard,577.0
+711,2023-11-13,Riverside,semi-detached,131.0,4,4,1989.0,3,470.0,1,2.4,standard,520.0
+712,2023-11-14,Millbrook,terraced,117.0,4,2,1960.0,3,290.0,0,3.2,standard,247.0
+713,2023-11-14,Northfield,detached,212.0,6,3,2023.0,4,1220.0,1,8.8,standard,640.0
+714,2023-11-14,Millbrook,flat,73.0,2,1,1964.0,4,0.0,0,3.5,standard,145.0
+715,2023-11-15,Millbrook,semi-detached,124.0,4,2,1951.0,5,230.0,1,3.9,standard,244.0
+716,2023-11-15,Millbrook,semi-detached,111.0,4,2,1983.0,5,,1,4.3,standard,309.0
+717,2023-11-16,Eastgate,flat,63.0,3,2,1988.0,2,0.0,0,3.6,standard,119.0
+718,2023-11-16,Millbrook,terraced,131.0,4,1,1992.0,3,150.0,0,4.3,standard,279.0
+719,2023-11-16,Hillcrest,detached,183.0,6,2,1982.0,4,990.0,0,3.6,auction,544.0
+720,2023-11-16,Eastgate,flat,68.0,2,1,1957.0,2,0.0,0,4.4,standard,87.0
+721,2023-11-16,Hillcrest,semi-detached,146.0,6,2,1984.0,5,610.0,1,3.2,standard,437.0
+722,2023-11-16,Northfield,semi-detached,99.0,3,1,2019.0,4,400.0,1,5.1,standard,270.0
+723,2023-11-17,Hillcrest,detached,141.0,4,2,,3,320.0,1,2.9,standard,432.0
+724,2023-11-17,Riverside,semi-detached,136.0,4,2,2003.0,3,210.0,1,1.2,standard,448.0
+725,2023-11-18,Old Town,flat,48.0,1,1,1911.0,5,0.0,0,0.8,standard,213.0
+726,2023-11-18,Millbrook,semi-detached,102.0,4,2,1993.0,4,190.0,0,2.3,standard,266.0
+727,2023-11-20,Eastgate,terraced,63.0,1,1,,3,130.0,0,3.0,standard,144.0
+728,2023-11-20,Old Town,flat,47.0,2,1,1931.0,2,0.0,0,1.1,standard,124.0
+729,2023-11-20,Old Town,detached,98.0,3,2,1911.0,4,140.0,1,0.7,standard,548.0
+730,2023-11-20,Eastgate,terraced,110.0,3,1,1956.0,3,250.0,0,3.1,standard,158.0
+731,2023-11-21,Eastgate,flat,39.0,1,1,1962.0,3,0.0,0,5.0,standard,63.0
+732,2023-11-21,Old Town,terraced,71.0,2,1,1911.0,3,,0,1.0,standard,213.0
+733,2023-11-22,Eastgate,semi-detached,66.0,2,1,1977.0,3,140.0,1,3.3,standard,159.0
+734,2023-11-22,Old Town,terraced,59.0,3,2,1894.0,5,80.0,0,0.3,standard,234.0
+735,2023-11-22,Millbrook,semi-detached,89.0,3,1,1949.0,3,160.0,1,4.5,standard,200.0
+736,2023-11-23,Hillcrest,semi-detached,188.0,6,3,1985.0,2,540.0,0,3.3,auction,452.0
+737,2023-11-23,Riverside,detached,223.0,7,3,1927.0,4,,0,2.1,standard,887.0
+738,2023-11-24,Millbrook,semi-detached,91.0,4,2,1980.0,2,140.0,1,4.2,standard,204.0
+739,2023-11-24,Riverside,semi-detached,183.0,6,3,1942.0,4,590.0,1,2.4,standard,583.0
+740,2023-11-25,Northfield,semi-detached,139.0,5,2,2015.0,4,560.0,1,6.2,standard,426.0
+741,2023-11-25,Northfield,detached,169.0,6,2,2016.0,4,830.0,1,7.9,standard,471.0
+742,2023-11-27,Millbrook,semi-detached,98.0,2,1,1972.0,4,230.0,0,2.6,standard,165.0
+743,2023-11-27,Riverside,detached,307.0,7,4,1969.0,2,850.0,1,2.0,standard,1097.0
+744,2023-11-27,Northfield,detached,174.0,6,3,2010.0,3,430.0,1,7.9,standard,453.0
+745,2023-11-27,Riverside,detached,193.0,6,3,1963.0,4,710.0,1,1.8,standard,646.0
+746,2023-11-28,Hillcrest,detached,147.0,5,2,1956.0,2,610.0,0,3.4,standard,430.0
+747,2023-11-29,Old Town,terraced,75.0,2,1,1938.0,5,100.0,0,1.3,standard,288.0
+748,2023-11-29,Northfield,detached,281.0,7,3,2007.0,3,610.0,0,6.9,standard,609.0
+749,2023-11-29,Millbrook,detached,125.0,5,3,1961.0,3,550.0,1,3.9,standard,308.0
+750,2023-11-30,Eastgate,flat,74.0,1,1,1981.0,3,0.0,0,3.0,standard,147.0
+751,2023-11-30,Eastgate,flat,47.0,1,1,1956.0,2,0.0,0,4.7,standard,66.0
+752,2023-12-01,Old Town,semi-detached,81.0,3,2,1946.0,5,160.0,1,1.0,standard,348.0
+753,2023-12-01,Northfield,detached,173.0,5,2,2014.0,3,630.0,1,8.7,standard,364.0
+754,2023-12-01,Northfield,semi-detached,122.0,4,1,2020.0,4,410.0,1,5.5,standard,344.0
+755,2023-12-01,Northfield,semi-detached,115.0,3,1,2015.0,4,330.0,1,8.0,standard,323.0
+756,2023-12-02,Hillcrest,semi-detached,135.0,4,2,1996.0,4,210.0,0,2.6,standard,391.0
+757,2023-12-03,Hillcrest,semi-detached,103.0,3,1,1989.0,2,290.0,0,4.7,standard,218.0
+758,2023-12-03,Old Town,terraced,129.0,4,2,1913.0,5,140.0,1,0.7,standard,480.0
+759,2023-12-04,Old Town,flat,75.0,3,1,1949.0,3,0.0,0,0.7,standard,227.0
+760,2023-12-04,Hillcrest,detached,198.0,6,2,2006.0,3,570.0,0,4.3,standard,531.0
+761,2023-12-04,Old Town,terraced,59.0,2,1,1919.0,1,60.0,1,0.9,standard,197.0
+762,2023-12-05,Millbrook,flat,86.0,4,1,1971.0,4,0.0,0,4.0,standard,176.0
+763,2023-12-05,Hillcrest,semi-detached,192.0,6,3,1956.0,2,280.0,1,2.6,standard,381.0
+764,2023-12-05,Northfield,flat,86.0,3,2,2013.0,1,0.0,0,7.5,standard,140.0
+765,2023-12-06,Old Town,terraced,77.0,2,1,1900.0,3,100.0,0,1.4,standard,309.0
+766,2023-12-06,Eastgate,detached,121.0,3,2,1982.0,3,600.0,0,4.1,standard,198.0
+767,2023-12-06,Millbrook,detached,123.0,5,2,1977.0,4,530.0,1,2.1,standard,250.0
+768,2023-12-07,Riverside,detached,176.0,4,1,2009.0,3,960.0,1,2.5,standard,579.0
+769,2023-12-07,Eastgate,terraced,100.0,3,1,1974.0,3,240.0,0,4.2,standard,148.0
+770,2023-12-08,Old Town,terraced,74.0,2,1,1885.0,3,70.0,0,1.4,standard,289.0
+771,2023-12-08,Eastgate,flat,64.0,2,1,1970.0,3,0.0,0,3.6,standard,107.0
+772,2023-12-08,Old Town,detached,116.0,5,2,1912.0,5,160.0,1,0.5,standard,557.0
+773,2023-12-11,Millbrook,terraced,119.0,3,2,1970.0,3,300.0,1,3.4,standard,221.0
+774,2023-12-11,Eastgate,flat,51.0,1,1,1969.0,3,0.0,0,5.0,auction,80.0
+775,2023-12-12,Hillcrest,semi-detached,207.0,7,3,1962.0,3,600.0,1,4.8,standard,522.0
+776,2023-12-12,Hillcrest,semi-detached,134.0,4,2,1973.0,2,490.0,1,3.3,auction,360.0
+777,2023-12-12,Eastgate,flat,52.0,1,1,1993.0,3,0.0,0,3.1,standard,82.0
+778,2023-12-12,Old Town,flat,39.0,2,1,1880.0,3,0.0,0,0.5,standard,156.0
+779,2023-12-12,Northfield,semi-detached,117.0,4,2,2023.0,5,,1,7.0,standard,301.0
+780,2023-12-13,Eastgate,terraced,76.0,1,1,1994.0,3,,0,5.7,standard,126.0
+781,2023-12-14,Eastgate,terraced,71.0,2,1,,2,180.0,0,5.7,standard,122.0
+782,2023-12-15,Riverside,flat,86.0,2,1,1992.0,4,0.0,0,1.1,standard,257.0
+783,2023-12-16,Eastgate,flat,65.0,1,1,1976.0,3,0.0,0,5.5,standard,112.0
+784,2023-12-16,Millbrook,semi-detached,159.0,5,3,1944.0,3,480.0,1,3.6,standard,321.0
+785,2023-12-17,Millbrook,detached,171.0,5,2,1950.0,3,470.0,1,2.5,standard,430.0
+786,2023-12-18,Hillcrest,semi-detached,157.0,5,2,1950.0,5,300.0,1,4.6,standard,419.0
+787,2023-12-18,Millbrook,semi-detached,127.0,4,1,1952.0,2,330.0,1,4.3,standard,292.0
+788,2023-12-18,Millbrook,semi-detached,113.0,4,2,1976.0,4,300.0,0,2.3,standard,260.0
+789,2023-12-19,Northfield,semi-detached,143.0,5,3,2018.0,4,520.0,1,8.5,auction,337.0
+790,2023-12-19,Hillcrest,terraced,130.0,4,2,1975.0,4,340.0,0,3.4,auction,318.0
+791,2023-12-19,Eastgate,flat,52.0,2,1,1980.0,3,0.0,0,4.5,standard,94.0
+792,2023-12-19,Northfield,semi-detached,153.0,4,2,2015.0,5,520.0,1,8.2,standard,426.0
+793,2023-12-19,Hillcrest,semi-detached,189.0,5,3,1976.0,2,540.0,0,3.4,standard,463.0
+794,2023-12-20,Eastgate,terraced,92.0,3,2,1986.0,3,,1,3.1,standard,176.0
+795,2023-12-20,Old Town,flat,65.0,2,1,1949.0,3,0.0,0,1.2,standard,260.0
+796,2023-12-20,Northfield,semi-detached,118.0,4,2,2019.0,4,,0,8.0,standard,328.0
+797,2023-12-21,Hillcrest,semi-detached,216.0,7,4,1980.0,4,620.0,1,4.3,standard,586.0
+798,2023-12-21,Old Town,flat,51.0,1,1,1943.0,3,0.0,0,0.3,standard,180.0
+799,2023-12-22,Millbrook,terraced,152.0,4,2,1997.0,5,180.0,0,2.1,auction,371.0
+800,2023-12-22,Northfield,flat,68.0,3,1,2024.0,4,0.0,0,8.7,standard,170.0
+801,2023-12-22,Hillcrest,terraced,187.0,7,3,1983.0,3,200.0,0,4.4,standard,466.0
+802,2023-12-22,Northfield,semi-detached,181.0,5,3,2022.0,4,400.0,0,8.3,standard,532.0
+803,2023-12-22,Millbrook,flat,99.0,3,1,1974.0,2,0.0,1,2.9,standard,186.0
+804,2023-12-22,Hillcrest,detached,200.0,6,2,2009.0,3,800.0,1,2.5,standard,672.0
+805,2023-12-22,Eastgate,terraced,76.0,3,1,1966.0,3,210.0,0,3.6,standard,148.0
+806,2023-12-23,Millbrook,semi-detached,120.0,3,1,1966.0,3,,0,2.8,standard,290.0
+807,2023-12-23,Eastgate,terraced,126.0,4,1,1966.0,3,140.0,0,3.3,standard,174.0
+808,2023-12-24,Eastgate,flat,53.0,3,1,1986.0,4,0.0,0,3.2,standard,95.0
+809,2023-12-24,Eastgate,flat,53.0,2,1,1989.0,2,0.0,0,4.9,standard,92.0
+810,2023-12-24,Old Town,semi-detached,100.0,3,1,1939.0,5,200.0,1,1.4,standard,388.0
+811,2023-12-24,Hillcrest,semi-detached,141.0,4,1,1996.0,3,260.0,0,4.9,standard,388.0
+812,2023-12-25,Hillcrest,semi-detached,172.0,6,2,1996.0,4,390.0,1,3.5,standard,429.0
+813,2023-12-25,Eastgate,semi-detached,87.0,3,1,1973.0,4,310.0,1,3.6,standard,172.0
+814,2023-12-27,Eastgate,semi-detached,78.0,2,1,1989.0,3,170.0,1,5.3,standard,148.0
+815,2023-12-27,Riverside,flat,88.0,3,2,1929.0,4,0.0,0,2.1,standard,216.0
+816,2023-12-27,Millbrook,flat,79.0,3,2,1977.0,2,0.0,1,2.2,standard,169.0
+817,2023-12-28,Northfield,terraced,118.0,4,2,2010.0,3,170.0,1,9.0,standard,241.0
+818,2023-12-28,Eastgate,flat,43.0,1,1,1959.0,2,0.0,0,3.0,standard,70.0
+819,2023-12-28,Northfield,flat,103.0,4,1,2017.0,4,0.0,0,6.5,standard,194.0
+820,2023-12-29,Old Town,flat,83.0,4,2,1914.0,4,0.0,0,0.5,standard,314.0
+821,2023-12-30,Old Town,terraced,61.0,2,1,1897.0,3,30.0,0,0.3,standard,258.0
+822,2023-12-30,Eastgate,semi-detached,66.0,1,1,1980.0,2,170.0,1,4.3,standard,141.0
+823,2023-12-30,Northfield,detached,171.0,5,2,2005.0,3,940.0,1,8.6,standard,441.0
+824,2023-12-30,Eastgate,terraced,93.0,3,1,1955.0,5,90.0,0,5.5,standard,158.0
+825,2024-01-01,Millbrook,terraced,101.0,3,2,1969.0,3,240.0,1,2.4,standard,220.0
+826,2024-01-02,Eastgate,semi-detached,119.0,4,2,1995.0,4,360.0,1,5.5,auction,216.0
+827,2024-01-02,Hillcrest,detached,160.0,5,2,1974.0,3,770.0,1,5.0,standard,464.0
+828,2024-01-03,Northfield,terraced,75.0,1,1,2018.0,4,150.0,0,5.8,standard,235.0
+829,2024-01-04,Eastgate,semi-detached,88.0,2,1,1991.0,2,270.0,1,3.5,family transfer,62.0
+830,2024-01-05,Old Town,terraced,81.0,2,1,1914.0,3,60.0,1,1.3,standard,291.0
+831,2024-01-05,Millbrook,semi-detached,171.0,6,3,1953.0,4,460.0,1,4.2,standard,352.0
+832,2024-01-05,Hillcrest,detached,256.0,7,4,1984.0,4,890.0,1,3.2,standard,704.0
+833,2024-01-05,Millbrook,flat,85.0,3,2,1970.0,3,0.0,0,3.1,standard,145.0
+834,2024-01-06,Millbrook,terraced,101.0,3,1,1942.0,4,190.0,0,4.5,standard,222.0
+835,2024-01-06,Eastgate,terraced,83.0,3,2,1960.0,3,180.0,1,4.2,standard,138.0
+836,2024-01-06,Northfield,flat,98.0,4,2,2009.0,5,0.0,0,6.7,standard,234.0
+837,2024-01-06,Northfield,semi-detached,151.0,5,2,2012.0,3,470.0,1,8.9,standard,330.0
+838,2024-01-08,Riverside,detached,176.0,6,2,1965.0,5,990.0,1,1.6,standard,833.0
+839,2024-01-08,Old Town,flat,64.0,2,2,1917.0,4,0.0,0,1.1,standard,233.0
+840,2024-01-09,Old Town,flat,74.0,2,1,1901.0,4,0.0,0,1.3,standard,335.0
+841,2024-01-09,Old Town,terraced,65.0,2,1,1932.0,4,,0,0.5,auction,261.0
+842,2024-01-10,Old Town,flat,45.0,2,2,1921.0,4,0.0,0,0.2,standard,150.0
+843,2024-01-11,Eastgate,semi-detached,136.0,4,1,1989.0,3,540.0,1,4.0,standard,217.0
+844,2024-01-11,Riverside,detached,188.0,6,3,1993.0,4,450.0,1,2.0,standard,732.0
+845,2024-01-11,Old Town,flat,54.0,2,1,1897.0,5,0.0,0,1.0,standard,251.0
+846,2024-01-12,Northfield,semi-detached,110.0,4,2,2017.0,4,260.0,1,5.1,standard,300.0
+847,2024-01-12,Eastgate,flat,71.0,2,1,1965.0,2,0.0,0,5.7,standard,116.0
+848,2024-01-13,Eastgate,semi-detached,106.0,3,1,1965.0,4,400.0,1,5.3,standard,187.0
+849,2024-01-13,Eastgate,terraced,60.0,2,1,1959.0,3,,0,5.0,standard,103.0
+850,2024-01-14,Millbrook,terraced,89.0,3,1,1988.0,3,110.0,0,2.8,standard,195.0
+851,2024-01-14,Eastgate,semi-detached,108.0,4,2,1963.0,4,440.0,1,3.1,standard,216.0
+852,2024-01-14,Hillcrest,semi-detached,179.0,6,3,1958.0,5,270.0,0,4.5,standard,519.0
+853,2024-01-14,Hillcrest,detached,188.0,5,2,1959.0,3,1110.0,0,3.7,standard,491.0
+854,2024-01-16,Millbrook,terraced,88.0,3,1,1959.0,2,,0,2.9,standard,159.0
+855,2024-01-16,Hillcrest,semi-detached,118.0,3,1,1959.0,2,380.0,1,3.8,standard,244.0
+856,2024-01-16,Eastgate,flat,46.0,1,1,1971.0,3,0.0,0,3.9,standard,95.0
+857,2024-01-17,Hillcrest,semi-detached,173.0,5,2,1994.0,3,590.0,0,4.2,standard,478.0
+858,2024-01-19,Old Town,flat,77.0,3,1,1933.0,2,0.0,0,1.5,standard,211.0
+859,2024-01-19,Millbrook,terraced,102.0,2,1,1961.0,1,210.0,1,3.3,standard,181.0
+860,2024-01-20,Hillcrest,semi-detached,167.0,5,3,1955.0,4,680.0,1,3.0,auction,410.0
+861,2024-01-21,Old Town,semi-detached,104.0,4,2,1942.0,2,80.0,0,0.4,standard,277.0
+862,2024-01-21,Millbrook,terraced,115.0,4,2,1940.0,4,190.0,0,2.0,standard,222.0
+863,2024-01-22,Millbrook,terraced,120.0,4,1,1979.0,3,290.0,0,3.2,standard,238.0
+864,2024-01-22,Riverside,detached,169.0,5,2,2007.0,4,410.0,1,2.5,family transfer,326.0
+865,2024-01-22,Riverside,detached,152.0,5,2,1975.0,4,710.0,1,1.5,standard,584.0
+866,2024-01-23,Millbrook,semi-detached,151.0,4,2,1978.0,2,280.0,1,2.8,standard,319.0
+867,2024-01-23,Millbrook,terraced,126.0,4,2,1970.0,2,280.0,1,2.3,standard,318.0
+868,2024-01-23,Millbrook,semi-detached,91.0,2,1,1994.0,1,170.0,1,3.3,standard,160.0
+869,2024-01-25,Riverside,semi-detached,185.0,6,3,1965.0,3,380.0,1,1.8,auction,689.0
+870,2024-01-25,Riverside,detached,194.0,6,2,1970.0,3,530.0,1,2.0,standard,770.0
+871,2024-01-25,Hillcrest,semi-detached,167.0,6,3,1958.0,2,340.0,1,2.6,standard,339.0
+872,2024-01-25,Riverside,terraced,167.0,5,3,1959.0,5,280.0,0,2.4,standard,597.0
+873,2024-01-26,Millbrook,semi-detached,147.0,5,3,1970.0,3,540.0,1,4.0,standard,337.0
+874,2024-01-26,Old Town,detached,122.0,5,2,1886.0,1,340.0,1,1.4,standard,517.0
+875,2024-01-26,Millbrook,flat,100.0,2,2,1957.0,2,0.0,0,3.8,standard,180.0
+876,2024-01-26,Eastgate,semi-detached,78.0,2,1,,4,250.0,1,4.3,standard,199.0
+877,2024-01-27,Millbrook,detached,151.0,4,1,1965.0,4,630.0,0,4.0,standard,350.0
+878,2024-01-27,Old Town,terraced,86.0,3,1,1909.0,3,100.0,1,0.6,standard,349.0
+879,2024-01-28,Eastgate,terraced,69.0,3,1,1955.0,3,100.0,1,4.6,standard,130.0
+880,2024-01-28,Northfield,flat,85.0,3,1,2012.0,3,0.0,0,5.4,standard,171.0
+881,2024-01-28,Eastgate,terraced,110.0,3,1,1956.0,2,200.0,0,4.2,standard,154.0
+882,2024-01-29,Millbrook,terraced,97.0,2,1,1953.0,3,200.0,0,4.5,standard,206.0
+883,2024-01-29,Millbrook,terraced,124.0,5,3,1941.0,4,210.0,0,4.3,standard,226.0
+884,2024-01-30,Northfield,detached,269.0,7,3,2015.0,5,1190.0,0,5.2,standard,801.0
+885,2024-01-30,Northfield,terraced,98.0,3,2,2009.0,1,,0,6.4,standard,178.0
+886,2024-01-31,Northfield,flat,102.0,3,1,2018.0,4,0.0,0,5.8,standard,225.0
+887,2024-01-31,Old Town,flat,53.0,2,1,1930.0,4,0.0,0,0.5,standard,175.0
+888,2024-01-31,Millbrook,terraced,120.0,4,2,1999.0,4,140.0,0,4.2,standard,293.0
+889,2024-02-01,Millbrook,terraced,87.0,3,1,1966.0,4,170.0,0,2.2,standard,211.0
+890,2024-02-01,Millbrook,semi-detached,148.0,5,3,1967.0,4,330.0,1,4.2,standard,367.0
+891,2024-02-02,Northfield,semi-detached,157.0,4,2,2023.0,4,630.0,0,8.8,standard,416.0
+892,2024-02-03,Northfield,semi-detached,151.0,4,2,2005.0,2,600.0,1,8.6,auction,306.0
+893,2024-02-04,Millbrook,flat,126.0,4,3,1943.0,3,0.0,0,2.4,standard,233.0
+894,2024-02-04,Northfield,semi-detached,153.0,4,2,2012.0,4,570.0,1,6.7,standard,381.0
+895,2024-02-05,Old Town,terraced,61.0,3,1,1915.0,3,80.0,0,0.9,standard,215.0
+896,2024-02-05,Millbrook,detached,160.0,5,2,1969.0,2,760.0,0,4.0,standard,366.0
+897,2024-02-05,Riverside,semi-detached,122.0,3,1,1957.0,2,340.0,1,1.3,standard,381.0
+898,2024-02-07,Northfield,semi-detached,128.0,5,3,2022.0,4,380.0,0,7.6,standard,333.0
+899,2024-02-07,Riverside,detached,127.0,4,2,1997.0,3,410.0,1,1.6,standard,451.0
+900,2024-02-08,Riverside,flat,95.0,2,1,1964.0,3,0.0,0,1.5,family transfer,129.0
+901,2024-02-09,Old Town,flat,69.0,1,1,1886.0,3,0.0,0,0.7,standard,228.0
+902,2024-02-09,Eastgate,terraced,53.0,2,1,1971.0,4,80.0,0,4.9,standard,104.0
+903,2024-02-09,Millbrook,terraced,86.0,3,2,1981.0,3,160.0,0,4.2,standard,229.0
+904,2024-02-09,Riverside,terraced,126.0,3,1,1930.0,3,200.0,0,1.1,standard,334.0
+905,2024-02-10,Millbrook,flat,51.0,1,1,1979.0,2,0.0,0,3.4,auction,107.0
+906,2024-02-11,Millbrook,semi-detached,107.0,3,2,1956.0,1,360.0,1,3.0,standard,213.0
+907,2024-02-11,Eastgate,terraced,98.0,4,2,1967.0,3,180.0,0,5.1,standard,147.0
+908,2024-02-12,Riverside,flat,141.0,4,2,1982.0,3,0.0,0,1.6,standard,420.0
+909,2024-02-12,Millbrook,semi-detached,136.0,5,3,1997.0,3,500.0,1,4.2,standard,329.0
+910,2024-02-12,Riverside,detached,154.0,5,2,1998.0,3,520.0,1,1.6,standard,597.0
+911,2024-02-12,Millbrook,terraced,106.0,3,1,1970.0,3,150.0,0,3.5,standard,261.0
+912,2024-02-12,Northfield,semi-detached,122.0,2,1,2017.0,4,480.0,1,7.0,standard,387.0
+913,2024-02-13,Old Town,terraced,59.0,2,1,1896.0,4,80.0,0,0.7,standard,251.0
+914,2024-02-13,Millbrook,terraced,129.0,4,2,1999.0,4,250.0,0,3.3,standard,279.0
+915,2024-02-13,Millbrook,flat,72.0,3,2,1944.0,3,0.0,0,2.9,standard,125.0
+916,2024-02-14,Hillcrest,detached,201.0,6,3,1998.0,5,1220.0,0,4.4,standard,820.0
+917,2024-02-14,Riverside,semi-detached,128.0,4,2,1952.0,5,540.0,1,3.0,standard,569.0
+918,2024-02-15,Northfield,detached,188.0,5,2,2018.0,4,1040.0,1,5.4,standard,542.0
+919,2024-02-16,Northfield,detached,170.0,6,3,2005.0,3,440.0,0,8.0,standard,387.0
+920,2024-02-16,Northfield,terraced,96.0,3,2,2018.0,4,220.0,0,7.7,standard,212.0
+921,2024-02-17,Millbrook,semi-detached,152.0,4,1,1962.0,1,500.0,1,4.5,standard,301.0
+922,2024-02-17,Northfield,semi-detached,123.0,3,2,2018.0,4,250.0,1,7.5,standard,359.0
+923,2024-02-19,Millbrook,flat,76.0,3,2,1948.0,3,0.0,0,3.0,standard,145.0
+924,2024-02-19,Old Town,terraced,65.0,3,1,1911.0,3,70.0,0,0.2,standard,270.0
+925,2024-02-20,Eastgate,terraced,99.0,3,1,1985.0,2,190.0,0,4.2,standard,151.0
+926,2024-02-20,Millbrook,terraced,130.0,5,2,1963.0,3,230.0,0,3.4,standard,285.0
+927,2024-02-20,Hillcrest,semi-detached,169.0,6,3,1968.0,2,530.0,1,4.4,standard,423.0
+928,2024-02-20,Northfield,detached,207.0,6,2,,3,490.0,1,8.6,standard,528.0
+929,2024-02-20,Northfield,terraced,105.0,4,2,2015.0,4,230.0,0,8.7,standard,244.0
+930,2024-02-21,Millbrook,terraced,96.0,2,1,1953.0,4,250.0,1,3.8,standard,209.0
+931,2024-02-21,Old Town,terraced,114.0,4,2,1883.0,3,130.0,0,0.4,standard,474.0
+932,2024-02-21,Old Town,flat,59.0,2,1,1910.0,1,0.0,0,0.4,standard,218.0
+933,2024-02-22,Hillcrest,terraced,226.0,6,2,1996.0,2,490.0,0,3.2,standard,628.0
+934,2024-02-22,Millbrook,flat,72.0,1,1,1947.0,3,0.0,0,2.1,standard,113.0
+935,2024-02-22,Northfield,detached,155.0,5,2,2017.0,4,660.0,1,8.2,standard,380.0
+936,2024-02-22,Hillcrest,detached,201.0,7,4,1952.0,2,470.0,1,3.5,standard,524.0
+937,2024-02-22,Northfield,flat,121.0,4,1,2014.0,2,0.0,0,8.8,standard,221.0
+938,2024-02-25,Hillcrest,detached,116.0,4,1,2001.0,3,,1,4.5,standard,408.0
+939,2024-02-26,Millbrook,semi-detached,132.0,5,2,1980.0,4,200.0,0,3.5,standard,285.0
+940,2024-02-27,Millbrook,semi-detached,98.0,2,1,1999.0,3,310.0,0,3.6,standard,240.0
+941,2024-02-27,Riverside,detached,224.0,7,3,1989.0,3,,0,2.0,standard,803.0
+942,2024-02-27,Hillcrest,detached,238.0,7,4,1999.0,2,650.0,1,4.2,standard,660.0
+943,2024-02-27,Eastgate,terraced,90.0,3,2,1976.0,3,220.0,0,5.4,standard,157.0
+944,2024-02-29,Eastgate,flat,88.0,2,1,1979.0,2,0.0,0,3.3,standard,109.0
+945,2024-02-29,Hillcrest,detached,199.0,6,3,1987.0,2,1250.0,1,3.6,standard,531.0
+946,2024-03-01,Eastgate,flat,65.0,2,1,1963.0,3,0.0,0,4.9,standard,93.0
+947,2024-03-01,Millbrook,terraced,101.0,3,1,1962.0,3,,0,3.8,standard,225.0
+948,2024-03-01,Eastgate,semi-detached,120.0,4,2,1963.0,5,270.0,1,4.6,standard,216.0
+949,2024-03-02,Millbrook,terraced,118.0,2,1,1967.0,3,130.0,1,3.4,standard,214.0
+950,2024-03-03,Millbrook,detached,176.0,5,3,1952.0,3,400.0,1,2.3,standard,449.0
+951,2024-03-03,Northfield,terraced,100.0,2,1,2019.0,4,170.0,0,6.6,standard,279.0
+952,2024-03-03,Northfield,terraced,119.0,4,2,2009.0,3,200.0,0,7.5,standard,221.0
+953,2024-03-03,Hillcrest,semi-detached,142.0,4,2,2010.0,5,510.0,1,5.0,standard,624.0
+954,2024-03-03,Millbrook,semi-detached,140.0,4,1,1957.0,4,220.0,1,2.2,standard,348.0
+955,2024-03-03,Old Town,terraced,85.0,3,1,1896.0,2,120.0,0,1.2,standard,269.0
+956,2024-03-04,Northfield,terraced,199.0,6,3,2011.0,5,420.0,1,8.2,standard,437.0
+957,2024-03-04,Millbrook,terraced,132.0,4,2,1996.0,3,170.0,0,2.8,standard,264.0
+958,2024-03-04,Old Town,terraced,79.0,1,1,1923.0,4,60.0,0,0.3,standard,358.0
+959,2024-03-05,Hillcrest,semi-detached,161.0,5,2,1991.0,4,290.0,1,3.3,standard,488.0
+960,2024-03-05,Northfield,terraced,113.0,4,2,2021.0,4,150.0,0,7.4,standard,256.0
+961,2024-03-06,Northfield,detached,151.0,5,3,2008.0,3,,1,6.7,auction,370.0
+962,2024-03-08,Old Town,terraced,84.0,2,1,1891.0,3,120.0,1,0.5,standard,331.0
+963,2024-03-08,Old Town,flat,51.0,3,1,1913.0,4,0.0,0,0.7,standard,202.0
+964,2024-03-08,Millbrook,detached,151.0,6,3,1960.0,3,,1,4.4,standard,351.0
+965,2024-03-09,Riverside,detached,172.0,5,2,1927.0,3,630.0,1,1.8,standard,580.0
+966,2024-03-09,Eastgate,terraced,92.0,3,3,1955.0,3,120.0,1,5.8,standard,145.0
+967,2024-03-09,Northfield,semi-detached,148.0,6,2,2005.0,4,470.0,1,5.6,standard,393.0
+968,2024-03-09,Eastgate,flat,68.0,3,1,1961.0,4,0.0,0,3.1,standard,124.0
+969,2024-03-10,Riverside,flat,107.0,3,1,2009.0,2,0.0,0,2.9,standard,329.0
+970,2024-03-11,Eastgate,semi-detached,90.0,3,1,1990.0,2,330.0,1,4.4,standard,172.0
+971,2024-03-12,Northfield,detached,174.0,6,3,,4,680.0,1,8.1,standard,546.0
+972,2024-03-12,Old Town,detached,116.0,4,1,1901.0,4,160.0,0,0.7,standard,562.0
+973,2024-03-12,Riverside,semi-detached,150.0,5,2,1992.0,4,510.0,1,1.8,standard,528.0
+974,2024-03-13,Millbrook,semi-detached,101.0,2,1,1980.0,3,350.0,1,2.4,standard,280.0
+975,2024-03-13,Riverside,terraced,214.0,7,3,1957.0,3,420.0,0,1.5,standard,659.0
+976,2024-03-13,Millbrook,terraced,110.0,5,2,1996.0,3,230.0,0,4.1,standard,276.0
+977,2024-03-13,Hillcrest,semi-detached,203.0,7,2,1959.0,3,310.0,1,3.9,standard,558.0
+978,2024-03-14,Riverside,detached,209.0,7,3,1996.0,4,980.0,1,2.7,standard,976.0
+979,2024-03-14,Hillcrest,semi-detached,111.0,3,1,1993.0,3,,1,3.9,auction,321.0
+980,2024-03-14,Millbrook,flat,114.0,4,2,1948.0,2,0.0,0,3.6,standard,170.0
+981,2024-03-14,Old Town,flat,44.0,2,1,1899.0,1,0.0,0,1.3,standard,133.0
+982,2024-03-15,Millbrook,terraced,116.0,4,2,1978.0,3,210.0,1,4.0,standard,288.0
+983,2024-03-16,Northfield,detached,117.0,3,1,2007.0,2,490.0,1,5.4,standard,303.0
+984,2024-03-17,Millbrook,terraced,111.0,3,1,1970.0,2,250.0,0,4.3,standard,184.0
+985,2024-03-17,Hillcrest,semi-detached,162.0,5,3,1961.0,3,520.0,0,3.4,standard,372.0
+986,2024-03-17,Millbrook,semi-detached,139.0,4,2,1988.0,4,230.0,1,3.3,standard,341.0
+987,2024-03-17,Millbrook,flat,83.0,2,1,1982.0,2,0.0,0,4.2,standard,134.0
+988,2024-03-18,Northfield,terraced,74.0,2,1,2007.0,4,170.0,0,8.0,standard,193.0
+989,2024-03-18,Northfield,terraced,189.0,6,3,2019.0,5,270.0,0,8.4,standard,441.0
+990,2024-03-18,Hillcrest,flat,92.0,3,1,1975.0,4,0.0,0,2.5,standard,222.0
+991,2024-03-19,Millbrook,semi-detached,128.0,5,2,1974.0,4,530.0,0,2.9,standard,240.0
+992,2024-03-19,Eastgate,flat,68.0,2,1,1988.0,5,0.0,0,5.2,standard,123.0
+993,2024-03-20,Eastgate,terraced,72.0,2,1,1992.0,4,200.0,0,5.5,auction,127.0
+994,2024-03-20,Hillcrest,detached,233.0,7,3,1970.0,4,710.0,1,4.8,standard,627.0
+995,2024-03-21,Northfield,terraced,161.0,6,3,2020.0,4,,0,8.2,standard,464.0
+996,2024-03-21,Hillcrest,terraced,104.0,4,2,1983.0,5,180.0,0,4.4,auction,353.0
+997,2024-03-21,Hillcrest,detached,190.0,7,3,1973.0,3,460.0,0,2.5,standard,494.0
+998,2024-03-22,Hillcrest,semi-detached,181.0,6,2,1997.0,3,720.0,1,3.9,standard,622.0
+999,2024-03-23,Old Town,terraced,95.0,3,1,1943.0,2,60.0,0,0.4,standard,359.0
+1000,2024-03-23,Old Town,terraced,76.0,2,1,1912.0,3,40.0,1,1.4,standard,350.0
+1001,2024-03-23,Eastgate,flat,79.0,3,1,1981.0,4,0.0,0,5.7,standard,144.0
+1002,2024-03-24,Old Town,terraced,60.0,1,1,1903.0,4,50.0,0,1.3,standard,282.0
+1003,2024-03-26,Northfield,detached,136.0,5,2,2019.0,4,750.0,0,7.2,standard,398.0
+1004,2024-03-26,Old Town,detached,99.0,3,2,,5,220.0,1,1.2,standard,546.0
+1005,2024-03-28,Eastgate,semi-detached,104.0,3,2,,3,320.0,0,3.0,standard,181.0
+1006,2024-03-28,Northfield,detached,152.0,5,2,2005.0,2,680.0,1,6.7,standard,440.0
+1007,2024-03-28,Northfield,semi-detached,108.0,3,1,2013.0,3,380.0,1,8.5,standard,278.0
+1008,2024-03-29,Northfield,flat,110.0,3,2,2005.0,2,0.0,0,5.6,standard,213.0
+1009,2024-03-29,Millbrook,flat,51.0,1,1,1974.0,4,0.0,0,3.0,standard,117.0
+1010,2024-03-30,Hillcrest,detached,207.0,7,3,1990.0,5,1200.0,1,4.1,standard,842.0
+1011,2024-03-30,Old Town,semi-detached,85.0,4,2,1888.0,5,120.0,1,0.8,standard,391.0
+1012,2024-03-30,Hillcrest,semi-detached,198.0,5,2,1975.0,3,820.0,0,2.7,standard,570.0
+1013,2024-03-30,Millbrook,semi-detached,98.0,2,1,1945.0,4,170.0,1,2.5,standard,216.0
+1014,2024-03-31,Old Town,terraced,102.0,3,2,1880.0,3,80.0,0,1.2,standard,320.0
+1015,2024-03-31,Eastgate,flat,95.0,3,1,1994.0,3,0.0,0,5.3,auction,127.0
+1016,2024-03-31,Riverside,terraced,161.0,6,3,2003.0,3,290.0,0,1.4,standard,612.0
+1017,2024-04-01,Northfield,flat,59.0,2,1,2006.0,2,0.0,0,5.5,standard,119.0
+1018,2024-04-02,Millbrook,semi-detached,83.0,2,1,1995.0,5,350.0,0,3.3,standard,268.0
+1019,2024-04-02,Hillcrest,semi-detached,148.0,5,3,1986.0,3,510.0,0,4.1,standard,331.0
+1020,2024-04-02,Hillcrest,semi-detached,207.0,7,3,1960.0,2,370.0,1,4.8,standard,384.0
+1021,2024-04-02,Millbrook,semi-detached,75.0,1,1,1963.0,4,120.0,1,3.4,standard,153.0
+1022,2024-04-03,Eastgate,semi-detached,134.0,4,1,1959.0,4,250.0,1,5.4,standard,243.0
+1023,2024-04-03,Hillcrest,detached,190.0,5,3,1987.0,3,640.0,1,3.9,standard,610.0
+1024,2024-04-03,Millbrook,semi-detached,92.0,3,1,1999.0,4,310.0,1,2.6,standard,239.0
+1025,2024-04-04,Millbrook,detached,204.0,5,3,1991.0,3,780.0,1,3.5,standard,567.0
+1026,2024-04-04,Hillcrest,semi-detached,127.0,4,2,1964.0,2,190.0,0,3.2,standard,327.0
+1027,2024-04-05,Riverside,detached,183.0,7,4,1984.0,5,590.0,1,1.6,auction,638.0
+1028,2024-04-06,Old Town,flat,68.0,1,1,1882.0,2,0.0,0,1.3,standard,234.0
+1029,2024-04-06,Old Town,flat,49.0,1,1,1909.0,1,0.0,0,1.2,standard,171.0
+1030,2024-04-08,Northfield,detached,156.0,5,2,2011.0,4,760.0,0,7.7,auction,384.0
+1031,2024-04-09,Eastgate,flat,46.0,1,1,1981.0,4,0.0,0,3.1,standard,94.0
+1032,2024-04-09,Northfield,detached,123.0,3,1,2019.0,4,600.0,1,6.8,standard,359.0
+1033,2024-04-09,Millbrook,flat,97.0,4,2,1982.0,4,0.0,0,2.6,standard,212.0
+1034,2024-04-10,Riverside,detached,265.0,7,3,1957.0,1,760.0,1,1.9,standard,996.0
+1035,2024-04-10,Millbrook,terraced,151.0,5,2,1942.0,3,180.0,0,3.1,standard,279.0
+1036,2024-04-11,Millbrook,detached,111.0,4,2,1993.0,3,520.0,1,2.6,standard,322.0
+1037,2024-04-12,Northfield,terraced,123.0,5,2,2024.0,4,,0,8.0,standard,358.0
+1038,2024-04-12,Old Town,detached,96.0,3,2,1882.0,3,200.0,1,1.4,standard,472.0
+1039,2024-04-12,Hillcrest,terraced,140.0,4,1,1973.0,3,320.0,1,2.6,standard,361.0
+1040,2024-04-12,Hillcrest,semi-detached,150.0,3,1,2008.0,3,630.0,1,3.9,standard,433.0
+1041,2024-04-13,Hillcrest,detached,225.0,6,3,2000.0,4,1320.0,0,3.9,standard,676.0
+1042,2024-04-13,Eastgate,semi-detached,87.0,3,1,1992.0,4,170.0,0,3.3,standard,176.0
+1043,2024-04-13,Old Town,flat,65.0,2,1,1950.0,3,0.0,0,1.2,standard,231.0
+1044,2024-04-13,Eastgate,terraced,82.0,3,2,1987.0,3,,0,4.6,standard,153.0
+1045,2024-04-13,Eastgate,terraced,121.0,3,1,1994.0,4,140.0,0,3.7,family transfer,74.0
+1046,2024-04-14,Eastgate,terraced,75.0,2,1,1972.0,3,200.0,0,5.8,standard,120.0
+1047,2024-04-14,Riverside,terraced,231.0,7,3,1938.0,2,530.0,0,2.7,standard,580.0
+1048,2024-04-16,Eastgate,semi-detached,109.0,4,1,1970.0,3,390.0,1,5.4,standard,171.0
+1049,2024-04-16,Hillcrest,detached,272.0,7,4,2000.0,3,760.0,1,4.6,auction,563.0
+1050,2024-04-16,Old Town,flat,61.0,2,1,1943.0,2,0.0,0,1.3,auction,209.0
+1051,2024-04-16,Riverside,semi-detached,136.0,5,2,1997.0,3,410.0,1,1.5,auction,522.0
+1052,2024-04-16,Millbrook,semi-detached,171.0,6,2,1962.0,3,370.0,1,2.3,standard,298.0
+1053,2024-04-17,Eastgate,flat,54.0,2,2,1992.0,2,0.0,0,4.6,standard,87.0
+1054,2024-04-17,Hillcrest,terraced,136.0,5,2,2007.0,3,350.0,0,2.7,standard,358.0
+1055,2024-04-17,Eastgate,terraced,71.0,2,2,1961.0,1,160.0,0,5.8,standard,131.0
+1056,2024-04-17,Eastgate,flat,62.0,1,1,1993.0,4,0.0,1,3.1,standard,110.0
+1057,2024-04-18,Eastgate,terraced,70.0,3,2,1956.0,3,170.0,1,4.6,standard,115.0
+1058,2024-04-19,Eastgate,flat,53.0,1,1,1966.0,3,0.0,0,5.6,standard,98.0
+1059,2024-04-19,Old Town,flat,64.0,2,1,1932.0,4,0.0,0,0.4,standard,228.0
+1060,2024-04-19,Eastgate,semi-detached,88.0,2,1,1958.0,3,130.0,1,5.1,auction,170.0
+1061,2024-04-19,Old Town,terraced,61.0,2,1,1885.0,3,60.0,1,0.7,standard,297.0
+1062,2024-04-20,Old Town,semi-detached,98.0,4,2,1881.0,3,140.0,1,1.5,standard,521.0
+1063,2024-04-20,Eastgate,detached,99.0,4,2,1956.0,2,490.0,1,4.9,standard,151.0
+1064,2024-04-21,Millbrook,detached,186.0,7,3,1990.0,3,860.0,1,2.5,standard,484.0
+1065,2024-04-21,Millbrook,terraced,122.0,5,2,1963.0,3,280.0,0,4.2,standard,238.0
+1066,2024-04-21,Northfield,detached,190.0,6,3,,4,850.0,1,8.3,standard,642.0
+1067,2024-04-22,Northfield,semi-detached,158.0,5,2,2012.0,4,480.0,1,8.7,standard,395.0
+1068,2024-04-22,Hillcrest,semi-detached,163.0,5,2,1965.0,3,630.0,1,3.3,standard,469.0
+1069,2024-04-22,Hillcrest,terraced,183.0,6,3,1966.0,4,300.0,0,3.1,standard,657.0
+1070,2024-04-22,Millbrook,terraced,76.0,3,1,1943.0,2,100.0,1,2.7,standard,145.0
+1071,2024-04-23,Northfield,flat,100.0,3,1,2011.0,4,0.0,1,8.8,standard,205.0
+1072,2024-04-24,Eastgate,flat,66.0,2,1,1984.0,5,0.0,0,3.9,standard,163.0
+1073,2024-04-24,Eastgate,flat,51.0,1,1,1965.0,1,0.0,0,5.2,standard,78.0
+1074,2024-04-24,Riverside,terraced,103.0,3,1,1962.0,2,120.0,0,2.5,standard,323.0
+1075,2024-04-25,Old Town,flat,55.0,2,2,,2,0.0,0,0.9,standard,223.0
+1076,2024-04-26,Old Town,flat,67.0,3,2,1935.0,2,0.0,0,0.8,standard,192.0
+1077,2024-04-26,Millbrook,terraced,114.0,4,2,1999.0,2,200.0,1,4.1,standard,247.0
+1078,2024-04-27,Eastgate,semi-detached,106.0,3,2,1975.0,4,210.0,0,4.3,standard,222.0
+1079,2024-04-27,Eastgate,terraced,93.0,3,2,1992.0,3,140.0,0,4.6,standard,202.0
+1080,2024-04-28,Hillcrest,semi-detached,187.0,5,2,2009.0,2,720.0,1,3.0,standard,487.0
+1081,2024-04-28,Hillcrest,detached,175.0,4,2,2005.0,3,1040.0,1,4.0,standard,506.0
+1082,2024-04-30,Old Town,terraced,86.0,2,1,1947.0,4,120.0,0,0.6,standard,378.0
+1083,2024-04-30,Riverside,flat,103.0,2,1,1929.0,4,0.0,0,1.8,standard,292.0
+1084,2024-05-01,Old Town,terraced,74.0,2,2,1897.0,5,40.0,0,1.4,standard,324.0
+1085,2024-05-01,Old Town,terraced,63.0,2,1,1950.0,3,60.0,0,0.6,standard,206.0
+1086,2024-05-01,Millbrook,flat,68.0,2,1,1999.0,3,0.0,0,2.6,standard,164.0
+1087,2024-05-02,Northfield,terraced,128.0,4,1,2007.0,3,340.0,1,8.6,standard,289.0
+1088,2024-05-02,Eastgate,semi-detached,81.0,2,1,1957.0,2,320.0,1,6.0,standard,137.0
+1089,2024-05-02,Riverside,flat,148.0,4,1,2011.0,2,0.0,0,1.4,standard,415.0
+1090,2024-05-03,Millbrook,terraced,96.0,3,2,1976.0,4,,1,2.7,standard,251.0
+1091,2024-05-03,Riverside,semi-detached,167.0,5,2,1954.0,2,310.0,1,1.1,auction,526.0
+1092,2024-05-03,Millbrook,terraced,90.0,3,1,1952.0,3,140.0,0,4.4,standard,217.0
+1093,2024-05-04,Millbrook,terraced,112.0,4,2,1969.0,3,290.0,0,3.3,standard,219.0
+1094,2024-05-05,Old Town,terraced,78.0,1,1,1900.0,4,100.0,1,0.8,standard,379.0
+1095,2024-05-06,Millbrook,terraced,91.0,3,1,1979.0,1,240.0,1,4.4,standard,201.0
+1096,2024-05-06,Millbrook,semi-detached,98.0,2,1,1948.0,2,380.0,1,3.5,standard,237.0
+1097,2024-05-07,Eastgate,flat,64.0,1,1,1983.0,3,0.0,0,5.2,standard,124.0
+1098,2024-05-08,Northfield,flat,100.0,1,1,2006.0,2,0.0,0,7.3,standard,212.0
+1099,2024-05-08,Northfield,terraced,162.0,5,2,2010.0,4,,0,6.6,standard,345.0
+1100,2024-05-09,Hillcrest,detached,201.0,7,3,2007.0,4,1080.0,1,3.8,standard,728.0
+1101,2024-05-09,Old Town,flat,69.0,1,1,1880.0,4,0.0,0,1.5,standard,306.0
+1102,2024-05-09,Eastgate,flat,79.0,2,1,1993.0,5,0.0,0,3.5,standard,163.0
+1103,2024-05-10,Northfield,detached,168.0,5,2,2013.0,2,1030.0,0,8.1,standard,448.0
+1104,2024-05-10,Old Town,flat,60.0,2,1,1945.0,2,0.0,0,0.2,standard,177.0
+1105,2024-05-10,Hillcrest,semi-detached,167.0,6,2,1978.0,4,630.0,1,4.4,standard,526.0
+1106,2024-05-10,Hillcrest,detached,182.0,6,3,1997.0,2,990.0,1,3.7,standard,644.0
+1107,2024-05-10,Northfield,terraced,133.0,3,1,2006.0,3,290.0,0,5.2,standard,288.0
+1108,2024-05-11,Old Town,terraced,70.0,3,2,1901.0,3,50.0,0,0.5,standard,304.0
+1109,2024-05-13,Hillcrest,detached,294.0,7,3,2000.0,4,1440.0,0,3.1,standard,928.0
+1110,2024-05-13,Hillcrest,semi-detached,93.0,3,1,2004.0,5,340.0,1,2.8,standard,328.0
+1111,2024-05-13,Millbrook,semi-detached,118.0,3,1,1988.0,3,280.0,1,3.3,standard,309.0
+1112,2024-05-14,Northfield,semi-detached,125.0,3,1,2008.0,4,330.0,0,6.3,standard,313.0
+1113,2024-05-14,Northfield,detached,124.0,4,2,2020.0,4,720.0,1,7.8,standard,421.0
+1114,2024-05-14,Eastgate,flat,55.0,3,1,1973.0,4,0.0,0,4.1,standard,100.0
+1115,2024-05-14,Riverside,detached,283.0,7,3,,2,,1,1.5,standard,991.0
+1116,2024-05-14,Eastgate,terraced,80.0,2,2,1978.0,1,,1,5.5,standard,158.0
+1117,2024-05-14,Millbrook,detached,151.0,4,2,2000.0,2,660.0,1,2.5,auction,313.0
+1118,2024-05-15,Eastgate,terraced,93.0,3,2,1986.0,3,,0,4.2,standard,182.0
+1119,2024-05-16,Northfield,terraced,107.0,4,1,2006.0,2,220.0,0,7.9,standard,269.0
+1120,2024-05-16,Riverside,detached,2357.0,7,3,1977.0,4,1060.0,1,1.5,standard,917.0
+1121,2024-05-17,Millbrook,semi-detached,93.0,2,1,1981.0,2,250.0,1,3.6,standard,226.0
+1122,2024-05-17,Hillcrest,semi-detached,119.0,4,2,2001.0,4,280.0,1,4.2,standard,348.0
+1123,2024-05-17,Northfield,semi-detached,118.0,3,2,2012.0,2,,0,6.5,standard,282.0
+1124,2024-05-18,Northfield,detached,205.0,7,3,2008.0,3,1210.0,1,5.6,standard,482.0
+1125,2024-05-19,Old Town,flat,81.0,3,1,1902.0,3,0.0,0,0.9,auction,268.0
+1126,2024-05-19,Riverside,detached,197.0,7,3,2001.0,3,770.0,0,2.5,standard,820.0
+1127,2024-05-20,Northfield,flat,81.0,3,2,2022.0,4,0.0,0,7.6,auction,213.0
+1128,2024-05-20,Eastgate,terraced,108.0,4,2,1966.0,3,170.0,0,5.4,standard,230.0
+1129,2024-05-20,Eastgate,semi-detached,113.0,3,1,1970.0,2,370.0,1,3.6,standard,226.0
+1130,2024-05-21,Old Town,semi-detached,84.0,2,2,1946.0,4,80.0,1,0.7,standard,310.0
+1131,2024-05-21,Riverside,terraced,130.0,3,2,1981.0,2,220.0,1,2.1,standard,378.0
+1132,2024-05-22,Eastgate,semi-detached,99.0,3,1,1989.0,4,170.0,1,4.0,standard,172.0
+1133,2024-05-22,Eastgate,terraced,71.0,2,1,1982.0,4,,0,5.7,standard,140.0
+1134,2024-05-23,Riverside,detached,231.0,7,4,,3,1090.0,1,2.6,standard,883.0
+1135,2024-05-23,Hillcrest,semi-detached,159.0,6,2,1991.0,3,270.0,1,2.7,standard,376.0
+1136,2024-05-23,Eastgate,terraced,93.0,3,1,1971.0,5,170.0,1,3.2,standard,209.0
+1137,2024-05-23,Old Town,terraced,83.0,2,1,1893.0,4,60.0,1,0.7,standard,326.0
+1138,2024-05-23,Northfield,detached,163.0,5,2,2011.0,3,790.0,1,7.5,standard,393.0
+1139,2024-05-24,Millbrook,terraced,106.0,5,2,1958.0,4,250.0,1,3.2,standard,316.0
+1140,2024-05-24,Millbrook,detached,149.0,5,2,1951.0,3,890.0,1,3.0,standard,388.0
+1141,2024-05-24,Northfield,semi-detached,155.0,5,2,2022.0,4,570.0,1,6.8,family transfer,134.0
+1142,2024-05-25,Old Town,terraced,64.0,2,2,1884.0,3,,0,0.4,standard,283.0
+1143,2024-05-25,Eastgate,terraced,71.0,3,2,1969.0,2,90.0,0,3.2,standard,125.0
+1144,2024-05-26,Millbrook,terraced,104.0,3,1,1992.0,3,210.0,1,4.3,standard,224.0
+1145,2024-05-27,Millbrook,terraced,109.0,4,2,1994.0,3,140.0,0,3.5,standard,237.0
+1146,2024-05-27,Riverside,semi-detached,120.0,4,1,1939.0,1,430.0,1,2.8,standard,411.0
+1147,2024-05-27,Northfield,terraced,125.0,4,2,2021.0,4,220.0,0,7.1,standard,347.0
+1148,2024-05-28,Eastgate,semi-detached,76.0,3,1,1995.0,4,,1,3.8,standard,158.0
+1149,2024-05-28,Old Town,flat,69.0,2,1,1907.0,3,0.0,0,0.6,standard,262.0
+1150,2024-05-28,Eastgate,flat,53.0,1,1,1994.0,5,0.0,0,3.4,standard,102.0
+1151,2024-05-29,Riverside,detached,214.0,6,2,1968.0,3,1250.0,1,1.4,auction,913.0
+1152,2024-05-29,Old Town,flat,62.0,1,1,1880.0,2,0.0,0,0.2,standard,220.0
+1153,2024-05-30,Hillcrest,flat,79.0,2,1,1963.0,4,0.0,0,3.4,standard,223.0
+1154,2024-05-31,Riverside,terraced,163.0,6,2,1946.0,5,280.0,0,1.6,standard,574.0
+1155,2024-06-01,Northfield,semi-detached,107.0,3,1,2017.0,4,280.0,1,6.2,standard,356.0
+1156,2024-06-02,Hillcrest,detached,269.0,7,3,1984.0,3,1350.0,1,4.6,standard,952.0
+1157,2024-06-02,Eastgate,flat,98.0,3,2,1991.0,4,0.0,0,4.5,standard,156.0
+1158,2024-06-02,Millbrook,semi-detached,126.0,4,1,1995.0,3,220.0,1,2.1,standard,367.0
+1159,2024-06-03,Millbrook,flat,70.0,2,1,2000.0,3,0.0,0,2.1,standard,166.0
+1160,2024-06-03,Millbrook,flat,53.0,2,1,1980.0,5,0.0,1,2.0,standard,170.0
+1161,2024-06-03,Millbrook,terraced,107.0,3,1,1950.0,3,290.0,1,2.0,standard,234.0
+1162,2024-06-03,Eastgate,terraced,99.0,3,2,1991.0,4,270.0,0,3.8,standard,230.0
+1163,2024-06-04,Millbrook,flat,122.0,4,2,1974.0,2,0.0,0,3.0,standard,275.0
+1164,2024-06-04,Hillcrest,detached,210.0,7,3,2004.0,4,740.0,1,4.6,standard,691.0
+1165,2024-06-04,Northfield,detached,165.0,4,2,2012.0,4,840.0,1,5.7,standard,507.0
+1166,2024-06-05,Old Town,flat,43.0,1,1,1884.0,3,0.0,1,1.0,standard,171.0
+1167,2024-06-05,Eastgate,terraced,101.0,3,1,1970.0,2,180.0,0,3.4,standard,136.0
+1168,2024-06-05,Northfield,semi-detached,183.0,6,3,2005.0,3,450.0,0,8.0,standard,398.0
+1169,2024-06-05,Hillcrest,terraced,131.0,3,1,1957.0,4,,0,4.5,standard,314.0
+1170,2024-06-06,Old Town,terraced,57.0,2,1,1921.0,4,30.0,0,0.4,standard,231.0
+1171,2024-06-06,Millbrook,semi-detached,139.0,4,1,1978.0,4,560.0,0,3.5,auction,305.0
+1172,2024-06-07,Riverside,flat,83.0,2,1,1921.0,3,0.0,0,2.6,standard,193.0
+1173,2024-06-07,Eastgate,flat,60.0,1,1,1991.0,2,0.0,0,3.0,standard,101.0
+1174,2024-06-07,Hillcrest,detached,248.0,7,3,1955.0,3,1270.0,1,3.0,standard,686.0
+1175,2024-06-08,Eastgate,terraced,74.0,2,1,1983.0,4,110.0,0,4.9,standard,152.0
+1176,2024-06-08,Eastgate,flat,66.0,1,1,1979.0,3,0.0,0,4.6,standard,135.0
+1177,2024-06-08,Northfield,semi-detached,105.0,3,1,2011.0,5,250.0,1,5.1,standard,322.0
+1178,2024-06-08,Northfield,semi-detached,131.0,4,2,2009.0,4,350.0,1,8.9,standard,400.0
+1179,2024-06-09,Eastgate,flat,59.0,2,1,1972.0,5,0.0,1,5.4,standard,125.0
+1180,2024-06-09,Eastgate,flat,52.0,3,2,1990.0,2,0.0,0,4.4,standard,108.0
+1181,2024-06-09,Hillcrest,detached,141.0,3,1,1971.0,4,370.0,1,3.2,standard,387.0
+1182,2024-06-09,Old Town,flat,90.0,3,1,1928.0,4,0.0,0,0.8,standard,350.0
+1183,2024-06-10,Millbrook,terraced,97.0,2,1,1998.0,4,110.0,0,3.2,standard,259.0
+1184,2024-06-10,Northfield,semi-detached,172.0,6,3,2011.0,3,550.0,0,9.0,standard,359.0
+1185,2024-06-10,Riverside,detached,161.0,5,3,1946.0,2,530.0,1,3.0,standard,601.0
+1186,2024-06-10,Northfield,terraced,91.0,3,2,2019.0,4,150.0,1,6.5,standard,273.0
+1187,2024-06-12,Eastgate,flat,95.0,3,1,1985.0,3,0.0,1,6.0,standard,127.0
+1188,2024-06-13,Millbrook,semi-detached,75.0,3,1,1943.0,3,130.0,0,3.7,standard,187.0
+1189,2024-06-13,Eastgate,semi-detached,118.0,4,1,1962.0,3,,1,5.3,standard,204.0
+1190,2024-06-13,Millbrook,semi-detached,97.0,3,2,1987.0,2,410.0,1,3.0,standard,276.0
+1191,2024-06-14,Eastgate,terraced,115.0,3,1,1991.0,4,190.0,1,5.3,standard,255.0
+1192,2024-06-14,Northfield,semi-detached,146.0,5,3,2008.0,3,540.0,0,5.2,standard,342.0
+1193,2024-06-14,Northfield,terraced,149.0,5,2,2021.0,4,150.0,0,6.6,standard,320.0
+1194,2024-06-15,Northfield,detached,229.0,6,2,2024.0,4,870.0,0,6.5,standard,715.0
+1195,2024-06-15,Riverside,flat,108.0,4,2,1965.0,2,0.0,1,2.9,standard,273.0
+1196,2024-06-15,Millbrook,detached,114.0,3,1,1975.0,4,570.0,1,3.9,standard,352.0
+1197,2024-06-17,Old Town,terraced,95.0,2,1,1909.0,3,60.0,0,1.1,standard,363.0
+1198,2024-06-17,Eastgate,detached,108.0,3,1,1958.0,2,270.0,0,4.0,standard,190.0
+1199,2024-06-17,Millbrook,flat,74.0,2,1,1992.0,4,0.0,0,3.5,standard,153.0
+1200,2024-06-17,Millbrook,semi-detached,130.0,4,1,1944.0,2,520.0,0,2.4,standard,230.0
+1201,2024-06-18,Eastgate,flat,61.0,1,1,1994.0,3,0.0,0,3.5,auction,119.0
+1202,2024-06-18,Old Town,flat,64.0,2,2,1896.0,1,0.0,0,0.3,standard,250.0
+1203,2024-06-19,Eastgate,terraced,110.0,4,2,1990.0,1,290.0,1,5.5,standard,190.0
+1204,2024-06-19,Northfield,detached,95.0,3,2,2018.0,4,330.0,0,8.1,standard,268.0
+1205,2024-06-19,Millbrook,flat,63.0,1,1,1994.0,2,0.0,0,2.5,auction,128.0
+1206,2024-06-19,Eastgate,flat,62.0,2,1,1958.0,4,0.0,0,4.8,standard,129.0
+1207,2024-06-19,Hillcrest,detached,213.0,7,3,1984.0,3,850.0,0,3.7,standard,561.0
+1208,2024-06-20,Eastgate,detached,106.0,3,2,1962.0,3,440.0,1,5.8,standard,242.0
+1209,2024-06-22,Hillcrest,semi-detached,132.0,4,2,2009.0,5,460.0,1,3.9,auction,411.0
+1210,2024-06-24,Millbrook,terraced,143.0,4,1,1967.0,3,390.0,0,2.5,standard,250.0
+1211,2024-06-25,Hillcrest,semi-detached,201.0,6,3,1960.0,3,760.0,1,4.3,standard,530.0
+1212,2024-06-25,Old Town,terraced,72.0,2,1,1914.0,2,90.0,1,0.5,auction,296.0
+1213,2024-06-26,Hillcrest,detached,203.0,6,3,1981.0,4,580.0,1,4.9,standard,612.0
+1214,2024-06-26,Old Town,terraced,81.0,2,1,1907.0,2,80.0,0,0.9,standard,355.0
+1215,2024-06-26,Old Town,flat,52.0,1,1,1944.0,3,0.0,0,1.0,standard,192.0
+1216,2024-06-26,Old Town,flat,58.0,2,1,1939.0,3,0.0,1,1.0,standard,246.0
+1217,2024-06-27,Hillcrest,semi-detached,181.0,5,2,1973.0,4,480.0,0,3.7,standard,587.0
+1218,2024-06-28,Millbrook,terraced,118.0,3,1,1951.0,2,140.0,1,2.5,standard,264.0
+1219,2024-06-28,Hillcrest,semi-detached,183.0,5,2,2001.0,3,290.0,1,3.4,auction,549.0
+1220,2024-06-29,Northfield,semi-detached,86.0,3,2,2006.0,1,290.0,1,8.7,standard,190.0
+1221,2024-06-29,Millbrook,flat,82.0,3,1,1980.0,4,0.0,0,3.8,standard,195.0
+1222,2024-06-30,Hillcrest,flat,75.0,2,1,1969.0,4,0.0,1,4.8,standard,199.0
+1223,2024-06-30,Hillcrest,terraced,141.0,4,2,2005.0,5,220.0,0,3.7,standard,501.0
+1224,2024-06-30,Eastgate,flat,50.0,3,1,1972.0,4,0.0,1,3.9,standard,99.0
+1225,2024-07-01,Eastgate,terraced,76.0,1,1,1970.0,4,150.0,0,5.8,standard,148.0
+1226,2024-07-01,Eastgate,flat,49.0,2,2,1993.0,4,0.0,0,4.5,standard,87.0
+1227,2024-07-01,Eastgate,flat,54.0,3,1,1956.0,3,0.0,0,4.5,standard,107.0
+1228,2024-07-02,Riverside,detached,147.0,4,2,1995.0,2,690.0,1,1.8,standard,536.0
+1229,2024-07-03,Eastgate,terraced,90.0,3,2,1975.0,3,170.0,0,4.9,standard,178.0
+1230,2024-07-04,Old Town,flat,91.0,3,2,1949.0,3,0.0,0,1.0,auction,287.0
+1231,2024-07-04,Eastgate,terraced,102.0,4,2,1991.0,4,190.0,0,4.0,standard,162.0
+1232,2024-07-05,Millbrook,terraced,65.0,3,2,1987.0,3,180.0,0,3.0,standard,178.0
+1233,2024-07-06,Millbrook,flat,78.0,3,1,1993.0,5,0.0,1,3.7,standard,203.0
+1234,2024-07-06,Riverside,terraced,132.0,4,1,1979.0,3,320.0,0,3.0,standard,466.0
+1235,2024-07-06,Hillcrest,detached,278.0,7,4,1975.0,5,1560.0,1,3.1,standard,1031.0
+1236,2024-07-06,Old Town,terraced,77.0,3,1,1888.0,4,,0,0.8,standard,383.0
+1237,2024-07-07,Northfield,semi-detached,136.0,5,2,2024.0,4,520.0,1,6.2,standard,362.0
+1238,2024-07-07,Millbrook,semi-detached,125.0,4,2,1984.0,1,210.0,0,2.2,standard,211.0
+1239,2024-07-07,Hillcrest,detached,211.0,7,3,1962.0,1,1250.0,0,3.2,standard,478.0
+1240,2024-07-08,Millbrook,terraced,74.0,3,2,1944.0,3,200.0,0,3.9,standard,169.0
+1241,2024-07-08,Riverside,semi-detached,171.0,5,2,2009.0,2,420.0,0,2.0,standard,627.0
+1242,2024-07-09,Riverside,detached,177.0,5,3,1991.0,2,,1,1.7,standard,927.0
+1243,2024-07-09,Northfield,detached,211.0,7,3,2013.0,4,740.0,1,8.6,standard,631.0
+1244,2024-07-10,Millbrook,semi-detached,132.0,3,1,1978.0,2,310.0,1,3.4,standard,351.0
+1245,2024-07-10,Old Town,flat,51.0,1,1,1904.0,3,0.0,0,1.4,standard,207.0
+1246,2024-07-10,Old Town,terraced,68.0,1,1,1895.0,4,60.0,0,1.1,standard,329.0
+1247,2024-07-10,Millbrook,terraced,104.0,4,3,1959.0,3,140.0,0,2.5,standard,217.0
+1248,2024-07-11,Millbrook,flat,54.0,2,1,1955.0,5,0.0,0,4.1,standard,118.0
+1249,2024-07-11,Millbrook,terraced,126.0,4,2,1944.0,3,350.0,0,2.5,standard,281.0
+1250,2024-07-11,Riverside,detached,180.0,6,3,2005.0,2,970.0,0,1.2,standard,911.0
+1251,2024-07-12,Old Town,flat,77.0,3,1,1933.0,3,0.0,0,0.8,standard,235.0
+1252,2024-07-12,Riverside,detached,191.0,6,2,1921.0,4,1010.0,1,1.5,standard,872.0
+1253,2024-07-12,Northfield,detached,171.0,5,1,2021.0,4,1060.0,0,7.2,standard,604.0
+1254,2024-07-12,Hillcrest,detached,192.0,6,2,2010.0,4,570.0,1,2.9,standard,797.0
+1255,2024-07-13,Hillcrest,detached,243.0,7,2,1963.0,5,660.0,0,4.9,standard,794.0
+1256,2024-07-13,Eastgate,semi-detached,160.0,5,2,1991.0,4,310.0,0,4.8,standard,250.0
+1257,2024-07-14,Hillcrest,detached,165.0,6,2,2003.0,3,1000.0,1,4.4,standard,518.0
+1258,2024-07-15,Hillcrest,semi-detached,213.0,7,3,1965.0,4,500.0,0,2.9,standard,497.0
+1259,2024-07-16,Hillcrest,semi-detached,285.0,7,4,1974.0,2,880.0,1,3.2,standard,658.0
+1260,2024-07-16,Northfield,terraced,120.0,4,2,2008.0,2,,0,8.8,standard,288.0
+1261,2024-07-17,Eastgate,terraced,62.0,3,1,1970.0,5,150.0,0,5.1,standard,155.0
+1262,2024-07-17,Millbrook,terraced,85.0,2,1,1965.0,2,230.0,0,3.3,standard,162.0
+1263,2024-07-18,Millbrook,semi-detached,106.0,4,1,1949.0,1,390.0,0,2.5,standard,233.0
+1264,2024-07-18,Hillcrest,detached,161.0,5,2,1982.0,4,470.0,0,3.0,standard,464.0
+1265,2024-07-19,Northfield,semi-detached,111.0,3,2,2015.0,4,220.0,1,7.6,standard,253.0
+1266,2024-07-19,Millbrook,flat,72.0,1,1,1969.0,2,0.0,0,2.4,standard,153.0
+1267,2024-07-19,Northfield,flat,88.0,3,2,2016.0,4,0.0,0,6.7,standard,211.0
+1268,2024-07-23,Old Town,terraced,52.0,2,1,1947.0,4,30.0,1,0.3,standard,198.0
+1269,2024-07-23,Millbrook,detached,174.0,5,3,1995.0,4,400.0,1,2.5,standard,424.0
+1270,2024-07-23,Hillcrest,detached,174.0,6,2,1981.0,2,510.0,1,3.8,standard,532.0
+1271,2024-07-24,Northfield,semi-detached,126.0,4,2,2015.0,4,350.0,1,5.4,standard,370.0
+1272,2024-07-24,Old Town,terraced,87.0,2,1,1889.0,3,60.0,1,0.9,standard,349.0
+1273,2024-07-25,Riverside,detached,187.0,6,3,1968.0,3,570.0,1,1.4,standard,673.0
+1274,2024-07-25,Eastgate,flat,62.0,3,2,1995.0,3,0.0,0,4.7,standard,127.0
+1275,2024-07-26,Hillcrest,terraced,169.0,5,3,1987.0,3,360.0,0,2.9,standard,493.0
+1276,2024-07-26,Hillcrest,semi-detached,115.0,4,2,1984.0,3,320.0,1,3.9,standard,338.0
+1277,2024-07-26,Old Town,terraced,71.0,3,1,1908.0,3,60.0,0,1.2,standard,303.0
+1278,2024-07-26,Millbrook,terraced,102.0,3,2,1973.0,4,240.0,0,3.7,standard,242.0
+1279,2024-07-27,Old Town,flat,61.0,3,2,1927.0,3,0.0,0,1.2,standard,192.0
+1280,2024-07-27,Northfield,detached,148.0,4,2,2013.0,3,710.0,1,5.2,standard,547.0
+1281,2024-07-29,Eastgate,flat,60.0,1,1,1989.0,4,0.0,0,5.6,auction,114.0
+1282,2024-07-29,Hillcrest,detached,240.0,6,3,1980.0,3,780.0,1,3.5,standard,783.0
+1283,2024-07-29,Millbrook,detached,120.0,3,2,1942.0,3,360.0,1,2.2,standard,275.0
+1284,2024-07-30,Hillcrest,semi-detached,146.0,4,2,1955.0,3,610.0,1,4.0,auction,406.0
+1285,2024-07-30,Millbrook,semi-detached,98.0,3,2,1961.0,3,250.0,1,2.7,standard,216.0
+1286,2024-07-31,Northfield,terraced,76.0,2,2,2015.0,5,,1,7.5,standard,218.0
+1287,2024-07-31,Hillcrest,detached,175.0,5,2,1961.0,3,400.0,1,4.6,standard,406.0
+1288,2024-08-01,Hillcrest,semi-detached,188.0,6,4,2005.0,4,380.0,1,4.9,standard,556.0
+1289,2024-08-01,Northfield,detached,188.0,7,3,2009.0,4,1080.0,1,8.7,standard,508.0
+1290,2024-08-02,Northfield,terraced,108.0,4,2,2007.0,3,280.0,0,5.7,standard,294.0
+1291,2024-08-02,Hillcrest,detached,155.0,5,2,1999.0,1,880.0,1,3.8,standard,517.0
+1292,2024-08-03,Old Town,terraced,58.0,1,2,1884.0,4,40.0,1,1.2,auction,248.0
+1293,2024-08-03,Riverside,terraced,119.0,4,2,2011.0,2,160.0,0,3.0,standard,362.0
+1294,2024-08-03,Hillcrest,detached,189.0,7,2,1973.0,2,1110.0,0,3.9,auction,554.0
+1295,2024-08-03,Millbrook,terraced,70.0,2,1,1973.0,2,,0,2.8,standard,153.0
+1296,2024-08-03,Eastgate,flat,65.0,3,1,1965.0,3,0.0,0,6.0,standard,118.0
+1297,2024-08-04,Old Town,terraced,81.0,3,1,1909.0,4,,0,0.7,standard,370.0
+1298,2024-08-04,Northfield,detached,134.0,4,3,2022.0,4,370.0,1,8.4,standard,457.0
+1299,2024-08-04,Millbrook,terraced,76.0,3,1,1992.0,4,90.0,0,4.5,standard,172.0
+1300,2024-08-05,Millbrook,flat,75.0,2,1,1964.0,2,0.0,0,3.3,standard,161.0
+1301,2024-08-05,Riverside,terraced,172.0,6,3,2001.0,3,230.0,0,1.7,standard,798.0
+1302,2024-08-05,Northfield,semi-detached,157.0,4,2,2019.0,4,330.0,1,7.5,standard,482.0
+1303,2024-08-06,Eastgate,detached,130.0,3,1,1962.0,3,780.0,0,3.8,auction,199.0
+1304,2024-08-06,Old Town,detached,127.0,4,2,1935.0,4,400.0,1,0.7,standard,530.0
+1305,2024-08-07,Old Town,terraced,90.0,4,3,1949.0,1,60.0,0,0.6,standard,277.0
+1306,2024-08-07,Northfield,terraced,83.0,3,1,2015.0,4,150.0,0,8.0,standard,272.0
+1307,2024-08-08,Old Town,semi-detached,105.0,3,1,1941.0,3,180.0,1,0.9,standard,417.0
+1308,2024-08-08,Hillcrest,terraced,154.0,6,3,1968.0,3,170.0,0,3.2,standard,407.0
+1309,2024-08-09,Northfield,flat,87.0,2,1,2011.0,4,0.0,1,8.9,standard,244.0
+1310,2024-08-09,Hillcrest,flat,119.0,3,1,1956.0,3,0.0,0,4.6,standard,236.0
+1311,2024-08-09,Millbrook,terraced,92.0,3,1,1984.0,3,180.0,0,4.1,standard,205.0
+1312,2024-08-10,Hillcrest,flat,102.0,2,1,1999.0,4,0.0,0,4.5,standard,265.0
+1313,2024-08-10,Old Town,terraced,48.0,1,1,1938.0,2,50.0,0,0.5,standard,174.0
+1314,2024-08-10,Hillcrest,semi-detached,114.0,4,1,2007.0,4,250.0,1,4.4,standard,409.0
+1315,2024-08-10,Millbrook,detached,116.0,3,2,1979.0,3,590.0,1,2.4,standard,312.0
+1316,2024-08-11,Millbrook,terraced,84.0,3,1,1948.0,3,200.0,0,3.3,standard,185.0
+1317,2024-08-11,Old Town,semi-detached,110.0,3,2,1943.0,3,160.0,1,0.6,standard,409.0
+1318,2024-08-12,Riverside,detached,168.0,5,2,1981.0,2,1010.0,1,2.2,standard,592.0
+1319,2024-08-13,Northfield,detached,127.0,4,2,2009.0,5,350.0,1,6.1,standard,411.0
+1320,2024-08-13,Old Town,flat,66.0,2,1,1911.0,3,0.0,0,0.7,standard,227.0
+1321,2024-08-13,Hillcrest,terraced,96.0,2,1,1960.0,5,260.0,0,4.8,standard,251.0
+1322,2024-08-13,Old Town,flat,40.0,1,1,1936.0,3,0.0,1,1.4,standard,144.0
+1323,2024-08-13,Millbrook,terraced,121.0,5,2,1990.0,3,210.0,0,3.3,standard,308.0
+1324,2024-08-14,Eastgate,semi-detached,136.0,4,2,1957.0,5,490.0,1,3.2,auction,277.0
+1325,2024-08-14,Riverside,detached,264.0,7,3,1949.0,3,810.0,0,2.5,standard,1091.0
+1326,2024-08-14,Eastgate,flat,59.0,3,2,1973.0,3,0.0,0,3.2,standard,121.0
+1327,2024-08-14,Millbrook,semi-detached,89.0,3,2,1965.0,4,130.0,1,3.0,standard,232.0
+1328,2024-08-14,Northfield,terraced,129.0,5,2,2006.0,2,140.0,0,7.8,standard,252.0
+1329,2024-08-15,Hillcrest,detached,148.0,5,2,2000.0,3,600.0,1,4.2,standard,475.0
+1330,2024-08-15,Millbrook,terraced,146.0,5,2,1969.0,5,190.0,1,4.1,standard,382.0
+1331,2024-08-15,Millbrook,semi-detached,135.0,5,2,1941.0,3,450.0,1,3.1,standard,285.0
+1332,2024-08-15,Eastgate,semi-detached,99.0,3,1,1960.0,4,210.0,1,4.2,standard,201.0
+1333,2024-08-16,Millbrook,semi-detached,124.0,3,1,1953.0,3,330.0,1,2.7,standard,238.0
+1334,2024-08-16,Old Town,flat,52.0,2,1,1888.0,4,0.0,0,0.8,standard,205.0
+1335,2024-08-16,Eastgate,flat,81.0,2,1,1989.0,3,0.0,0,5.2,standard,113.0
+1336,2024-08-16,Hillcrest,detached,175.0,5,3,1997.0,3,910.0,1,3.8,standard,473.0
+1337,2024-08-17,Hillcrest,semi-detached,98.0,2,1,1961.0,2,360.0,0,3.7,standard,268.0
+1338,2024-08-19,Old Town,flat,58.0,2,1,1938.0,4,0.0,0,0.9,standard,240.0
+1339,2024-08-19,Millbrook,terraced,936.0,2,1,1987.0,5,190.0,0,2.8,standard,184.0
+1340,2024-08-20,Riverside,flat,156.0,6,2,2011.0,2,0.0,0,1.4,standard,563.0
+1341,2024-08-20,Hillcrest,detached,205.0,7,2,2001.0,3,,0,5.0,standard,711.0
+1342,2024-08-21,Eastgate,semi-detached,98.0,3,1,1960.0,2,310.0,0,4.4,standard,155.0
+1343,2024-08-22,Northfield,semi-detached,155.0,5,2,2017.0,4,,1,5.6,standard,570.0
+1344,2024-08-22,Northfield,detached,176.0,6,2,2009.0,3,890.0,1,6.6,standard,461.0
+1345,2024-08-22,Northfield,semi-detached,138.0,3,1,2020.0,5,300.0,0,6.0,standard,436.0
+1346,2024-08-23,Riverside,flat,87.0,3,1,1939.0,2,0.0,0,2.9,standard,255.0
+1347,2024-08-23,Northfield,terraced,137.0,5,2,2021.0,4,190.0,1,5.4,standard,364.0
+1348,2024-08-23,Hillcrest,detached,247.0,7,3,1970.0,2,1290.0,0,3.6,standard,719.0
+1349,2024-08-24,Hillcrest,semi-detached,156.0,4,2,,3,560.0,0,3.3,standard,411.0
+1350,2024-08-24,Riverside,semi-detached,100.0,4,2,1949.0,2,320.0,1,2.6,standard,321.0
+1351,2024-08-24,Eastgate,terraced,82.0,2,1,1995.0,3,200.0,1,5.4,standard,166.0
+1352,2024-08-25,Eastgate,flat,47.0,1,1,1982.0,3,0.0,0,5.7,standard,88.0
+1353,2024-08-25,Northfield,terraced,87.0,2,1,2015.0,4,150.0,1,7.0,standard,254.0
+1354,2024-08-26,Riverside,detached,165.0,5,1,2010.0,3,740.0,1,2.5,standard,862.0
+1355,2024-08-26,Northfield,semi-detached,147.0,4,1,2019.0,5,290.0,1,6.0,standard,448.0
+1356,2024-08-27,Eastgate,flat,53.0,2,1,1986.0,4,0.0,0,4.9,standard,103.0
+1357,2024-08-27,Millbrook,terraced,100.0,3,1,1977.0,4,180.0,0,3.6,standard,238.0
+1358,2024-08-27,Eastgate,semi-detached,76.0,1,1,1966.0,3,140.0,1,3.7,standard,177.0
+1359,2024-08-27,Northfield,detached,184.0,6,3,2019.0,5,820.0,1,8.6,standard,626.0
+1360,2024-08-28,Hillcrest,detached,184.0,6,2,1987.0,2,990.0,1,4.0,standard,579.0
+1361,2024-08-28,Hillcrest,detached,188.0,6,3,2007.0,1,,1,3.9,standard,634.0
+1362,2024-08-29,Hillcrest,terraced,91.0,4,2,1992.0,4,250.0,0,4.9,standard,303.0
+1363,2024-08-30,Hillcrest,semi-detached,168.0,5,3,1962.0,3,560.0,1,4.4,standard,459.0
+1364,2024-08-30,Riverside,detached,186.0,5,2,1995.0,2,1080.0,1,2.2,standard,739.0
+1365,2024-08-30,Millbrook,terraced,91.0,4,1,1948.0,3,120.0,1,2.4,standard,228.0
+1366,2024-09-01,Riverside,detached,246.0,7,3,1976.0,4,1060.0,1,1.8,standard,1119.0
+1367,2024-09-01,Hillcrest,semi-detached,198.0,6,3,1950.0,4,390.0,0,4.3,standard,409.0
+1368,2024-09-01,Northfield,detached,192.0,6,3,2022.0,4,530.0,1,7.4,standard,541.0
+1369,2024-09-02,Eastgate,terraced,75.0,3,2,1995.0,3,140.0,0,4.9,standard,172.0
+1370,2024-09-03,Hillcrest,semi-detached,100.0,3,1,,1,270.0,1,4.4,standard,227.0
+1371,2024-09-04,Eastgate,terraced,117.0,3,1,1988.0,2,280.0,0,4.0,standard,186.0
+1372,2024-09-05,Old Town,terraced,80.0,3,1,,4,60.0,0,0.4,standard,347.0
+1373,2024-09-05,Old Town,flat,75.0,3,2,1903.0,3,0.0,0,0.6,standard,256.0
+1374,2024-09-08,Northfield,semi-detached,154.0,5,2,2010.0,4,570.0,0,7.9,standard,377.0
+1375,2024-09-08,Northfield,flat,84.0,3,1,2010.0,3,0.0,0,5.1,standard,221.0
+1376,2024-09-08,Riverside,semi-detached,179.0,6,3,1924.0,4,680.0,1,1.3,standard,613.0
+1377,2024-09-09,Millbrook,flat,101.0,4,1,1984.0,4,0.0,0,3.6,standard,215.0
+1378,2024-09-09,Riverside,detached,145.0,5,2,2006.0,3,460.0,1,2.7,standard,661.0
+1379,2024-09-09,Northfield,semi-detached,136.0,3,1,2020.0,4,290.0,1,8.2,standard,326.0
+1380,2024-09-09,Millbrook,terraced,105.0,4,2,1996.0,4,170.0,1,4.0,standard,274.0
+1381,2024-09-10,Northfield,semi-detached,164.0,6,2,2019.0,4,620.0,1,6.8,standard,428.0
+1382,2024-09-10,Hillcrest,semi-detached,129.0,3,1,1953.0,4,490.0,0,4.5,standard,403.0
+1383,2024-09-10,Eastgate,flat,44.0,1,1,1983.0,4,0.0,0,3.5,standard,92.0
+1384,2024-09-10,Northfield,flat,92.0,3,2,2017.0,5,0.0,0,7.0,family transfer,99.0
+1385,2024-09-10,Riverside,detached,249.0,7,3,1968.0,5,1410.0,1,2.8,standard,1146.0
+1386,2024-09-11,Eastgate,semi-detached,75.0,3,2,1967.0,3,230.0,1,5.3,standard,145.0
+1387,2024-09-11,Old Town,semi-detached,76.0,2,1,1904.0,4,60.0,1,0.4,standard,342.0
+1388,2024-09-11,Eastgate,terraced,94.0,3,1,1960.0,2,,0,4.5,standard,141.0
+1389,2024-09-12,Old Town,semi-detached,86.0,4,2,1946.0,2,140.0,1,0.3,standard,340.0
+1390,2024-09-13,Eastgate,flat,60.0,2,1,1994.0,4,0.0,0,4.2,standard,104.0
+1391,2024-09-13,Northfield,terraced,129.0,3,1,2009.0,5,220.0,0,7.5,standard,430.0
+1392,2024-09-13,Hillcrest,semi-detached,188.0,5,3,1961.0,2,380.0,1,2.6,standard,453.0
+1393,2024-09-15,Millbrook,terraced,80.0,3,1,1973.0,2,100.0,1,2.3,standard,161.0
+1394,2024-09-15,Riverside,flat,104.0,3,2,1934.0,1,0.0,1,1.2,standard,244.0
+1395,2024-09-15,Millbrook,terraced,76.0,3,1,1995.0,3,170.0,1,4.1,standard,192.0
+1396,2024-09-15,Eastgate,flat,55.0,2,1,1970.0,1,0.0,0,4.1,family transfer,47.0
+1397,2024-09-17,Northfield,semi-detached,118.0,4,1,2018.0,5,300.0,1,8.4,standard,279.0
+1398,2024-09-17,Eastgate,terraced,106.0,3,1,1962.0,2,250.0,0,4.2,standard,174.0
+1399,2024-09-17,Eastgate,semi-detached,67.0,3,1,1990.0,3,130.0,1,4.0,standard,156.0
+1400,2024-09-17,Hillcrest,detached,244.0,7,3,1994.0,3,1480.0,1,3.5,standard,873.0
+1401,2024-09-17,Riverside,detached,146.0,5,2,1951.0,5,320.0,1,2.1,standard,635.0
+1402,2024-09-17,Hillcrest,detached,162.0,5,2,1977.0,3,870.0,1,3.9,standard,536.0
+1403,2024-09-17,Eastgate,semi-detached,112.0,4,2,,4,290.0,1,5.9,standard,258.0
+1404,2024-09-19,Northfield,terraced,118.0,5,2,2015.0,4,230.0,0,6.5,standard,338.0
+1405,2024-09-19,Northfield,detached,154.0,5,2,,4,500.0,1,8.5,standard,500.0
+1406,2024-09-19,Millbrook,terraced,88.0,2,2,1981.0,2,140.0,0,2.9,standard,238.0
+1407,2024-09-20,Northfield,detached,150.0,4,2,2022.0,4,710.0,0,8.1,auction,454.0
+1408,2024-09-22,Millbrook,detached,136.0,5,2,1997.0,3,,1,2.0,standard,446.0
+1409,2024-09-22,Hillcrest,detached,231.0,7,3,1972.0,3,810.0,1,3.1,standard,576.0
+1410,2024-09-22,Eastgate,semi-detached,102.0,4,2,1982.0,2,380.0,0,3.3,standard,187.0
+1411,2024-09-23,Hillcrest,detached,135.0,4,1,2002.0,3,710.0,0,4.8,standard,440.0
+1412,2024-09-24,Riverside,flat,73.0,2,1,1989.0,3,0.0,0,2.1,standard,247.0
+1413,2024-09-25,Hillcrest,terraced,155.0,6,2,1986.0,1,340.0,0,4.6,standard,321.0
+1414,2024-09-26,Hillcrest,semi-detached,206.0,6,3,1994.0,1,770.0,0,4.2,standard,406.0
+1415,2024-09-26,Riverside,semi-detached,169.0,5,2,2007.0,4,580.0,1,2.6,standard,717.0
+1416,2024-09-27,Eastgate,terraced,74.0,3,2,1969.0,3,180.0,0,4.1,standard,145.0
+1417,2024-09-27,Northfield,detached,144.0,5,2,2013.0,4,720.0,0,6.9,standard,417.0
+1418,2024-09-27,Millbrook,semi-detached,130.0,4,1,1991.0,3,240.0,1,3.8,standard,288.0
+1419,2024-09-27,Hillcrest,detached,263.0,7,3,1951.0,5,1420.0,1,4.9,standard,790.0
+1420,2024-09-28,Old Town,flat,80.0,3,1,1926.0,4,0.0,0,1.4,standard,352.0
+1421,2024-09-28,Millbrook,detached,135.0,5,2,1976.0,3,840.0,1,3.6,standard,323.0
+1422,2024-09-29,Millbrook,detached,173.0,5,2,1959.0,1,990.0,1,3.1,standard,350.0
+1423,2024-09-30,Eastgate,terraced,99.0,4,3,1995.0,4,190.0,0,4.8,standard,178.0
+1424,2024-09-30,Hillcrest,detached,273.0,7,3,1979.0,3,1270.0,0,3.7,standard,811.0
+1425,2024-09-30,Northfield,semi-detached,183.0,5,2,2015.0,4,470.0,1,5.7,standard,540.0
+1426,2024-09-30,Riverside,detached,284.0,7,3,2004.0,3,800.0,1,2.1,standard,1129.0
+1427,2024-09-30,Eastgate,flat,64.0,2,1,1964.0,2,0.0,0,3.3,standard,121.0
+1428,2024-10-01,Millbrook,detached,237.0,7,3,1950.0,2,1230.0,0,2.6,standard,498.0
+1429,2024-10-01,Millbrook,terraced,69.0,2,1,1983.0,5,170.0,1,3.7,auction,169.0
+1430,2024-10-03,Hillcrest,detached,237.0,7,3,1982.0,4,590.0,1,4.9,standard,654.0
+1431,2024-10-04,Northfield,terraced,88.0,3,2,2016.0,4,140.0,0,8.1,standard,224.0
+1432,2024-10-05,Hillcrest,detached,212.0,6,3,1957.0,2,,1,2.9,standard,575.0
+1433,2024-10-05,Riverside,detached,204.0,7,3,1947.0,1,740.0,1,1.5,standard,790.0
+1434,2024-10-06,Millbrook,terraced,106.0,4,2,1955.0,5,230.0,0,2.3,standard,305.0
+1435,2024-10-06,Eastgate,terraced,64.0,2,1,1976.0,4,70.0,0,5.9,standard,97.0
+1436,2024-10-07,Northfield,terraced,113.0,4,1,2007.0,5,150.0,0,6.9,standard,284.0
+1437,2024-10-07,Eastgate,detached,121.0,4,2,1976.0,2,370.0,1,3.3,standard,254.0
+1438,2024-10-07,Old Town,flat,63.0,3,2,1904.0,3,0.0,0,1.1,standard,250.0
+1439,2024-10-07,Riverside,detached,173.0,7,3,1925.0,3,,1,2.2,standard,614.0
+1440,2024-10-09,Riverside,detached,230.0,7,3,1956.0,2,,0,1.3,standard,762.0
+1441,2024-10-10,Millbrook,terraced,93.0,2,1,1985.0,2,,0,2.3,standard,217.0
+1442,2024-10-11,Eastgate,terraced,145.0,4,2,1985.0,4,380.0,1,4.7,standard,305.0
+1443,2024-10-12,Riverside,detached,166.0,5,3,2014.0,4,510.0,1,1.5,standard,780.0
+1444,2024-10-12,Eastgate,flat,84.0,4,2,1957.0,4,0.0,0,4.4,standard,158.0
+1445,2024-10-12,Old Town,flat,108.0,2,1,1893.0,1,0.0,0,0.6,standard,290.0
+1446,2024-10-12,Hillcrest,flat,93.0,3,2,1987.0,3,0.0,0,3.5,standard,240.0
+1447,2024-10-12,Eastgate,terraced,111.0,3,2,1966.0,2,150.0,0,5.0,standard,170.0
+1448,2024-10-13,Riverside,detached,174.0,6,2,2000.0,3,780.0,1,2.4,standard,634.0
+1449,2024-10-13,Eastgate,semi-detached,75.0,2,1,1994.0,2,240.0,0,4.5,standard,132.0
+1450,2024-10-14,Millbrook,terraced,143.0,5,3,1942.0,4,390.0,0,3.0,standard,357.0
+1451,2024-10-15,Eastgate,terraced,68.0,3,2,1976.0,3,150.0,0,5.2,standard,154.0
+1452,2024-10-16,Hillcrest,detached,195.0,6,3,1968.0,5,760.0,0,2.7,standard,648.0
+1453,2024-10-17,Millbrook,semi-detached,135.0,4,2,1993.0,3,310.0,1,3.9,standard,273.0
+1454,2024-10-18,Old Town,terraced,82.0,3,1,1923.0,5,40.0,1,1.1,standard,351.0
+1455,2024-10-18,Hillcrest,detached,249.0,7,3,,3,550.0,1,3.7,standard,672.0
+1456,2024-10-19,Northfield,semi-detached,95.0,3,2,2019.0,5,320.0,1,6.0,standard,334.0
+1457,2024-10-19,Old Town,semi-detached,57.0,2,1,1948.0,3,60.0,1,0.5,standard,232.0
+1458,2024-10-21,Hillcrest,detached,223.0,7,3,1995.0,4,760.0,1,3.7,standard,624.0
+1459,2024-10-21,Millbrook,semi-detached,88.0,3,2,1993.0,2,130.0,1,4.4,standard,196.0
+1460,2024-10-21,Northfield,detached,282.0,7,3,2019.0,4,1070.0,1,6.8,standard,860.0
+1461,2024-10-21,Millbrook,terraced,84.0,3,2,1940.0,2,220.0,0,2.9,standard,204.0
+1462,2024-10-22,Eastgate,terraced,92.0,2,1,1968.0,4,110.0,0,5.8,standard,140.0
+1463,2024-10-23,Hillcrest,semi-detached,139.0,5,3,1986.0,3,240.0,1,3.3,standard,368.0
+1464,2024-10-24,Riverside,detached,145.0,4,2,1950.0,2,550.0,1,2.6,auction,477.0
+1465,2024-10-24,Millbrook,semi-detached,101.0,2,1,1970.0,4,,0,3.1,standard,249.0
+1466,2024-10-24,Hillcrest,detached,221.0,7,4,1987.0,4,1310.0,0,3.2,standard,661.0
+1467,2024-10-24,Northfield,terraced,127.0,4,2,2022.0,4,170.0,0,6.3,standard,279.0
+1468,2024-10-25,Hillcrest,semi-detached,128.0,5,2,1995.0,3,,1,4.7,standard,356.0
+1469,2024-10-25,Millbrook,flat,100.0,4,2,1950.0,4,0.0,0,3.3,standard,193.0
+1470,2024-10-25,Millbrook,semi-detached,93.0,3,2,1969.0,4,340.0,1,2.5,standard,239.0
+1471,2024-10-26,Hillcrest,detached,217.0,7,2,1971.0,5,,0,3.2,standard,669.0
+1472,2024-10-26,Northfield,terraced,127.0,4,2,2018.0,5,130.0,0,8.1,standard,350.0
+1473,2024-10-26,Millbrook,terraced,136.0,4,2,1947.0,3,360.0,0,4.1,standard,238.0
+1474,2024-10-27,Hillcrest,semi-detached,150.0,6,3,1983.0,4,250.0,1,2.6,standard,438.0
+1475,2024-10-27,Old Town,flat,59.0,2,1,1938.0,5,0.0,0,0.3,standard,256.0
+1476,2024-10-30,Northfield,terraced,122.0,4,2,2024.0,4,150.0,0,8.4,standard,298.0
+1477,2024-10-30,Northfield,semi-detached,164.0,4,2,2022.0,4,550.0,1,6.1,standard,543.0
+1478,2024-10-31,Riverside,flat,135.0,6,3,1989.0,3,0.0,0,2.5,standard,410.0
+1479,2024-11-01,Old Town,terraced,83.0,3,2,1932.0,4,80.0,0,0.3,standard,302.0
+1480,2024-11-01,Eastgate,terraced,118.0,3,1,1974.0,4,160.0,0,4.5,standard,211.0
+1481,2024-11-02,Northfield,terraced,128.0,3,2,2015.0,4,150.0,0,7.6,standard,339.0
+1482,2024-11-03,Millbrook,terraced,130.0,3,1,1983.0,4,310.0,1,3.6,standard,316.0
+1483,2024-11-03,Riverside,detached,209.0,7,3,1956.0,4,1200.0,1,2.7,standard,935.0
+1484,2024-11-04,Eastgate,detached,97.0,3,1,1976.0,4,270.0,0,5.2,standard,163.0
+1485,2024-11-04,Hillcrest,semi-detached,185.0,5,3,1988.0,2,460.0,1,4.4,standard,455.0
+1486,2024-11-06,Northfield,semi-detached,118.0,4,2,2018.0,5,,1,8.5,standard,348.0
+1487,2024-11-07,Riverside,semi-detached,162.0,6,2,1988.0,4,480.0,0,2.4,standard,651.0
+1488,2024-11-08,Eastgate,flat,73.0,3,2,1989.0,2,0.0,0,5.7,standard,111.0
+1489,2024-11-08,Eastgate,terraced,87.0,3,1,1995.0,3,230.0,0,4.2,standard,177.0
+1490,2024-11-08,Riverside,detached,153.0,4,1,2012.0,2,,1,2.4,standard,541.0
+1491,2024-11-09,Old Town,flat,72.0,3,2,1946.0,3,0.0,0,1.1,auction,242.0
+1492,2024-11-10,Riverside,detached,237.0,7,3,1949.0,2,680.0,0,1.1,standard,674.0
+1493,2024-11-10,Northfield,detached,210.0,6,3,2018.0,4,1050.0,1,6.5,standard,653.0
+1494,2024-11-11,Northfield,terraced,133.0,4,2,2017.0,5,180.0,1,5.1,standard,461.0
+1495,2024-11-11,Millbrook,terraced,76.0,2,1,1940.0,4,170.0,1,3.3,standard,175.0
+1496,2024-11-12,Eastgate,semi-detached,129.0,5,2,1985.0,4,390.0,1,4.0,standard,228.0
+1497,2024-11-12,Hillcrest,detached,237.0,7,3,1980.0,2,,1,3.4,standard,632.0
+1498,2024-11-13,Old Town,terraced,77.0,2,1,1924.0,2,60.0,0,1.3,standard,239.0
+1499,2024-11-14,Eastgate,terraced,98.0,4,1,1984.0,3,,0,4.3,standard,159.0
+1500,2024-11-14,Millbrook,flat,107.0,3,1,1947.0,3,0.0,0,2.6,standard,161.0
+1501,2024-11-14,Millbrook,semi-detached,133.0,4,1,1991.0,2,280.0,0,3.3,standard,244.0
+1502,2024-11-15,Eastgate,semi-detached,77.0,3,1,1961.0,3,160.0,1,3.5,auction,162.0
+1503,2024-11-15,Northfield,terraced,130.0,3,1,2013.0,5,160.0,0,8.8,standard,367.0
+1504,2024-11-15,Old Town,flat,76.0,2,1,1888.0,4,0.0,0,0.6,standard,249.0
+1505,2024-11-17,Millbrook,semi-detached,107.0,4,2,1959.0,3,220.0,1,2.6,standard,280.0
+1506,2024-11-17,Hillcrest,flat,91.0,3,1,1967.0,4,0.0,0,4.4,standard,240.0
+1507,2024-11-18,Old Town,flat,47.0,1,1,1897.0,5,0.0,0,1.0,standard,212.0
+1508,2024-11-18,Riverside,terraced,78.0,2,1,,3,90.0,1,2.3,standard,243.0
+1509,2024-11-19,Hillcrest,semi-detached,170.0,5,2,1967.0,2,280.0,1,3.1,standard,494.0
+1510,2024-11-19,Northfield,terraced,95.0,3,1,,5,140.0,0,8.6,standard,261.0
+1511,2024-11-19,Eastgate,flat,72.0,1,1,1960.0,3,0.0,0,3.2,standard,111.0
+1512,2024-11-20,Hillcrest,detached,175.0,6,2,1961.0,2,540.0,1,3.6,standard,428.0
+1513,2024-11-21,Riverside,terraced,118.0,4,2,1999.0,2,180.0,1,2.8,standard,433.0
+1514,2024-11-22,Hillcrest,detached,266.0,7,2,2009.0,3,1310.0,1,4.4,auction,770.0
+1515,2024-11-22,Riverside,detached,211.0,7,4,1925.0,2,910.0,1,1.2,standard,791.0
+1516,2024-11-24,Old Town,terraced,90.0,3,2,1889.0,4,80.0,0,1.1,standard,356.0
+1517,2024-11-24,Millbrook,flat,115.0,3,1,,4,0.0,0,2.9,standard,275.0
+1518,2024-11-25,Eastgate,terraced,108.0,4,1,1959.0,3,120.0,0,3.9,standard,155.0
+1519,2024-11-25,Riverside,semi-detached,184.0,5,2,1962.0,3,540.0,1,1.4,standard,609.0
+1520,2024-11-26,Old Town,terraced,88.0,2,1,,4,120.0,0,0.4,standard,396.0
+1521,2024-11-26,Old Town,flat,78.0,2,2,1930.0,3,0.0,0,1.4,standard,279.0
+1522,2024-11-26,Riverside,semi-detached,133.0,5,3,1938.0,2,290.0,1,1.3,standard,434.0
+1523,2024-11-28,Hillcrest,terraced,103.0,3,1,1955.0,5,190.0,0,3.6,standard,285.0
+1524,2024-11-28,Northfield,semi-detached,87.0,4,2,2019.0,5,260.0,1,5.5,standard,312.0
+1525,2024-11-29,Old Town,terraced,102.0,4,3,1939.0,3,110.0,0,0.6,standard,347.0
+1526,2024-11-29,Hillcrest,terraced,141.0,5,2,1952.0,2,160.0,1,4.3,standard,397.0
+1527,2024-11-30,Millbrook,semi-detached,122.0,4,2,1980.0,5,270.0,1,4.4,standard,320.0
+1528,2024-12-01,Riverside,terraced,183.0,6,3,1967.0,5,250.0,0,1.8,standard,769.0
+1529,2024-12-02,Millbrook,terraced,136.0,4,1,1979.0,3,190.0,0,2.4,standard,265.0
+1530,2024-12-02,Hillcrest,detached,244.0,7,3,2009.0,4,770.0,1,3.9,standard,829.0
+1531,2024-12-03,Riverside,detached,176.0,6,2,1946.0,4,890.0,1,3.0,standard,733.0
+1532,2024-12-04,Eastgate,flat,77.0,2,1,1975.0,3,0.0,0,3.2,standard,157.0
+1533,2024-12-04,Eastgate,semi-detached,77.0,2,1,1968.0,1,160.0,1,6.0,standard,130.0
+1534,2024-12-05,Millbrook,semi-detached,116.0,5,2,1961.0,3,320.0,1,2.5,standard,287.0
+1535,2024-12-05,Hillcrest,semi-detached,207.0,7,3,1970.0,3,490.0,1,4.3,auction,523.0
+1536,2024-12-05,Hillcrest,semi-detached,119.0,4,2,1955.0,5,330.0,1,3.4,standard,378.0
+1537,2024-12-06,Millbrook,semi-detached,140.0,5,2,1970.0,3,250.0,1,3.5,standard,341.0
+1538,2024-12-06,Old Town,flat,60.0,2,1,1889.0,3,0.0,0,0.7,standard,199.0
+1539,2024-12-06,Riverside,flat,87.0,3,2,2004.0,4,0.0,0,1.5,standard,314.0
+1540,2024-12-07,Northfield,terraced,129.0,4,2,2011.0,3,260.0,0,8.1,standard,312.0
+1541,2024-12-07,Riverside,semi-detached,191.0,6,3,1948.0,3,580.0,1,1.9,standard,694.0
+1542,2024-12-07,Northfield,detached,253.0,7,3,2019.0,4,1450.0,0,6.2,standard,805.0
+1543,2024-12-07,Riverside,terraced,143.0,5,2,1988.0,3,350.0,0,2.9,standard,479.0
+1544,2024-12-08,Eastgate,semi-detached,91.0,1,1,1978.0,5,260.0,1,4.3,standard,231.0
+1545,2024-12-08,Hillcrest,semi-detached,174.0,5,3,1996.0,5,450.0,1,4.7,standard,622.0
+1546,2024-12-08,Eastgate,terraced,70.0,2,1,1960.0,3,80.0,1,3.6,standard,150.0
+1547,2024-12-09,Millbrook,semi-detached,100.0,3,1,2000.0,5,400.0,1,2.8,standard,285.0
+1548,2024-12-09,Northfield,flat,49.0,2,1,2016.0,5,0.0,0,5.2,standard,176.0
+1549,2024-12-09,Riverside,detached,256.0,7,3,1984.0,4,1480.0,0,2.7,standard,1091.0
+1550,2024-12-09,Northfield,semi-detached,135.0,4,3,,4,320.0,1,8.9,standard,317.0
+1551,2024-12-10,Hillcrest,detached,228.0,7,3,1955.0,3,1170.0,0,3.0,standard,660.0
+1552,2024-12-10,Riverside,semi-detached,200.0,5,2,1995.0,1,590.0,1,1.7,standard,769.0
+1553,2024-12-10,Old Town,flat,84.0,1,1,1939.0,3,0.0,0,1.2,standard,320.0
+1554,2024-12-10,Northfield,semi-detached,82.0,3,2,2013.0,4,140.0,0,9.0,standard,244.0
+1555,2024-12-10,Riverside,semi-detached,164.0,5,2,1934.0,2,420.0,1,2.0,standard,498.0
+1556,2024-12-11,Old Town,terraced,118.0,4,1,1880.0,1,140.0,0,0.6,standard,459.0
+1557,2024-12-11,Northfield,detached,182.0,5,2,2020.0,4,450.0,0,6.4,standard,514.0
+1558,2024-12-11,Eastgate,flat,67.0,1,1,1957.0,3,0.0,0,3.3,standard,100.0
+1559,2024-12-11,Old Town,flat,72.0,2,1,1936.0,3,0.0,0,1.5,standard,239.0
+1560,2024-12-12,Eastgate,terraced,122.0,2,1,1957.0,3,330.0,0,5.0,standard,227.0
+1561,2024-12-13,Riverside,detached,180.0,7,3,1994.0,3,440.0,1,2.7,standard,1072.0
+1562,2024-12-14,Northfield,flat,122.0,4,2,2011.0,3,0.0,0,6.3,standard,306.0
+1563,2024-12-16,Riverside,terraced,108.0,4,2,1955.0,3,120.0,0,1.3,standard,364.0
+1564,2024-12-16,Millbrook,terraced,86.0,3,1,1940.0,3,90.0,0,2.3,standard,177.0
+1565,2024-12-16,Hillcrest,detached,184.0,6,3,1970.0,2,,1,4.8,standard,503.0
+1566,2024-12-16,Eastgate,detached,78.0,2,1,1984.0,4,260.0,1,3.9,standard,181.0
+1567,2024-12-17,Hillcrest,semi-detached,186.0,6,3,1979.0,4,710.0,1,3.0,standard,513.0
+1568,2024-12-17,Eastgate,terraced,110.0,3,1,1984.0,2,170.0,1,5.4,standard,193.0
+1569,2024-12-17,Northfield,semi-detached,192.0,5,2,2010.0,4,340.0,1,7.9,standard,591.0
+1570,2024-12-17,Millbrook,flat,70.0,2,2,1993.0,4,0.0,0,2.3,standard,157.0
+1571,2024-12-17,Northfield,semi-detached,140.0,5,3,2020.0,4,560.0,1,8.1,standard,447.0
+1572,2024-12-18,Hillcrest,terraced,196.0,6,3,2006.0,4,410.0,0,4.3,standard,668.0
+1573,2024-12-19,Northfield,terraced,104.0,3,2,2006.0,3,240.0,0,8.5,standard,235.0
+1574,2024-12-19,Eastgate,terraced,55.0,2,1,1975.0,4,90.0,0,5.0,standard,118.0
+1575,2024-12-19,Hillcrest,semi-detached,228.0,7,3,1985.0,2,790.0,1,4.5,standard,545.0
+1576,2024-12-20,Millbrook,semi-detached,290.0,7,3,1969.0,5,1010.0,1,4.2,standard,720.0
+1577,2024-12-20,Northfield,semi-detached,123.0,5,3,2017.0,5,440.0,1,7.4,standard,387.0
+1578,2024-12-20,Riverside,flat,78.0,3,2,1947.0,4,0.0,0,2.7,standard,254.0
+1579,2024-12-20,Hillcrest,semi-detached,122.0,2,1,1986.0,2,260.0,1,3.4,standard,290.0
+1580,2024-12-20,Millbrook,flat,103.0,3,1,1989.0,3,0.0,0,2.3,standard,275.0
+1581,2024-12-21,Northfield,terraced,75.0,2,1,2016.0,4,100.0,0,7.8,standard,244.0
+1582,2024-12-21,Eastgate,detached,114.0,4,2,1980.0,4,370.0,1,4.8,standard,281.0
+1583,2024-12-21,Old Town,terraced,85.0,2,1,1923.0,3,40.0,0,1.0,standard,289.0
+1584,2024-12-22,Millbrook,terraced,100.0,4,2,1987.0,4,150.0,0,4.2,standard,268.0
+1585,2024-12-22,Riverside,semi-detached,128.0,4,2,1932.0,3,430.0,1,2.0,standard,471.0
+1586,2024-12-23,Millbrook,terraced,136.0,3,2,1941.0,3,360.0,0,3.0,standard,297.0
+1587,2024-12-23,Eastgate,flat,53.0,1,1,1986.0,4,0.0,0,3.6,standard,101.0
+1588,2024-12-24,Old Town,flat,64.0,2,1,1895.0,3,0.0,0,1.1,standard,262.0
+1589,2024-12-25,Eastgate,flat,51.0,1,1,1959.0,3,0.0,0,4.8,standard,82.0
+1590,2024-12-25,Riverside,detached,211.0,7,3,1923.0,1,490.0,0,1.9,standard,717.0
+1591,2024-12-25,Millbrook,flat,80.0,2,2,1950.0,3,0.0,1,2.8,standard,146.0
+1592,2024-12-25,Hillcrest,detached,233.0,7,3,1973.0,3,1060.0,1,3.2,standard,664.0
+1593,2024-12-25,Riverside,detached,191.0,5,2,2002.0,5,740.0,1,1.1,auction,980.0
+1594,2024-12-26,Old Town,terraced,112.0,4,2,1913.0,3,130.0,0,0.8,standard,403.0
+1595,2024-12-27,Northfield,terraced,148.0,4,2,2006.0,3,300.0,0,7.6,standard,323.0
+1596,2024-12-27,Eastgate,terraced,125.0,4,2,1969.0,3,210.0,0,4.9,standard,242.0
+1597,2024-12-29,Old Town,terraced,41.0,1,1,1886.0,3,20.0,0,0.8,standard,202.0
+1598,2024-12-29,Old Town,flat,53.0,1,1,1906.0,3,0.0,0,1.1,standard,240.0
+1599,2024-12-29,Eastgate,semi-detached,82.0,3,1,1966.0,4,120.0,0,3.2,standard,148.0
+1600,2024-12-30,Millbrook,terraced,123.0,4,1,1944.0,3,130.0,0,2.8,standard,212.0
