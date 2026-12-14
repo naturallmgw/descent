@@ -670,8 +670,19 @@ assert loop_sum(big) == sum(big) == int(arr.sum())
 t_loop, t_sum, t_np = best(loop_sum, big), best(sum, big), best(np.sum, arr)
 print(f"\nadding 1,000,000 numbers:")
 print(f"   Python loop   {t_loop:7.1f} ms")
-print(f"   sum()         {t_sum:7.1f} ms   {t_loop / t_sum:5.0f} times faster than the loop")
-print(f"   NumPy sum     {t_np:7.2f} ms   {t_loop / t_np:5.0f} times faster than the loop")
+print(f"   sum()         {t_sum:7.1f} ms   {t_loop / t_sum:5.1f}x as fast as the loop")
+print(f"   NumPy sum     {t_np:7.2f} ms   {t_loop / t_np:5.0f}x as fast as the loop")
+
+# sum() has a fast path for running totals that fit in a C long
+import struct
+long_bits = struct.calcsize("l") * 8
+small = [x % 1000 for x in big]
+t_loop_s, t_sum_s = best(loop_sum, small), best(sum, small)
+print(f"\na C long here is {long_bits} bits, up to {2**(long_bits - 1) - 1:,}; "
+      f"the total above is {sum(big):,}")
+print(f"the same with numbers below 1,000, whose total fits:")
+print(f"   Python loop   {t_loop_s:7.1f} ms")
+print(f"   sum()         {t_sum_s:7.1f} ms   {t_loop_s / t_sum_s:5.1f}x as fast as the loop")
 in_list = sys.getsizeof(big) + sum(sys.getsizeof(x) for x in big)
 print(f"\nmemory: the list and its int objects take {in_list:,} bytes; "
       f"the NumPy array's data takes {arr.nbytes:,}")
@@ -683,7 +694,7 @@ print(f"\nmemory: the list and its int objects take {in_list:,} bytes; "
 
 The loop over 1,000 numbers ran 6,007 instructions: six per number, `FOR_ITER`, `STORE_FAST`, `LOAD_FAST_LOAD_FAST`, `BINARY_OP`, `STORE_FAST` and `JUMP_BACKWARD`, plus a few to start and finish. The final `FOR_ITER` is the 1,001st, the one that found the iterator exhausted. `builtin_sum` ran 4 instructions in all, whatever the length of the list: load `sum`, load the list, call, return. The loop over the numbers still happens, but inside `sum`'s C code, where there is no dispatch and no value stack.
 
-The timings show what that is worth. `sum()` was several times faster than the loop, because each of its additions skips the bytecode, although it still works on separate integer objects, checking each one's type and creating a new result object. NumPy's sum was faster again, typically 50 to 100 times faster than the Python loop, because it adds raw 64-bit integers straight from one block of memory. The last line compares memory: the list and its integer objects take several times more space than the array's data, which is exactly 8 bytes per number. The exact speed-ups vary from one computer and browser to another, and WebAssembly runs everything somewhat slower than native code, but the order of magnitude does not change.
+The timings show what that is worth. On a 64-bit computer `sum()` is several times faster than the loop, because each of its additions skips the bytecode, although it still works on separate integer objects, checking each one's type. That speed comes from a fast path: while the running total fits in a C `long`, `sum()` adds plain machine integers and only makes one integer object at the end. In this browser a `long` is 32 bits, the total of a million numbers does not fit, and `sum()` falls back to the general path, creating a new integer object for every addition, so it is barely faster than the loop. The second comparison uses numbers below 1,000, whose total fits, and there `sum()` is several times faster again. The same happens on 64-bit Windows, where a C `long` is also 32 bits. It is a good example of why you measure: the speed of the same line can depend on the size of the numbers and on the machine. NumPy's sum was faster again, typically 50 to 100 times faster than the Python loop, because it adds raw 64-bit integers straight from one block of memory. The last line compares memory: the list and its integer objects take several times more space than the array's data, which is exactly 8 bytes per number. The exact speed-ups vary from one computer and browser to another, and WebAssembly runs everything somewhat slower than native code, but the order of magnitude does not change.
 
 <Run title="8. Project: profile a slow loop and make it seventy times faster">
 
@@ -789,9 +800,9 @@ The task is the assignment step of k-means from lesson L14: for each of 20,000 p
 
 **Read the bytecode.** One point cost 652 instructions. The most frequent are `BINARY_OP`, the subtractions, squarings and additions; `STORE_FAST` and the loads; and 72 `BINARY_SUBSCR`, the `p[i]` and `q[i]` indexing, two per coordinate. Every one of them is a trip around the evaluation loop.
 
-**Speed up.** Version 2 removes what it can while staying in pure Python. It drops the square root, since the nearest centroid by squared distance is the nearest by distance; inlines the distance so there is no call per pair; and loops with `zip` instead of indexing. That cut the instructions per point by about a fifth and the time by about the same, which is the pattern to expect: in pure Python, time is roughly proportional to the number of instructions. Version 3 hands the inner loops to C: `math.dist` computes a whole distance in C, and `min` with a `key` finds the smallest. Only about 81 instructions per point remain, mostly the `lambda` called once per centroid, and it ran several times faster than version 1.
+**Speed up.** Version 2 removes what it can while staying in pure Python. It drops the square root, since the nearest centroid by squared distance is the nearest by distance; inlines the distance so there is no call per pair; and loops with `zip` instead of indexing. That cut the instructions per point by about a fifth and the time by about the same, which is the pattern to expect: in pure Python, time is roughly proportional to the number of instructions. Version 3 hands the inner loops to C: `math.dist` computes a whole distance in C, and `min` with a `key` finds the smallest. Only about 81 instructions per point remain, mostly the `lambda` called once per centroid, and it ran two to four times faster than version 1.
 
-Version 4 is NumPy with broadcasting, as in the toolkit lessons: `X[:, None, :] - C[None, :, :]` subtracts every centroid from every point in one operation, producing an array of shape (20000, 8, 4), and `.sum(axis=2).argmin(axis=1)` finds each point's nearest centroid. About 4 instructions per point remain, all in NumPy's own Python wrappers, and the rest happens in C. It was around ten times faster than version 1, held back by the large temporary array and by summing along a short axis of length 4. Version 5 rewrites the maths so that the work becomes a matrix product: $\lVert x - c\rVert^2 = \lVert x\rVert^2 - 2\,x\cdot c + \lVert c\rVert^2$, and since $\lVert x\rVert^2$ is the same for every centroid it cannot change which one is nearest, so only $\lVert c\rVert^2 - 2\,x\cdot c$ is needed. `X @ C.T` computes all 160,000 dot products in one call. This is the same trick scikit-learn uses for k-means. It ran about seventy times faster than version 1, and every version gave exactly the same 20,000 labels. In the browser the absolute times are larger and the ratios a little different, but the order is the same.
+Version 4 is NumPy with broadcasting, as in the toolkit lessons: `X[:, None, :] - C[None, :, :]` subtracts every centroid from every point in one operation, producing an array of shape (20000, 8, 4), and `.sum(axis=2).argmin(axis=1)` finds each point's nearest centroid. About 4 instructions per point remain, all in NumPy's own Python wrappers, and the rest happens in C. It was ten to twenty times faster than version 1, held back by the large temporary array and by summing along a short axis of length 4. Version 5 rewrites the maths so that the work becomes a matrix product: $\lVert x - c\rVert^2 = \lVert x\rVert^2 - 2\,x\cdot c + \lVert c\rVert^2$, and since $\lVert x\rVert^2$ is the same for every centroid it cannot change which one is nearest, so only $\lVert c\rVert^2 - 2\,x\cdot c$ is needed. `X @ C.T` computes all 160,000 dot products in one call. This is the same trick scikit-learn uses for k-means. It ran seventy to ninety times faster than version 1, and every version gave exactly the same 20,000 labels. In the browser the absolute times are larger and the ratios a little different, but the order is the same.
 ## Check yourself
 
 <div class="quiz" data-q="insideCpython"></div>
