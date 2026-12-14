@@ -285,7 +285,7 @@ print("colorsys came from", short(colorsys.__file__))
 del sys.modules["colorsys"]
 sys.path.remove(str(work / "demo"))
 import colorsys
-print("without demo/ on the path it comes from", Path(colorsys.__file__).parent.name + "/colorsys.py")
+print("without demo/ on the path, it comes from the standard library:", str(work) not in colorsys.__file__)
 
 # 3. A package is a folder of modules with an __init__.py
 write("demo/units/__init__.py", '''
@@ -733,7 +733,10 @@ write(proj / "src/statkit/cli.py", '''
             elif args.command == "zscores":
                 for z in zscores(read_numbers(args.files)):
                     print(f"{z:.{args.digits}f}")
-        except (ValueError, OSError) as err:
+        except OSError as err:                       # a file that cannot be read
+            print(f"statkit: error: {err.filename}: {err.strerror}", file=sys.stderr)
+            return 1
+        except ValueError as err:                    # bad or too little data
             print(f"statkit: error: {err}", file=sys.stderr)
             return 1
         return 0
