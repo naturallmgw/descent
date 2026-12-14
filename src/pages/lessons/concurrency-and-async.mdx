@@ -1,0 +1,895 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Concurrency and async
+module: p14
+meta: About 75 minutes · Threads, processes, asyncio and the GIL · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Most programs spend their time either waiting or computing. A script that downloads a hundred files spends nearly all of it waiting for the network, and a script that tunes a model spends nearly all of it computing. Doing several things at once helps with both, but in different ways, and Python offers three tools for it: threads, processes and asyncio. This lesson explains how each one works, what the global interpreter lock really does, why shared data goes wrong and how to protect it. It ends with two projects: a downloader that fetches many files at once with limits, retries and timeouts, and a CPU-heavy job split into chunks for several workers.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Waiting together, computing side by side
+
+<Fig name="p14-concurrency" wide caption="<b>Left:</b> three downloads that each spend most of their time waiting. Done one after another, the waits add up. Done concurrently, they overlap, and the total is roughly the longest single wait. <b>Middle:</b> CPU-heavy work in two threads and in two processes. The threads share one interpreter and one global interpreter lock (GIL), so only one runs Python at a time and they take turns. The processes each have their own interpreter, so they run truly in parallel on two cores. <b>Right:</b> the asyncio event loop. It runs each ready task until the task reaches an <code>await</code>, then checks timers and network sockets, and wakes the tasks whose wait is over." />
+
+Three ideas carry this lesson:
+
+1. **Concurrency is not the same as parallelism.** Concurrency means having several tasks in progress at once, taking turns. Parallelism means several tasks literally running at the same instant, on different processor cores. A single waiter serving five tables is concurrent; five waiters are parallel.
+2. **Whether you are waiting or computing decides the tool.** Work that mostly waits for a network, a disk or a database is **I/O-bound**, and threads or asyncio speed it up by overlapping the waits. Work that keeps the processor busy is **CPU-bound**, and in standard Python only separate processes, or libraries such as NumPy that work outside the interpreter, make it faster.
+3. **Shared data is where it goes wrong.** As soon as two flows of work can interleave, a read, a change and a write that looked like one step can be split apart, and updates get lost. Locks, queues, or simply not sharing are the cures.
+
+## <span class="sec-tag">The theory</span>Threads, processes, the GIL and asyncio
+
+### Concurrency and parallelism
+
+A program written as a list of steps, run one after another, is **sequential**. That is how every program in this course has worked so far, and it is the easiest kind to reason about: when a line runs, every line before it has finished.
+
+It is also wasteful when steps involve waiting. Fetching a file from a server can take half a second, and almost all of that is the request travelling across the network and the server preparing an answer. During that time your processor has nothing to do. Ten downloads one after another take five seconds, nearly all of it idle.
+
+**Concurrency** is structuring a program so that several tasks can be in progress at once: while one task waits, another gets on with its work. It is about dealing with many things. **Parallelism** is about doing many things at the same instant, which needs more than one processor core. Concurrency is possible on one core, by switching between tasks, and it is the more general idea: a concurrent program can run in parallel if the hardware allows it, but it does not have to.
+
+### I/O-bound and CPU-bound work
+
+The first question to ask about any slow program is what it is spending its time on.
+
+| Kind of work | Limited by | Examples | What speeds it up |
+|---|---|---|---|
+| **I/O-bound** | waiting for input and output | downloading files, calling a web API, querying a database, reading many small files | overlapping the waits: asyncio or threads |
+| **CPU-bound** | how fast the processor computes | pure-Python loops, parsing, feature engineering in Python, cross-validating many models | more cores: processes, or code that runs outside the interpreter |
+| **Memory-bound** | moving data to and from memory | large array operations | better data layout, fewer passes over the data |
+
+A quick way to tell: watch the CPU use while the program runs. Near 100% of one core means CPU-bound; near 0% while the program is clearly busy means it is waiting.
+
+### Processes and threads
+
+The operating system runs programs as **processes**. Each process has its own private memory: its own variables, its own copy of the Python interpreter, its own open files. One process cannot read another's variables. They can only exchange data by sending it through a channel the operating system provides, such as a pipe or a block of shared memory.
+
+Inside a process there are one or more **threads**. A thread is one flow of execution: a position in the code and a stack of function calls. All threads of a process share its memory, so they can all read and change the same objects. That makes threads cheap to create and easy to share data between, and it is also exactly what makes them dangerous.
+
+The operating system's **scheduler** decides which threads run on which cores. It is **pre-emptive**: it can pause a thread at almost any moment, often every few milliseconds, to give another a turn. Switching from one thread to another, a **context switch**, saves one thread's registers and restores another's, and costs a few microseconds. Because a thread can be paused anywhere, a programmer cannot know which interleaving of two threads will actually happen, and it can be different on every run.
+
+### The global interpreter lock
+
+The standard Python interpreter, CPython, has one rule that shapes everything else: in a normal build, only one thread can execute Python bytecode at a time. The rule is enforced by a single lock, the **global interpreter lock** or **GIL**. A thread must hold the GIL to run Python code, and the interpreter makes the running thread hand it over regularly so that others get a turn. The interval is set by `sys.setswitchinterval`, and the default is 5 milliseconds:
+
+```python
+>>> import sys
+>>> sys.getswitchinterval()
+0.005
+```
+
+The GIL exists because CPython manages memory with **reference counts**: every object counts how many names and containers refer to it, and is freed when the count reaches zero. Those counts change constantly, on almost every line. If two threads changed one count at the same moment, an increment could be lost and an object freed while still in use, crashing the program. A single lock around the whole interpreter is the simplest way to make that impossible, and it also makes single-threaded code fast, because nothing else needs locking.
+
+What the GIL means in practice:
+
+- **Threads do not make pure-Python computing faster.** Four threads counting primes take turns on one core, so they take as long as one thread, and a little longer because of the switching. You will see this in the real output below.
+- **Threads do help with waiting.** A thread that starts a blocking operation, such as reading from a socket, a file or `time.sleep`, releases the GIL first and takes it back afterwards, so other threads run while it waits.
+- **Threads help with NumPy and other native code.** Libraries written in C, C++ or Rust can release the GIL while they work on their own data. A big NumPy matrix multiplication or a scikit-learn model fit in compiled code can run on several cores even from Python threads, and NumPy's linear algebra often uses several threads by itself.
+- **The GIL does not make your code thread-safe.** It protects the interpreter's own data, such as reference counts, not yours. A switch can happen between any two bytecode instructions, and `count += 1` is four of them, as cell 5 shows.
+
+Since Python 3.13 there is a second build of CPython without the GIL, called **free-threaded** Python, from PEP 703. It was experimental in 3.13 and became officially supported, though still optional, in 3.14. It is installed as a separate interpreter, usually named `python3.14t`, and `sys._is_gil_enabled()` reports which mode you are in. In that build threads can run Python code on several cores at once. The price is that single-threaded code runs somewhat slower, and every extension module has to be updated to work safely without the GIL, so it is still something you opt into. The ordinary build, with the GIL, remains the default.
+
+<Callout kind="core" title="Under the hood">
+
+The switching works through a flag called the **eval breaker**. The interpreter's main loop, which runs one bytecode instruction after another, checks this flag at certain points, such as the end of a loop iteration or the start of a function call. A thread waiting for the GIL waits for up to the switch interval and then sets the flag. The running thread notices it at its next check, releases the GIL and lets the waiting thread take it. So a switch never happens in the middle of one bytecode instruction, but it can happen between any two. That is why a single instruction such as appending to a list behaves as if it were atomic, while `count += 1`, which loads, adds and stores in separate instructions, does not.
+
+</Callout>
+
+### Race conditions and locks
+
+A **race condition** is a bug whose result depends on the timing of two flows of work. The classic one is a **lost update**. Two threads each want to add 1 to a shared counter, and adding 1 takes three steps: read the value, add 1, write it back.
+
+| Step | Thread A | Thread B | count |
+|---|---|---|---|
+| 1 | reads 5 | | 5 |
+| 2 | | reads 5 | 5 |
+| 3 | writes 6 | | 6 |
+| 4 | | writes 6 | 6 |
+
+Two increments happened and the counter went up by one. The code that touches the shared value is called a **critical section**, and the fix is to make sure only one thread is inside it at a time. That is what a **lock**, or **mutex** (mutual exclusion), does. A thread calls `acquire()`; if another thread already holds the lock, it waits. When it leaves the critical section it calls `release()`. In Python you almost always write `with lock:`, which releases the lock even if an exception is raised.
+
+The program below makes the race easy to see. `time.sleep(0)` releases the GIL between the read and the write, so another thread nearly always runs in that gap. Without the sleep the race still exists but shows up only rarely, which is worse: a bug that appears once in a thousand runs is much harder to find. Threads cannot start in this page, because the Python here runs inside a single browser thread, so this one is for your own computer. The output is from a real run on a computer with 4 cores:
+
+```python
+import threading, time
+
+count = 0
+
+def add_many(n):
+    global count
+    for _ in range(n):
+        seen = count
+        time.sleep(0)              # gives up the GIL: another thread may run here
+        count = seen + 1
+
+threads = [threading.Thread(target=add_many, args=(1000,)) for _ in range(4)]
+for t in threads: t.start()
+for t in threads: t.join()        # wait for all of them to finish
+print("without a lock:", count, "(expected 4000)")
+
+count = 0
+lock = threading.Lock()
+
+def add_many_safely(n):
+    global count
+    for _ in range(n):
+        with lock:
+            seen = count
+            time.sleep(0)
+            count = seen + 1
+
+threads = [threading.Thread(target=add_many_safely, args=(1000,)) for _ in range(4)]
+for t in threads: t.start()
+for t in threads: t.join()
+print("with a lock:   ", count)
+```
+
+```text
+without a lock: 1001 (expected 4000)
+with a lock:    4000
+```
+
+Three quarters of the updates were lost. Run it again and the number changes (our second run gave 1004), which is the mark of a race condition.
+
+Locks bring their own danger. A **deadlock** happens when two threads each hold a lock the other needs: A holds lock 1 and waits for lock 2, B holds lock 2 and waits for lock 1, and both wait for ever. The standard cure is a **lock ordering**: every thread that needs several locks takes them in the same order. Exercise 2 builds a deadlock and fixes it this way. Holding a lock also makes every other thread that needs it wait, so keep critical sections short.
+
+The `threading` module has a few other tools built on the same idea:
+
+| Tool | What it does |
+|---|---|
+| `Lock` | one holder at a time |
+| `RLock` | a lock the same thread can take again without deadlocking itself |
+| `Semaphore(n)` | up to n holders at a time, for example at most 4 open connections |
+| `Event` | one thread sets a flag, others wait until it is set |
+| `Condition` | wait until some condition on shared data becomes true |
+| `queue.Queue` | a thread-safe queue: the safest way to hand data between threads |
+
+A queue avoids most locking problems by not sharing data at all: one thread puts an item in, another takes it out, and the queue does the locking internally. The **producer–consumer** pattern built on it appears in cell 6 and in exercise 3.
+
+### Threads and thread pools
+
+Starting a thread looks like this: `t = threading.Thread(target=f, args=(x,))` creates it, `t.start()` sets it running, and `t.join()` waits until it has finished. In practice you rarely manage threads one by one. The `concurrent.futures` module gives a **pool** of worker threads and a simple interface:
+
+```python
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+with ThreadPoolExecutor(max_workers=8) as pool:
+    results = list(pool.map(download, urls))           # results in the same order as urls
+
+    futures = [pool.submit(download, u) for u in urls] # or start them one by one
+    for f in as_completed(futures):                    # and take each as soon as it is done
+        print(f.result())
+```
+
+`submit` returns a **future**: an object standing for a result that does not exist yet. `f.result()` waits for it, and re-raises any exception the function raised in its thread. Leaving the `with` block waits for every task to finish.
+
+### Processes and process pools
+
+To use several cores for pure-Python computing, use several processes. Each has its own interpreter and its own GIL, so they really do run in parallel. `ProcessPoolExecutor` has exactly the same interface as the thread pool, and the `multiprocessing` module offers lower-level tools such as `Process` and `Pool`. The cost is that processes share no memory:
+
+- The function and its arguments are sent to the worker by **pickling** them into bytes, and the result is pickled back. Functions defined inside other functions, lambdas and objects such as open files cannot be pickled. Large arguments are expensive to send, so send small descriptions of the work, such as a file name or a range of rows, and let the worker load the data.
+- Starting a process takes far longer than starting a thread, typically tens of milliseconds, so give each task a reasonable amount of work. Many tiny tasks spend more time travelling than computing; the `chunksize` argument of `map` sends them in batches.
+- How a worker process starts is the **start method**. `fork` copies the parent process and is fast but can misbehave if the parent has threads. `spawn` starts a fresh interpreter and imports your module again, and is the default on Windows and macOS. `forkserver` forks workers from a small clean server process, and became the default on Linux in Python 3.14.
+- Because a spawned worker imports your script again, the code that starts the pool must be under `if __name__ == "__main__":`. Without it, each worker would start a pool of its own when it imported the script.
+
+The same CPU-bound job, counting the primes below 2 million in 64 chunks, run with one process, four threads and four processes, followed by eight half-second waits run in one thread and in eight threads. This is for your own computer; the output is from a real run on 4 cores:
+
+```python
+import math, time
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+
+def count_primes(bounds):
+    lo, hi = bounds
+    found = 0
+    for n in range(max(lo, 2), hi):
+        if all(n % d for d in range(2, math.isqrt(n) + 1)):
+            found += 1
+    return found
+
+def wait_a_bit(i):
+    time.sleep(0.5)                # like a network request: waiting, not computing
+    return i
+
+if __name__ == "__main__":         # needed: worker processes re-import this file
+    N, chunks = 2_000_000, 64
+    step = N // chunks
+    parts = [(i * step, (i + 1) * step) for i in range(chunks)]
+
+    t = time.perf_counter()
+    total = sum(map(count_primes, parts))
+    print(f"CPU-bound, one process:  {total} primes in {time.perf_counter() - t:.1f} s")
+
+    for Pool in (ThreadPoolExecutor, ProcessPoolExecutor):
+        with Pool(max_workers=4) as pool:
+            t = time.perf_counter()
+            total = sum(pool.map(count_primes, parts))
+            print(f"CPU-bound, 4 {'threads:  ' if Pool is ThreadPoolExecutor else 'processes:'} {total} primes in {time.perf_counter() - t:.1f} s")
+
+    t = time.perf_counter()
+    list(map(wait_a_bit, range(8)))
+    print(f"I/O-bound, one thread:   8 waits in {time.perf_counter() - t:.1f} s")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        t = time.perf_counter()
+        list(pool.map(wait_a_bit, range(8)))
+        print(f"I/O-bound, 8 threads:    8 waits in {time.perf_counter() - t:.1f} s")
+```
+
+```text
+CPU-bound, one process:  148933 primes in 5.7 s
+CPU-bound, 4 threads:   148933 primes in 5.9 s
+CPU-bound, 4 processes: 148933 primes in 1.5 s
+I/O-bound, one thread:   8 waits in 4.0 s
+I/O-bound, 8 threads:    8 waits in 0.5 s
+```
+
+Every line of the theory so far is in those five lines. Four threads were no faster than one for computing, and slightly slower, because of the GIL. Four processes were 3.8 times faster. For waiting, eight threads were 8 times faster, because each released the GIL while it slept.
+
+Python 3.14 added a third option between threads and processes: several **interpreters** inside one process, each with its own GIL, in the module `concurrent.interpreters` and the `InterpreterPoolExecutor`. They run in parallel like processes but start faster. They are new, and many extension modules do not support them yet.
+
+### asyncio: concurrency in a single thread
+
+Threads let the operating system decide when to switch. **asyncio** takes the opposite approach: there is one thread, and a task gives up control only at points it marks itself, with `await`. This is **cooperative multitasking**. Its pieces:
+
+- `async def` defines a **coroutine function**. Calling it does not run its body; it returns a **coroutine** object, a paused computation.
+- `await x` runs `x` and waits for its result. If `x` has to wait, for a timer, a network reply or another task, the current coroutine pauses there and control goes back to the **event loop**.
+- The **event loop** is a scheduler. It keeps a queue of tasks that are ready to run and a list of the things the others are waiting for. It runs a ready task until that task reaches an `await` that has to wait, then the next ready task, and so on. When nothing is ready, it asks the operating system which sockets have data, using calls such as `select` or `epoll`, and checks which timers have expired, and those tasks become ready again.
+- A **task**, made with `asyncio.create_task(coro)`, wraps a coroutine so the loop runs it in the background. `asyncio.gather(*coros)` runs several and collects their results in order. `asyncio.TaskGroup`, added in Python 3.11, starts several tasks and waits for all of them, and if one fails it cancels the rest and raises all the errors together in an **ExceptionGroup**, which you catch with `except*`.
+- `asyncio.timeout(seconds)` cancels the code inside it if it takes too long, and `task.cancel()` cancels a task by raising `CancelledError` inside it at its current `await`.
+- asyncio has its own `Lock`, `Semaphore`, `Event` and `Queue`, which work like the threading versions but make tasks wait with `await` instead of blocking the thread.
+
+Because switches happen only at an `await`, code between two `await`s can never be interrupted by another task, which removes most race conditions. Not all of them: a read before an `await` and a write after it can still be split, as cell 5 shows. The rule is that any `await` is a place where the world may change.
+
+In a script, you start the loop with `asyncio.run(main())`, which creates the loop, runs `main` to the end and closes the loop. In this page the browser already runs an event loop, so the cells can use `await` directly at the top level, the same as in a Jupyter notebook. To do real network requests asynchronously you need libraries written for asyncio, such as `httpx` or `aiohttp`; the popular `requests` library blocks.
+
+<Callout kind="warn" title="Watch out">
+
+Never call a blocking function inside an `async def`. `time.sleep(1)`, `requests.get(url)` or a long computation freezes the whole event loop, and every other task with it, as cell 4 shows. Use the asynchronous version (`await asyncio.sleep(1)`), or hand blocking work to a thread with `await asyncio.to_thread(f, x)`, or CPU-heavy work to a process pool with `loop.run_in_executor`. Two more mistakes are common. Calling a coroutine function without `await` runs nothing, and Python warns later that a coroutine "was never awaited". And the event loop keeps only a weak reference to a task, so keep a reference to every task you create, for example in a set or a TaskGroup, or it can be garbage-collected before it finishes.
+
+</Callout>
+
+### Which tool when
+
+| | Threads | Processes | asyncio |
+|---|---|---|---|
+| Best for | waiting on I/O; NumPy and other native code | CPU-heavy Python code | very many waits: thousands of connections |
+| Runs Python on several cores | no (yes in the free-threaded build) | yes | no |
+| Shares memory | yes, so it needs locks | no, data is pickled | yes, one thread |
+| Switches happen | anywhere, decided by the OS | anywhere, decided by the OS | only at `await` |
+| Cost of one more | about a megabyte of stack | a whole interpreter | a few kilobytes |
+| Main risk | race conditions | pickling and start-up costs | blocking the loop by accident |
+
+### How much faster can it get: Amdahl's law
+
+Suppose a fraction $p$ of a job can be split between workers and the rest, $1 - p$, cannot: reading the input, combining results, anything that must happen in order. With $n$ workers the parallel part takes $p/n$ of the original time and the serial part still takes $1 - p$, so the **speed-up** is
+
+$$
+S(n) = \frac{1}{(1 - p) + p/n}.
+$$
+
+As $n$ grows, $p/n$ goes to zero and the speed-up approaches $1/(1-p)$. If 95% of the job is parallel, no number of workers can make it more than 20 times faster. This is **Amdahl's law**, and it explains why adding cores gives diminishing returns. Real speed-ups are lower still, for three reasons: starting workers and sending them data takes time; workers compete for memory bandwidth and caches; and if the pieces are unequal, the fastest workers sit idle waiting for the slowest. That last problem, **load balancing**, is solved by cutting the work into many more pieces than there are workers, as cell 8 shows.
+
+### Concurrency in machine learning
+
+You will meet every one of these ideas in ML libraries:
+
+- **Data loading.** PyTorch's `DataLoader(dataset, num_workers=4)` starts four worker processes that load and augment batches while the GPU trains on the previous one, with a queue between them. If training waits for data, the loader is the bottleneck, as in exercise 3. Because the workers are processes, the dataset must be picklable, and on Windows and macOS the training script needs the `if __name__ == "__main__":` guard.
+- **Parallel model fitting.** scikit-learn's `n_jobs=-1`, in `GridSearchCV`, `cross_val_score` or `RandomForestClassifier`, uses the joblib library, which runs pure-Python parts in worker processes and lets compiled parts use threads.
+- **Hidden threads.** NumPy, scikit-learn and PyTorch call linear-algebra libraries such as OpenBLAS or MKL, which use all cores by themselves. Combining them with your own processes can start far more threads than cores, called **oversubscription**, which makes everything slower. Setting environment variables such as `OMP_NUM_THREADS=1` inside the workers fixes it.
+- **The GPU is asynchronous.** A CUDA operation in PyTorch only queues the work and returns at once, and the GPU runs it in the background. Anything that needs the value, such as `loss.item()`, makes Python wait. To time GPU code correctly you must call `torch.cuda.synchronize()` first.
+- **Serving models and calling APIs.** A web server answering prediction requests, or a script sending thousands of prompts to a language model API, is I/O-bound, and asyncio with a semaphore to respect rate limits is the usual design, exactly as in cell 7.
+
+## <span class="sec-tag">The code</span>asyncio, races, queues and two projects
+
+The Python on this page runs inside a single browser thread, so threads and processes cannot start here; the programs that need them are in the theory section above with output from a real computer. asyncio works fully, so these cells use it. Run them in order. Times are rounded to a tenth of a second and can differ slightly from run to run.
+
+<Run title="1. Coroutines: waiting together">
+
+```python
+import asyncio, time
+
+async def fetch(name, seconds):
+    """Pretend to download something: the time is spent waiting, not computing."""
+    print(f"  start {name}")
+    await asyncio.sleep(seconds)      # hand control back to the event loop while waiting
+    print(f"  done  {name}")
+    return f"{name} took {seconds} s"
+
+coro = fetch("a", 0.1)
+print(type(coro).__name__)            # calling an async function runs none of its body yet
+print(await coro)                     # await runs it to the end and gives back its result
+
+print("one after another:")
+t = time.perf_counter()
+for name, s in [("x", 0.3), ("y", 0.2), ("z", 0.1)]:
+    await fetch(name, s)
+print(f"took {time.perf_counter() - t:.1f} s")
+
+print("all at once with gather:")
+t = time.perf_counter()
+results = await asyncio.gather(fetch("x", 0.3), fetch("y", 0.2), fetch("z", 0.1))
+print(f"took {time.perf_counter() - t:.1f} s")
+print(results)                        # in the order passed in, not the order they finished
+```
+
+</Run>
+
+`fetch` stands in for a download: `asyncio.sleep` waits without using the processor, just as a network request does. Calling `fetch("a", 0.1)` printed nothing and gave back a `coroutine` object, because calling a coroutine function only creates the paused computation. `await` is what runs it.
+
+Awaiting three fetches one after another took 0.3 + 0.2 + 0.1 = 0.6 s, the sum of the waits, and the order of the lines is strictly start, done, start, done. `gather` turned the three coroutines into tasks and ran them concurrently: all three started at once, the shortest finished first, and the whole thing took 0.3 s, the longest single wait. That is the whole benefit of concurrency for I/O-bound work, in one line. Notice that `gather` still returned the results in the order the coroutines were passed in, not the order they finished, so you can match each result to its input.
+
+<Run title="2. An event loop from scratch">
+
+```python
+import heapq
+from collections import deque
+
+class Sleep:
+    """What a coroutine awaits to ask the loop for a wake-up call."""
+    def __init__(self, seconds):
+        self.seconds = seconds
+    def __await__(self):
+        yield self                     # pause the coroutine and hand this request to the loop
+
+class TinyLoop:
+    """An event loop in miniature: a queue of ready coroutines, a heap of timers, a clock."""
+    def __init__(self):
+        self.now = 0.0                 # a virtual clock, so the run takes no real time
+        self.ready = deque()
+        self.timers = []               # (wake-up time, tie-breaker, coroutine)
+        self.count = 0
+
+    def spawn(self, coro):
+        self.ready.append(coro)
+
+    def run(self):
+        while self.ready or self.timers:
+            if not self.ready:         # nothing can run: jump the clock to the next timer
+                self.now, _, coro = heapq.heappop(self.timers)
+                self.ready.append(coro)
+            coro = self.ready.popleft()
+            try:
+                request = coro.send(None)          # run it until its next await
+            except StopIteration as finished:      # it returned: the value rides on the exception
+                print(f"t={self.now:.1f}  returned {finished.value!r}")
+                continue
+            self.count += 1
+            heapq.heappush(self.timers, (self.now + request.seconds, self.count, coro))
+
+loop = TinyLoop()
+
+async def worker(name, waits):
+    for w in waits:
+        print(f"t={loop.now:.1f}  {name} waits {w} s")
+        await Sleep(w)
+    return f"{name} finished"
+
+loop.spawn(worker("A", [1.0, 1.0]))
+loop.spawn(worker("B", [0.5, 0.5, 0.5]))
+loop.run()
+print(f"total {loop.now:.1f} s of waiting, overlapped; one after another it would be 3.5 s")
+
+# a coroutine really is a paused function that you resume with send()
+async def two_steps():
+    await Sleep(0.5)
+    await Sleep(1.5)
+    return "done"
+
+c = two_steps()
+print("first pause asks for", c.send(None).seconds, "s")    # runs up to the first await
+print("second pause asks for", c.send(None).seconds, "s")   # resumes, runs up to the next one
+try:
+    c.send(None)
+except StopIteration as finished:
+    print("then it returns", repr(finished.value))
+```
+
+</Run>
+
+There is no magic in asyncio. `TinyLoop` is a working event loop with the same structure as the real one, reduced to its core: a queue of coroutines that are ready to run, a heap of timers ordered by wake-up time, and a clock. `Sleep.__await__` is a generator that yields itself, so `await Sleep(1.0)` pauses the coroutine and hands that object up to whoever is driving it. The loop drives each coroutine with `send(None)`, which runs it until its next `await` and returns the request, here how long it wants to sleep. The loop then files the coroutine under its wake-up time. When nothing is ready, it jumps its virtual clock to the earliest timer. When a coroutine returns, `send` raises `StopIteration` carrying the return value, which is exactly how the generators of lesson P11 report that they are done.
+
+A waits twice for 1.0 s and B three times for 0.5 s, 3.5 s of waiting in all, but the waits overlap, so the run ends at t = 2.0. The last lines drive a coroutine by hand: each `send` runs it to the next pause, and the final one ends it. The real asyncio loop adds two things: it waits for network sockets as well as timers, by asking the operating system which are ready, and its clock is the real one, so it actually sleeps until the next timer instead of jumping.
+
+<Run title="3. Tasks, groups, timeouts and cancelling">
+
+```python
+async def job(name, seconds, fail=False):
+    try:
+        await asyncio.sleep(seconds)
+        if fail:
+            raise ValueError(f"{name} broke")
+        return name
+    except asyncio.CancelledError:
+        print(f"  {name} was cancelled")
+        raise                          # always let a cancellation carry on upwards
+
+# create_task starts a coroutine in the background straight away
+task = asyncio.create_task(job("background", 0.2))
+print("done yet?", task.done())
+await asyncio.sleep(0.3)
+print("done yet?", task.done(), "| result:", task.result())
+
+# TaskGroup: start several tasks and wait until all have finished
+async with asyncio.TaskGroup() as tg:
+    t1 = tg.create_task(job("one", 0.1))
+    t2 = tg.create_task(job("two", 0.2))
+print("both finished:", t1.result(), t2.result())
+
+# if one task in the group fails, the group cancels the rest and raises an ExceptionGroup
+try:
+    async with asyncio.TaskGroup() as tg:
+        tg.create_task(job("slow", 1.0))
+        tg.create_task(job("bad", 0.1, fail=True))
+except* ValueError as group:
+    print("caught:", [str(e) for e in group.exceptions])
+
+# a timeout cancels whatever is running inside it
+try:
+    async with asyncio.timeout(0.2):
+        await job("too slow", 1.0)
+except TimeoutError:
+    print("gave up after 0.2 s")
+
+# gather with return_exceptions=True hands back errors as values instead of raising
+print(await asyncio.gather(job("fine", 0.1), job("oops", 0.1, fail=True), return_exceptions=True))
+
+# cancelling a task by hand
+t3 = asyncio.create_task(job("long", 5))
+await asyncio.sleep(0.1)
+t3.cancel()
+try:
+    await t3
+except asyncio.CancelledError:
+    print("cancelled:", t3.cancelled())
+```
+
+</Run>
+
+`create_task` starts a coroutine running in the background and returns a `Task` at once. The task was not done straight after it was created, and was done with its result after the cell waited 0.3 s. A `TaskGroup` starts several tasks and the `async with` block does not end until all of them have finished, so both results were ready on the next line.
+
+When one task in a group fails, the group cancels the others. "bad" raised after 0.1 s, so "slow", which had 0.9 s still to go, received a `CancelledError` at its `await` and printed that it was cancelled. The group then raised an `ExceptionGroup` holding the failure, and `except* ValueError` caught the `ValueError`s inside it. A group can hold several errors at once, which is why it needs its own kind of `except`. `asyncio.timeout(0.2)` cancelled the one-second job after 0.2 s and turned the cancellation into a `TimeoutError`. `gather(..., return_exceptions=True)` took the other approach: instead of raising, it returned the exception object in the failed task's place. Finally, `t3.cancel()` cancelled a task by hand. In `job`, the `except CancelledError` block re-raises the error, and it always should, so that whoever cancelled the task learns that it worked.
+
+<Run title="4. Never block the loop">
+
+```python
+async def heartbeat(stop, beats):
+    """Note the time every 0.1 s: a stand-in for any task that must stay responsive."""
+    t0 = time.perf_counter()
+    while not stop.is_set():
+        beats.append(time.perf_counter() - t0)
+        await asyncio.sleep(0.1)
+
+async def longest_gap(work):
+    stop, beats = asyncio.Event(), []
+    hb = asyncio.create_task(heartbeat(stop, beats))
+    await asyncio.sleep(0)             # let the heartbeat take its first beat
+    await work()
+    await asyncio.sleep(0.25)
+    stop.set()
+    await hb
+    return max(b - a for a, b in zip(beats, beats[1:]))
+
+async def blocking_work():
+    time.sleep(0.6)                    # 0.6 s of work that never awaits: the loop is frozen
+
+async def polite_work():
+    for _ in range(60):
+        time.sleep(0.01)               # the same 0.6 s of work in small slices ...
+        await asyncio.sleep(0)         # ... with a pause after each one so other tasks can run
+
+print(f"blocking work: longest gap between heartbeats {await longest_gap(blocking_work):.1f} s")
+print(f"polite work:   longest gap between heartbeats {await longest_gap(polite_work):.1f} s")
+```
+
+</Run>
+
+The heartbeat task notes the time every 0.1 s, standing in for anything that must stay responsive, such as a server answering requests. Both kinds of work take 0.6 s and use `time.sleep` to stand in for computing. `blocking_work` does it in one go without ever reaching an `await`, so the event loop gets no chance to run anything else: the heartbeat stopped for the whole 0.6 s. `polite_work` does the same 0.6 s in 60 slices of 0.01 s and awaits `asyncio.sleep(0)` after each one. Sleeping for zero seconds does nothing except give the loop a turn, so the heartbeat kept its rhythm, with no gap longer than about 0.1 s.
+
+In a real program the better fixes are the ones from the theory section: run blocking calls in a thread with `asyncio.to_thread`, and CPU-heavy work in a process pool, so that the loop's thread only ever waits. Neither exists in this browser page, which is why this cell slices the work by hand.
+
+<Run title="5. A race condition and a lock">
+
+```python
+import dis
+dis.dis("counter += 1")               # one line of Python, four separate steps
+
+count = 0
+
+async def add_many(n):
+    global count
+    for _ in range(n):
+        seen = count                   # read
+        await asyncio.sleep(0)         # another task may run here
+        count = seen + 1               # write back a value that may be out of date
+
+await asyncio.gather(add_many(100), add_many(100))
+print("without a lock:", count, "(expected 200)")
+
+count = 0
+lock = asyncio.Lock()
+
+async def add_many_safely(n):
+    global count
+    for _ in range(n):
+        async with lock:               # only one task at a time inside this block
+            seen = count
+            await asyncio.sleep(0)
+            count = seen + 1
+
+await asyncio.gather(add_many_safely(100), add_many_safely(100))
+print("with a lock:   ", count)
+```
+
+</Run>
+
+`dis` shows the bytecode for `counter += 1`: load the value, add 1, store the result. Those are separate instructions, and in threaded code the interpreter can switch threads between any two of them.
+
+asyncio switches only at an `await`, so the same race appears when there is an `await` between the read and the write. Each `add_many` task reads `count`, pauses at `asyncio.sleep(0)` and then writes back what it read plus one. The two tasks alternate perfectly: A reads 0 and pauses, B reads 0 and pauses, A writes 1 and reads 1, B writes 1 and reads 1, and so on. Every one of B's updates overwrites one of A's, so 200 additions left the counter at 100. With `asyncio.Lock`, a task holds the lock from the read to the write, the other task waits at `async with lock`, and the count is 200. With threads the lost updates happen at random moments, as the output in the theory section shows; here they happen in a fixed pattern because asyncio's switches are predictable, but the cause is the same.
+
+<Run title="6. A bounded queue between producer and workers">
+
+```python
+async def producer(q, n_items, n_workers, waits):
+    for i in range(n_items):
+        if q.full():
+            waits.append(i)            # the queue is full, so put() will make us wait
+        await q.put(i)
+    for _ in range(n_workers):
+        await q.put(None)              # one "no more work" signal per worker
+
+async def consumer(q, name, done):
+    while True:
+        item = await q.get()
+        if item is None:
+            q.task_done()
+            return
+        await asyncio.sleep(0.1)       # handling an item takes a while
+        done[name].append(item)
+        q.task_done()
+
+q = asyncio.Queue(maxsize=3)           # a bounded queue: put() waits while it is full
+done, waits = {"w1": [], "w2": []}, []
+t = time.perf_counter()
+async with asyncio.TaskGroup() as tg:
+    tg.create_task(producer(q, 12, 2, waits))
+    for name in done:
+        tg.create_task(consumer(q, name, done))
+print(f"12 items, 2 workers, 0.1 s each: {time.perf_counter() - t:.1f} s")
+print("items per worker:", {k: len(v) for k, v in done.items()})
+print("every item handled once:", sorted(done["w1"] + done["w2"]) == list(range(12)))
+print("the producer had to wait before items", waits)
+```
+
+</Run>
+
+An `asyncio.Queue` connects a producer, which creates 12 items, with two workers that each take 0.1 s per item. Because the queue has `maxsize=3`, `put` waits whenever it is full. This is **backpressure**: a fast producer is held back to the speed of its consumers, instead of piling up items in memory without limit. The producer filled the queue with items 0, 1 and 2 and then had to wait before item 3. From then on, each time the two workers took an item each, the producer put two more in and found the queue full again, so it waited before every second item.
+
+The two workers shared the work evenly, 6 items each, and every item was handled exactly once, without a lock, because the queue does the coordination. 12 items at 0.1 s each with 2 workers took 0.6 s, half the time of one worker. Ending the workers by sending one `None` per worker is a common pattern, sometimes called a **poison pill**. Data loaders in deep learning are built the same way: workers fill a bounded queue of batches and the training loop takes from it.
+
+<Run title="7. Project: a downloader with limits, retries and timeouts">
+
+```python
+import random
+import matplotlib.pyplot as plt
+
+rng = random.Random(14)
+URLS = [f"/data/part-{i:02d}.csv" for i in range(12)]
+LATENCY = {u: round(rng.uniform(0.15, 0.6), 2) for u in URLS}
+FLAKY = {URLS[3], URLS[8]}             # these fail on the first try, then work
+HANGS = URLS[10]                       # this one never answers in time
+attempts = []                          # (url, start, end, outcome) for the chart
+T0 = time.perf_counter()
+
+async def fake_get(url, try_no):
+    """A pretend web server: waits, then answers, fails or hangs."""
+    await asyncio.sleep(5.0 if url == HANGS else LATENCY[url])
+    if url in FLAKY and try_no == 1:
+        raise ConnectionError("connection reset")
+    return f"{url}: {len(url) * 1000} bytes"
+
+async def download(url, limit, retries=3, timeout=0.8):
+    for try_no in range(1, retries + 1):
+        async with limit:              # at most 4 requests in flight at once
+            start = time.perf_counter() - T0
+            try:
+                async with asyncio.timeout(timeout):
+                    body = await fake_get(url, try_no)
+                attempts.append((url, start, time.perf_counter() - T0, "ok"))
+                return body
+            except (ConnectionError, TimeoutError) as err:
+                kind = "timeout" if isinstance(err, TimeoutError) else "error"
+                attempts.append((url, start, time.perf_counter() - T0, kind))
+        if try_no < retries:
+            await asyncio.sleep(0.1 * 2 ** (try_no - 1))   # back off: 0.1 s, then 0.2 s
+    return None                        # gave up
+
+limit = asyncio.Semaphore(4)
+bodies = await asyncio.gather(*(download(u, limit) for u in URLS))
+total = time.perf_counter() - T0
+ok = sum(b is not None for b in bodies)
+print(f"{ok} of {len(URLS)} files downloaded, {len(attempts)} attempts, {total:.1f} s in all")
+print(f"one at a time, the successful downloads alone would take {sum(LATENCY[u] for u in URLS if u != HANGS):.1f} s")
+for url in URLS:
+    outcomes = [a[3] for a in attempts if a[0] == url]
+    if outcomes != ["ok"]:
+        print(f"  {url}: {' -> '.join(outcomes)}")
+
+colours = {"ok": "#3b82c4", "error": "#e0803a", "timeout": "#c0392b"}
+fig, ax = plt.subplots(figsize=(8, 3.6))
+for url, start, end, outcome in attempts:
+    ax.barh(URLS.index(url), end - start, left=start, color=colours[outcome], height=0.6)
+ax.set_yticks(range(len(URLS)), [u.split("/")[-1] for u in URLS], fontsize=7)
+ax.invert_yaxis()
+ax.set_xlabel("seconds since the start")
+ax.set_title("each bar is one attempt: blue ok, orange failed, red timed out", fontsize=9)
+plt.tight_layout()
+plt.show()
+```
+
+</Run>
+
+This is the shape of real code that fetches many files or calls an API many times, with a pretend server so that it runs anywhere. Twelve files each take between 0.15 and 0.6 s. Two fail on their first try, as real connections sometimes do, and one never answers. `download` adds the three things every such client needs. A **semaphore** with 4 permits allows at most four requests in flight at once, so the server is not flooded; a request beyond that waits at `async with limit`. A **timeout** of 0.8 s per attempt stops one stuck request from holding everything up. **Retries** with **exponential backoff** try a failed request again after 0.1 s and then 0.2 s, giving a struggling server more time on each attempt.
+
+11 of the 12 files arrived. The two flaky ones failed and then worked on their second attempt, and part-10 timed out three times, after which the client gave up and returned `None` instead of crashing everything. In the chart each bar is one attempt. Never more than four bars overlap, which is the semaphore at work, and each red bar of part-10 lasts 0.8 s before the timeout ends it. Even with the limit and the retries, everything took 3.6 s, against 4.4 s for just the successful downloads one at a time. With a limit of 4 it cannot be more than 4 times faster, and here the three slow timeouts of one file set the total.
+
+<Run title="8. Project: splitting CPU work, and Amdahl's law">
+
+```python
+import math
+import numpy as np
+
+def count_primes(lo, hi):
+    """Count primes in [lo, hi) by trial division; also count the divisions as a measure of work."""
+    found = divisions = 0
+    for n in range(max(lo, 2), hi):
+        for d in range(2, math.isqrt(n) + 1):
+            divisions += 1
+            if n % d == 0:
+                break
+        else:
+            found += 1
+    return found, divisions
+
+N = 60_000
+whole, _ = count_primes(0, N)
+
+def split(n_chunks):
+    edges = np.linspace(0, N, n_chunks + 1).astype(int)
+    return [count_primes(lo, hi) for lo, hi in zip(edges, edges[1:])]   # the "map" step
+
+for n_chunks in (4, 16):
+    parts = split(n_chunks)
+    total = sum(found for found, _ in parts)                            # the "reduce" step
+    work = [w for _, w in parts]
+    print(f"{n_chunks:2d} chunks: {total} primes (one pass found {whole}); "
+          f"biggest chunk / smallest = {max(work) / min(work):.1f}")
+
+def finish_time(work, n_workers):
+    """Hand each chunk to whichever worker is free first; return when the last one finishes."""
+    free_at = [0] * n_workers
+    for w in work:
+        i = free_at.index(min(free_at))
+        free_at[i] += w
+    return max(free_at)
+
+for n_chunks in (4, 16, 64):
+    work = [w for _, w in split(n_chunks)]
+    print(f"{n_chunks:2d} chunks on 4 workers: speed-up {sum(work) / finish_time(work, 4):.2f}x (perfect is 4x)")
+
+def amdahl(p, n):
+    return 1 / ((1 - p) + p / n)
+
+workers = [1, 2, 4, 8, 16, 64, 1024]
+print("\nAmdahl's law: speed-up when a fraction p of the work can run in parallel")
+print("   p  " + "".join(f"{n:>7d}" for n in workers))
+for p in (0.5, 0.9, 0.95, 0.99):
+    print(f"{p:5.2f} " + "".join(f"{amdahl(p, n):7.1f}" for n in workers))
+
+ns = np.logspace(0, 3, 100)
+fig, ax = plt.subplots(figsize=(6.5, 3.4))
+for p in (0.5, 0.9, 0.95, 0.99):
+    ax.plot(ns, amdahl(p, ns), label=f"p = {p}")
+ax.set_xscale("log")
+ax.set_xlabel("number of workers")
+ax.set_ylabel("speed-up")
+ax.legend(fontsize=8)
+ax.set_title("the serial part sets a ceiling of 1 / (1 - p)", fontsize=9)
+plt.tight_layout()
+plt.show()
+```
+
+</Run>
+
+Counting primes is CPU-bound, so on a real computer you would split it between processes, as in the theory section. This page has no processes, so the cell does the **map-reduce** steps one after another to show the logic: cut the range into chunks, count each chunk separately (the map), and add up the counts (the reduce). Every split gives 6057 primes, the same as one pass, which is the first thing to check. `count_primes` also counts its trial divisions, a measure of work that is the same on every computer.
+
+The chunks are not equal. Larger numbers need more divisions, so with 4 chunks the last costs 2.2 times as much as the first, and with 16 chunks the ratio is 3.7. `finish_time` simulates giving the chunks to 4 workers, each taking the next chunk as soon as it is free. With 4 chunks, three workers finish early and wait for the one with the most expensive chunk, so the speed-up is only 3.06 times. With 16 chunks it is 3.63, and with 64 it is 3.90, close to the perfect 4. Many small chunks keep every worker busy, which is load balancing, and it is why the theory section's program used 64 chunks for 4 processes. Too many tiny chunks would waste time sending them, so a few times more chunks than workers is the usual choice.
+
+The table and chart are Amdahl's law. When half of the work is serial, even 1024 workers give only a 2 times speed-up. With 99% parallel, 64 workers give 39 times and 1024 give 91, still far from 1024, because the serial 1% then takes almost all the time. Every curve flattens out at its ceiling of 1 / (1 − p).
+## Check yourself
+
+<div class="quiz" data-q="concurrencyAsync"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>A gather with a limit
+
+`asyncio.gather` starts everything at once, which is a problem when you have ten thousand requests and the server allows ten at a time. Write `bounded_gather(coros, limit)`, which runs the coroutines with at most `limit` of them in progress at once and returns their results in the same order as the input, like `gather` does. To check it, write a test coroutine that counts how many copies of itself are running at the same moment and records the highest count.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import asyncio, time
+
+async def bounded_gather(coros, limit):
+    """Run the coroutines with at most `limit` running at once; return results in input order."""
+    coros = list(coros)
+    results = [None] * len(coros)
+    sem = asyncio.Semaphore(limit)
+
+    async def run_one(i, coro):
+        async with sem:
+            results[i] = await coro
+
+    async with asyncio.TaskGroup() as tg:
+        for i, coro in enumerate(coros):
+            tg.create_task(run_one(i, coro))
+    return results
+
+running = peak = 0
+
+async def square_slowly(x):
+    global running, peak
+    running += 1
+    peak = max(peak, running)          # how many are in progress right now?
+    await asyncio.sleep(0.1)
+    running -= 1
+    return x * x
+
+t = time.perf_counter()
+print(await bounded_gather((square_slowly(x) for x in range(10)), limit=3))
+print(f"at most {peak} at once, {time.perf_counter() - t:.1f} s")
+
+peak = 0
+print(await bounded_gather((square_slowly(x) for x in range(10)), limit=10))
+print(f"at most {peak} at once")
+```
+
+The semaphore does the limiting: each wrapper task must hold one of its `limit` permits while it awaits its coroutine, and the rest wait at `async with sem`. Every task is created at once, but at most three get past the semaphore at a time. Each wrapper writes its result into slot `i` of a list made in advance, which keeps the input order whatever order the tasks finish in. In our run, with a limit of 3, the highest count was 3 and ten 0.1-second jobs took 0.4 s, four rounds of at most three. With a limit of 10 all ten ran together. Because the counter is changed only between `await`s, no lock is needed for it: no other task can run in the middle of `running += 1` in asyncio.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Make a deadlock, detect it, fix it
+
+A training script has two locks: one protecting the model and one protecting the data. `save_checkpoint` takes the model lock and then the data lock. `reload_data` takes the data lock and then the model lock. Write both as asyncio coroutines, each with a short `await` while it holds its first lock, run them together with `gather`, and show that the program never finishes. Use `asyncio.timeout` as a watchdog so the cell ends with a message instead of hanging. Then fix it with a lock ordering.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import asyncio
+
+model_lock, data_lock = asyncio.Lock(), asyncio.Lock()
+
+async def save_checkpoint():
+    async with model_lock:
+        await asyncio.sleep(0.01)      # copy the weights
+        async with data_lock:          # then record which batch we were on
+            return "checkpoint saved"
+
+async def reload_data():
+    async with data_lock:
+        await asyncio.sleep(0.01)      # swap in a new data file
+        async with model_lock:         # then reset the model's statistics
+            return "data reloaded"
+
+try:
+    async with asyncio.timeout(0.5):   # a watchdog: if nothing finishes in time, something is stuck
+        print(await asyncio.gather(save_checkpoint(), reload_data()))
+except TimeoutError:
+    print("deadlock: each task holds one lock and waits for the other")
+
+# the fix: every task takes the locks in the same order, model first, then data
+async def reload_data_fixed():
+    async with model_lock:
+        async with data_lock:
+            await asyncio.sleep(0.01)
+            return "data reloaded"
+
+async with asyncio.timeout(0.5):
+    print(await asyncio.gather(save_checkpoint(), reload_data_fixed()))
+```
+
+`save_checkpoint` took the model lock and paused; `reload_data` took the data lock and paused; then each waited for the lock the other held. Neither can ever continue, and nothing in the program will notice, which is what makes deadlocks so nasty in long-running jobs. The watchdog timeout cancelled both after 0.5 s, and `async with` released their locks as the cancellation passed through. Giving every task the same order, model lock before data lock, makes the cycle impossible: whoever gets the model lock first also gets the data lock, finishes and releases both. In our run the first version deadlocked and the fixed one returned both results at once. The same fix works for threads, and for databases, which detect deadlocks between transactions and cancel one of them.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Find the bottleneck in a data pipeline
+
+Build a pipeline of stages connected by bounded queues, as a deep learning data loader is: load a batch (0.03 s), augment it (0.15 s), train on it (0.05 s). Run 12 batches through it and measure the total time and how much of the time each stage was busy. Which stage is the bottleneck? Then run several copies of that stage side by side and measure again.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import asyncio, time
+
+async def stage(name, seconds, inbox, outbox, busy):
+    """Take items from inbox, spend `seconds` on each, pass them to outbox."""
+    while (item := await inbox.get()) is not None:
+        await asyncio.sleep(seconds)
+        busy[name] = busy.get(name, 0) + seconds
+        await outbox.put(item)
+    await outbox.put(None)             # pass the stop signal along
+
+async def pipeline(n_batches, augment_workers):
+    load_q, aug_q, train_q = (asyncio.Queue(maxsize=2) for _ in range(3))
+    busy, trained = {}, 0
+    t = time.perf_counter()
+
+    async def feed():
+        for b in range(n_batches):
+            await load_q.put(b)
+        await load_q.put(None)
+
+    async def train():
+        nonlocal trained
+        finished = 0
+        while finished < augment_workers:          # one stop signal per augment worker
+            item = await train_q.get()
+            if item is None:
+                finished += 1
+                continue
+            await asyncio.sleep(0.05)
+            busy["train"] = busy.get("train", 0) + 0.05
+            trained += 1
+
+    async def fan_out():
+        """Copy the stop signal so every augment worker gets one."""
+        while (item := await aug_q.get()) is not None:
+            await mid_q.put(item)
+        for _ in range(augment_workers):
+            await mid_q.put(None)
+
+    mid_q = asyncio.Queue(maxsize=2)
+    async with asyncio.TaskGroup() as tg:
+        tg.create_task(feed())
+        tg.create_task(stage("load", 0.03, load_q, aug_q, busy))
+        tg.create_task(fan_out())
+        for _ in range(augment_workers):
+            tg.create_task(stage("augment", 0.15, mid_q, train_q, busy))
+        tg.create_task(train())
+    total = time.perf_counter() - t
+    print(f"{augment_workers} augment worker(s): {trained} batches in {total:.1f} s, "
+          f"{trained / total:.0f} batches/s")
+    for name, b in busy.items():
+        print(f"   {name:8s} busy {b / (total * (augment_workers if name == 'augment' else 1)):4.0%} of the time")
+
+await pipeline(12, augment_workers=1)
+await pipeline(12, augment_workers=3)
+```
+
+A pipeline can never run faster than its slowest stage. With one augment worker, augmentation was busy 95% of the time while loading and training sat idle most of the time waiting for it, and the 12 batches took 1.9 s, about 12 × 0.15 s. That busy figure is how you find a bottleneck in a real loader: the stage that is always working is the one to speed up, and a training stage that is mostly waiting means the GPU is starved. With three augment workers the same 12 batches took 0.8 s in our run, and training was busy 76% of the time. The stop signal needs care with several workers: each worker must get its own `None`, and the training stage must count one per worker before it stops. This is exactly what `DataLoader(num_workers=...)` does with processes, and why raising `num_workers` speeds up training only until augmentation stops being the slowest stage.
+
+</details>
+</div>
+
+## Summary
+
+- **Concurrency** is several tasks in progress at once, taking turns; **parallelism** is several running at the same instant on different cores.
+- **I/O-bound** work waits, and overlapping the waits with **threads** or **asyncio** speeds it up. **CPU-bound** work computes, and needs several **processes** or native code such as NumPy.
+- **Processes** have separate memory; **threads** share their process's memory and are switched by the operating system at any moment.
+- CPython's **GIL** lets one thread run Python bytecode at a time, so threads do not speed up pure-Python computing. It is released during blocking I/O and by many C extensions. Python 3.14 officially supports an optional **free-threaded** build without it.
+- A **race condition** happens when a read and a write of shared data are split by a switch. `count += 1` is several bytecode instructions. Protect **critical sections** with a **lock**, keep them short, take several locks in one fixed order to avoid **deadlock**, and prefer passing data through a **queue**.
+- `concurrent.futures` gives `ThreadPoolExecutor` and `ProcessPoolExecutor` with the same `submit`, `map` and **future** interface. Process arguments are **pickled**, start-up is slow, and the start code needs `if __name__ == "__main__":`.
+- **asyncio** runs **coroutines** in one thread with an **event loop**, switching only at `await`. Use tasks, `gather`, `TaskGroup` and `ExceptionGroup`, `timeout`, cancellation, `Semaphore` and `Queue`, and never call blocking code inside `async def`.
+- **Amdahl's law**: with a parallel fraction p, n workers give a speed-up of 1 / ((1 − p) + p/n), never more than 1 / (1 − p). Split work into more chunks than workers to balance the load.
