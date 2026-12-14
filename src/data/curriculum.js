@@ -104,7 +104,7 @@ export const T = [
 ]},
 {id:'x',code:'X',depth:'1000 m',name:'Projects and production',short:'Projects',blurb:'Put it together. Full projects from raw data to a working demo, and the habits that make machine learning work outside a notebook.',mods:[
 ['x1','Project: predict house prices','i','Framing the problem; a baseline first; feature engineering; model comparison; error analysis','An end-to-end regression project with a written report','house-prices-project'],
-['x2','Project: an image classifier','a','Collecting and cleaning images; transfer learning; augmentation; reading a confusion matrix','A classifier for your own photo categories'],
+['x2','Project: an image classifier','a','Collecting and cleaning images; transfer learning; augmentation; reading a confusion matrix','A classifier for your own photo categories','image-classifier-project'],
 ['x3','Project: sentiment analysis','a','Classic bag-of-words versus a fine-tuned transformer; cost versus accuracy','Two sentiment models, compared honestly'],
 ['x4','Experiments and reproducibility','i','Seeds; config files; experiment tracking; data versioning','A tracked experiment you can rerun a year later'],
 ['x5','Deploying a model','a','Saving models; ONNX; serving with FastAPI; quick demos with Gradio or Streamlit; monitoring drift','A live web demo of your image classifier'],

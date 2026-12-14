@@ -1,0 +1,692 @@
+---
+layout: ../../layouts/Lesson.astro
+title: 'Project: an image classifier'
+module: x2
+meta: About 90 minutes · collecting and labelling images; duplicates, unreadable photos and wrong labels; splitting by group; preprocessing; baselines; transfer learning (frozen features and fine-tuning); data augmentation; reading a confusion matrix; confidence and handing over to a person · 8 runnable cells · PyTorch version · 5-question quiz · 3 exercises
+lede: 'Most image classifiers in use were not trained from nothing. They start from a network that learned to see on a large, related collection of images, and are adapted with a few hundred labelled photos of the real task. This project builds one end to end: a reader for the painted house numbers on the doors of a made-up town. Along the way you will find duplicate and mislabelled photos, split the data so the test is honest, borrow knowledge from a different dataset, choose augmentations that keep the label true, and read a confusion matrix to see exactly which digits the model mixes up.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Borrow what a network already knows
+
+<Fig name="x2-transfer" wide caption="<b>Left:</b> three ways to reuse a network trained on a large, related set of images. Used as it is, nothing changes; that only works when the classes are the same. With frozen features, the early layers stay fixed and only a new last layer is trained on your images. Fine-tuning updates every weight, in small steps, starting from the pretrained values. <b>Right:</b> how to read a confusion matrix (example numbers). Each row holds all the images of one true class, so the diagonal cell divided by the row total is that class's recall. Each column holds everything the model called one class, so the diagonal cell divided by the column total is its precision. The cells off the diagonal say which class is mistaken for which."/>
+
+Three ideas carry this lesson:
+
+1. **The data decides more than the model.** Duplicates, unreadable photos, wrong labels and a careless split each change the result more than the choice of network.
+2. **Start from a network that already sees.** Knowledge learned on plenty of related images transfers, and it matters most when your own labelled images are few.
+3. **Read the errors class by class.** One accuracy figure hides which classes fail and how; the confusion matrix and the mistakes themselves show what to fix.
+
+## <span class="sec-tag">The theory</span>How an image project runs
+
+### Framing and collecting
+
+Start, as in X1, with who uses the prediction and when. Here a delivery firm wants to read the number painted on a door from a photo taken on a phone. That fixes several things before any code:
+
+- **What one example is.** The model will see one painted digit, already cropped from the photo. (Finding and cropping the digits is a separate detection problem, lesson D9.) So training examples must be single cropped digits too.
+- **What the photos must look like.** Training photos should come from the same conditions as real use: the same kind of doors, phones, light and angles. A model trained on neat scans and used on weathered doors is being tested on something it never saw; this gap is called **domain shift**.
+- **What to record with each photo.** Besides the label, keep anything that groups photos: here the door, elsewhere the patient, the person photographed, the shop shelf or the day of shooting. Photos in one group are near copies of each other, and the split must respect that.
+
+Labelling is the expensive part. It is worth writing a short guide for whoever labels (what to do with a faded digit, a 1 with a flag, a photo with two digits) and labelling a sample twice to see how often two people disagree. That disagreement rate is a rough ceiling on the accuracy you can measure.
+
+### Cleaning images
+
+Image collections have their own kinds of mess:
+
+| Problem | How to find it | What to do |
+|---|---|---|
+| exact duplicates | identical files or pixels (a hash) | keep one |
+| near duplicates | same group, or very similar images | keep, but never across the split |
+| unreadable images | low contrast, blank, wrong file | remove, and count them |
+| wrong labels | groups whose labels disagree; a model that strongly disagrees | fix by majority, or look at the image |
+| class imbalance | counts per class | note it; collect more of the rare classes |
+
+Two checks for wrong labels work well together. The first needs no model: photos of one door must all show the same digit, so a door whose photos carry different labels has at least one mistake, and a clear majority can settle it. The second uses a model: predict every training image with a model that did not train on it (out-of-fold predictions from cross-validation, lesson L6) and list the images whose given label the model finds very unlikely. That list mixes wrong labels with images that are simply hard, so **look at them before removing anything**. Removing hard images teaches the model only the easy ones and makes the test look better than real use.
+
+### Splitting by group
+
+If photos of one door land in both the training and the test set, the test partly measures memory of that door's paint and wood grain, not reading of digits. The fix is a **group split**: all photos of a door go to one side (`GroupShuffleSplit`, and `GroupKFold` for cross-validation). The same leak appears in medical images (several scans of one patient), faces (one person), and video frames (one clip). Cell 2 counts how bad a random split would be here.
+
+### Preprocessing
+
+A network compares numbers, so every image must reach it on the same scale. For our small photos, each one is shifted and scaled to mean 0 and spread 1, which removes differences in exposure, and flipped if needed so the paint is always the bright part: some doors have dark paint on a light door, others the reverse. A pretrained network instead expects exactly the preprocessing it was trained with, such as ImageNet's colour means and spreads; using different preprocessing quietly wastes what it learned.
+
+### Baselines
+
+Three baselines frame the result: guessing the commonest class (the floor), a simple model trained only on your images, and a model trained only on the related data and used without change. The last one measures the domain shift directly: how much worse is a good model of clean scans on real door photos?
+
+### Transfer learning
+
+The early layers of an image network learn edges, strokes and blobs; later layers combine them into shapes. Those early features are useful for almost any images, which is why a network trained on one large collection can be reused for another task. There are three ways to reuse it, as in the picture:
+
+1. **Use it as it is**, when your classes are the same as the ones it learned. Here the classes are the digits 0 to 9 in both, so the pretrained network can read doors with no door labels at all, only worse than on scans.
+2. **Freeze the features and train a new head.** Pass your images through the frozen network, take the activations of a late layer as features, and fit a small classifier on them. It is fast and needs few labels, and it works when your classes differ from the original ones.
+3. **Fine-tune.** Start from the pretrained weights and keep training all of them on your images, with a small learning rate so the useful features are adjusted rather than wiped. With few images, fine-tuning can also make the network **forget** what it knew; mixing some of the original data into each training pass, as cell 5 does, is one simple protection. In PyTorch the usual recipe is to train the new head first with the rest frozen, then unfreeze everything at a learning rate about ten times smaller (lesson D8).
+
+<Callout type="core" title="Under the hood: why transfer helps most with few labels">
+A network with tens of thousands of weights trained on 30 photos can fit them in countless ways, and almost all of those ways fail on new photos. Pretraining narrows the search: it starts the weights in a region that already separates digit shapes, so the few photos only have to correct for what is different about doors. With many labelled photos the data alone can pin the weights down, and the head start matters less. That is the shape of the learning curves in cell 5: a large gain on the left, little on the right.
+</Callout>
+
+### Data augmentation
+
+**Augmentation** makes new training images by changing existing ones in ways that do not change the label: small turns, shifts and stretches, blur, noise, changes of brightness, and for our doors swapping paint and background. It teaches the network that those changes do not matter, and when the changes resemble the target photos it also shrinks the domain shift. Two rules:
+
+- **The change must keep the label true.** Turning a 6 upside down makes a 9; flipping text left to right makes a mirror letter; flipping a chest X-ray swaps left and right lungs. Choose changes that happen in real photos of your task, and no others.
+- **Augment the training data only.** The test set stays as it was collected, so it still measures real use.
+
+### Reading a confusion matrix
+
+For many classes, accuracy says how often the model is right but not where it is wrong. The **confusion matrix** has one row per true class and one column per predicted class (lesson L5 built it for two classes). Read it in four ways:
+
+- **The diagonal** counts the correct predictions.
+- **A row** holds every image of one true class. The diagonal cell over the row total is that class's **recall**: of the real 1s, how many were read as 1.
+- **A column** holds every image the model gave one label. The diagonal cell over the column total is the **precision**: of everything called 8, how much was really 8.
+- **Off-diagonal cells** say which class is mistaken for which, and they are rarely spread evenly. A few large cells, such as 1 read as 8, point to a specific cause worth looking at in the images.
+
+Dividing each row by its total shows recall directly and stops large classes from dominating the picture. With few test images per class, a single photo moves a class's recall by several points, so treat small classes' figures as rough. scikit-learn's `classification_report` prints precision, recall and F1 for every class, plus the **macro average** (every class counts equally) and the **weighted average** (classes count by their size).
+
+### Confidence, and when to ask a person
+
+A classifier also gives a confidence for each prediction, its largest predicted probability. If wrong answers tend to come with lower confidence, the model can answer only when it is confident enough and send the rest to a person. Plotting accuracy against the share of images answered shows the trade-off. Networks are often **overconfident**, so check this on held-out data rather than trusting the numbers; lesson L18 shows how to calibrate them.
+
+### How sure is the result?
+
+A few hundred test photos give a rough accuracy. The bootstrap from X1 gives an interval, with one change: resample whole **doors**, not single photos, because photos of one door succeed or fail together. Resampling photos would pretend there is more independent evidence than there is and make the interval too narrow.
+
+## <span class="sec-tag">The code</span>The project, step by step
+
+The data is made up. It holds 502 photos of single hand-painted digits on the doors of the fictional town of Riverbend, 16 × 16 pixels in shades of grey. The digit shapes come from scikit-learn's handwritten digits (images 1,200 onwards), painted on doors with their own colours, brush widths and wood grain, then photographed one to three times each under different light, angles and blur by `tools/data/doors.py` in the site's source. The file contains deliberate problems to find. The related data with plenty of labels is the first 1,200 of scikit-learn's handwritten digit scans, so no digit shape is in both. On your own computer the photos would be image files in folders; here they are packed into one small text file so the page loads quickly.
+
+<Run title="1. Load the photos and look at them">
+
+```python
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from pyodide.http import open_url        # on your own computer: pd.read_csv("door-numbers.csv")
+
+# 1. The photos: one painted digit per photo, 16 x 16 pixels, packed as 256 hex characters (0 to f)
+df = pd.read_csv(open_url("../../data/door-numbers.csv"))
+print(df.head(3).assign(pixels=df["pixels"].str[:20] + "...").to_string(index=False), end="\n\n")
+
+def decode(s):
+    return np.array([int(c, 16) for c in s], dtype=float).reshape(16, 16) / 15     # brightness 0 to 1
+
+photos = np.stack(df["pixels"].map(decode).to_list())
+print("photos:", photos.shape, "| doors:", df["door_id"].nunique())
+print("photos per digit:", df["label"].value_counts().sort_index().to_dict())
+print("photos per door: ", df.groupby("door_id").size().value_counts().sort_index().to_dict())
+
+fig, axes = plt.subplots(3, 10, figsize=(10, 3.4))
+for ax, img, lab in zip(axes.ravel(), photos, df["label"]):
+    ax.imshow(img, cmap="gray", vmin=0, vmax=1)
+    ax.set_title(lab, fontsize=9)
+    ax.axis("off")
+fig.suptitle("the first 30 photos, with the label the collector typed", fontsize=10)
+fig.tight_layout()
+```
+
+</Run>
+
+Each row of the file is one photo: its id, the door it shows, the digit the collector typed, and 256 characters, one per pixel, row by row. A hex character is a number from 0 to 15 (`f` is 15), so `int(c, 16) / 15` turns each into a brightness between 0 and 1, and `reshape(16, 16)` puts the pixels back into a square. `np.stack` makes one array of shape (502, 16, 16): photos, rows, columns.
+
+The counts already say two useful things. The digits are not balanced: there are 67 photos of 0 but only 37 of 6, so per-digit results will rest on few photos for the rarer digits. And most doors were photographed more than once; three doors even have four photos, one more than the collector took, which hints at duplicates.
+
+Look at the grid before writing any more code. Some doors have dark paint on a light door and some the reverse, the strokes vary from thin to broad, and the photo labelled 6 in the bottom row is flat grey: nobody could read it.
+
+<Run title="2. Clean the photos and split by door">
+
+```python
+from sklearn.model_selection import GroupShuffleSplit, train_test_split
+
+# Cleaning decisions, written down
+dup = df.duplicated("pixels")                       # the same photo uploaded twice
+contrast = photos.std(axis=(1, 2))                  # spread of brightness inside a photo
+unreadable = contrast < 0.06
+print(f"exact duplicates: {dup.sum()} | unreadable (contrast under 0.06): {unreadable.sum()}")
+keep = (~dup & ~unreadable).to_numpy()
+df, photos = df[keep].reset_index(drop=True), photos[keep]
+
+# A door has one number, so all photos of a door should carry the same label
+def settle(s):
+    counts = s.value_counts()
+    return counts.index[0] if counts.iloc[0] > counts.iloc[1:].sum() else -1   # -1: no majority
+by_door = df.groupby("door_id")["label"]
+conflict = by_door.nunique() > 1
+print(f"\ndoors whose photos disagree: {conflict.sum()}")
+print(by_door.agg(lambda s: sorted(s))[conflict].rename("labels typed").to_frame()
+      .assign(majority=by_door.agg(settle)[conflict].replace(-1, "none")).T.to_string())
+df["label"] = df["door_id"].map(by_door.agg(settle))
+keep = (df["label"] >= 0).to_numpy()                       # no majority: leave the door out
+df, photos = df[keep].reset_index(drop=True), photos[keep]
+labels = df["label"].to_numpy()
+print("\nphotos left:", len(df), "of", df["door_id"].nunique(), "doors")
+
+# Split by DOOR, so no door has photos on both sides
+tr, te = next(GroupShuffleSplit(n_splits=1, test_size=0.35, random_state=0).split(photos, labels, groups=df["door_id"]))
+print(f"door split: train {len(tr)} photos of {df['door_id'].iloc[tr].nunique()} doors | test {len(te)} photos of {df['door_id'].iloc[te].nunique()} doors")
+rtr, rte = train_test_split(np.arange(len(df)), test_size=0.35, random_state=0)
+shared = df["door_id"].iloc[rte].isin(df["door_id"].iloc[rtr]).mean()
+print(f"a random split instead: {shared:.0%} of test photos show a door that also has a photo in training")
+
+# Preprocessing: same brightness scale for every photo, and the paint always positive
+def prep(imgs):
+    a = imgs - imgs.mean(axis=(1, 2), keepdims=True)
+    a = a / (a.std(axis=(1, 2), keepdims=True) + 1e-6)
+    border = np.concatenate([a[:, 0], a[:, -1], a[:, :, 0], a[:, :, -1]], axis=1).mean(axis=1)
+    a = a * np.where(border > 0, -1, 1)[:, None, None]     # a bright border means dark paint: flip
+    return a.reshape(len(a), -1)
+
+X, y = prep(photos), labels
+fig = plt.figure(figsize=(12, 3.2))
+ax = fig.add_subplot(1, 3, 1)
+ax.hist(contrast, bins=40, color="tab:blue", alpha=0.8)
+ax.axvline(0.06, color="tab:red", ls="--")
+ax.set(title="contrast of each photo", xlabel="standard deviation of brightness", ylabel="photos")
+show = np.r_[np.where(photos[:, 0].mean(axis=1) < 0.35)[0][:3], np.where(photos[:, 0].mean(axis=1) > 0.6)[0][:3]]   # 3 dark doors, 3 light
+for k, i in enumerate(show):
+    top, bottom = fig.add_subplot(2, 9, 4 + k), fig.add_subplot(2, 9, 13 + k)
+    top.imshow(photos[i], cmap="gray"); bottom.imshow(X[i].reshape(16, 16), cmap="gray")
+    top.axis("off"); bottom.axis("off")
+    if k == 0:
+        top.set_title("as taken", fontsize=9, loc="left"); bottom.set_title("after prep", fontsize=9, loc="left")
+fig.tight_layout()
+```
+
+</Run>
+
+Three cleaning steps, each with its count printed so the report can quote it:
+
+- `df.duplicated("pixels")` finds 7 photos identical to an earlier one, pixel for pixel: uploaded twice.
+- The **contrast**, the standard deviation of a photo's brightness, separates readable from unreadable photos cleanly: the histogram has a small group below 0.05, a gap, and everything else from about 0.13 up. A threshold of 0.06 sits in the gap and removes 9 photos.
+- The door check finds 13 doors whose photos carry different labels. `settle` returns the label that more than half of a door's photos agree on, or −1 when there is none. Five doors have a clear majority (door D055 was typed 7, 7 and 9, so its 9 is fixed to 7). Eight doors split one against one, or three ways for D146, so the label cannot be decided without looking; their 17 photos are left out. A person could look at them and put them back later.
+
+`GroupShuffleSplit` then puts 35% of the doors, not of the photos, in the test set: 164 photos of 89 doors, none of which has a photo in training. A plain `train_test_split` of photos would have put 58% of the test photos next to a sister photo of the same door in training.
+
+`prep` gives every photo mean 0 and standard deviation 1, then checks the border: the border of a photo is mostly door, so if it is brighter than average the paint is dark, and the whole photo is multiplied by −1. The bottom row of the figure shows the result: the paint is bright on every photo, whatever the door. Because `prep` uses only the photo itself, it can be applied to training and test photos alike without any leakage.
+
+<Run title="3. Baselines">
+
+```python
+import warnings
+from sklearn.datasets import load_digits
+from sklearn.linear_model import LogisticRegression
+from sklearn.neural_network import MLPClassifier
+from scipy import ndimage
+warnings.filterwarnings("ignore")                   # short training runs warn that they have not converged
+
+# Related data with plenty of labels: clean scans of handwritten digits (the first 1,200 of scikit-learn's set)
+d = load_digits()
+scans = np.stack([ndimage.zoom(im / 16, 2, order=1) for im in d.images[:1200]]).clip(0, 1)   # 8x8 -> 16x16
+scan_labels = d.target[:1200]
+
+def score(model, features=lambda Z: Z):
+    return round(model.score(features(X[te]), y[te]), 3)
+
+rows = {
+    "always guess the commonest digit": round(np.mean(y[te] == np.bincount(y[tr]).argmax()), 3),
+    "logistic regression, door photos only": score(LogisticRegression(C=0.1, max_iter=2000).fit(X[tr], y[tr])),
+    "small network, door photos only": score(MLPClassifier((128,), alpha=1e-2, max_iter=300, random_state=0).fit(X[tr], y[tr])),
+    "small network, clean scans only": score(MLPClassifier((128,), alpha=1e-3, max_iter=200, random_state=0).fit(prep(scans), scan_labels)),
+}
+print(f"accuracy on the {len(te)} test photos:")
+for k, v in rows.items():
+    print(f"  {k:40s} {v}")
+
+fig, axes = plt.subplots(2, 8, figsize=(9, 2.6))
+for k in range(8):
+    axes[0, k].imshow(scans[k], cmap="gray"); axes[0, k].axis("off")
+    axes[1, k].imshow(photos[np.where(y == k)[0][0]], cmap="gray"); axes[1, k].axis("off")
+axes[0, 0].set_title("scans", loc="left", fontsize=9); axes[1, 0].set_title("door photos", loc="left", fontsize=9)
+fig.tight_layout()
+```
+
+</Run>
+
+`load_digits` ships with scikit-learn, so it loads without a download. Its scans are 8 × 8; `ndimage.zoom(..., 2, order=1)` enlarges them to 16 × 16 by linear interpolation so they match the door photos. The figure shows the gap between the two sources: the scans are clean white strokes on black, the doors are blurred, noisy, sometimes squashed and painted with broader strokes.
+
+The table sets the bar. Guessing the commonest digit is right 9% of the time, about one in ten as expected. Trained on the 305 door photos alone, logistic regression reaches 81.7% and a small network with 128 hidden units 88.4%. A network of the same size trained on the 1,200 clean scans reaches only 75.6% on doors, even though it has never seen a badly drawn scan: that drop is the domain shift.
+
+`warnings.filterwarnings("ignore")` hides scikit-learn's warning that a network stopped before its loss fully settled. The short runs are deliberate, to keep the page fast; on your own computer, remove it and watch which models warn.
+
+<Run title="4. Augment the related data">
+
+```python
+rng = np.random.default_rng(0)
+
+def augment(img):
+    """A random, label-preserving change: turn, stretch, shift, swap paint and background, blur, noise."""
+    a = ndimage.rotate(img, rng.normal(0, 8), reshape=False, order=1, mode="nearest")
+    sx, sy = rng.uniform(0.8, 1.1, 2)
+    a = ndimage.affine_transform(a, [[1 / sy, 0], [0, 1 / sx]], offset=[7.5 - 7.5 / sy, 7.5 - 7.5 / sx], order=1, mode="nearest")
+    a = ndimage.shift(a, rng.normal(0, 0.8, 2), order=1, mode="nearest")
+    if rng.random() < 0.5:
+        a = 1 - a
+    return ndimage.gaussian_filter(a, rng.uniform(0.2, 0.7)) + rng.normal(0, 0.04, a.shape)
+
+# Two augmented copies of every scan, plus the originals
+aug = np.stack([augment(im) for _ in range(2) for im in scans])
+XS = prep(np.concatenate([scans, aug]))
+yS = np.tile(scan_labels, 3)
+pretrained = MLPClassifier((128,), alpha=1e-3, max_iter=200, random_state=0).fit(XS, yS)
+print(f"network trained on {len(XS)} scans and augmented scans, no door photo at all: test accuracy {score(pretrained)}")
+
+# Not every change keeps the label: a 6 turned upside down is a 9
+sixes = scans[scan_labels == 6]
+turned = prep(np.stack([np.rot90(im, 2) for im in sixes]))
+print(f"sixes turned upside down: the network reads {np.mean(pretrained.predict(turned) == 9):.0%} of them as 9")
+
+fig, axes = plt.subplots(1, 10, figsize=(10, 1.5))
+axes[0].imshow(scans[2], cmap="gray"); axes[0].set_title("scan", fontsize=9)
+for k in range(1, 8):
+    axes[k].imshow(augment(scans[2]), cmap="gray"); axes[k].set_title(f"aug {k}", fontsize=9)
+axes[8].imshow(sixes[0], cmap="gray"); axes[8].set_title("a 6", fontsize=9)
+axes[9].imshow(np.rot90(sixes[0], 2), cmap="gray"); axes[9].set_title("turned: 9?", fontsize=9)
+for ax in axes: ax.axis("off")
+fig.tight_layout()
+```
+
+</Run>
+
+`augment` makes one random, label-preserving change to a scan: a turn of about 8 degrees, a squash of up to 20% or a stretch of up to 10% in each direction, a shift of under a pixel, a 50% chance of swapping paint and background, a blur and some noise. `affine_transform` stretches the image about its centre: the matrix holds 1 over the scale for each axis, and the offset keeps the centre in place. The figure shows seven versions of one scan.
+
+Two augmented copies of each scan plus the originals make 3,600 training images. The network trained on them, still without a single door photo, reads 82.3% of the door test photos, up from 75.6% without augmentation. Swapping paint and background matters here, because about 30% of the doors have light paint on a dark door and the plain scans never look like that. The augmentations were chosen from what the door photos show, not from the test score.
+
+The last two pictures show why the rule *keep the label true* matters. A 6 turned upside down looks like a 9, and the network agrees for 91% of them. Adding 180-degree turns to the augmentations would train the network on hundreds of images labelled 6 that look like 9s.
+
+<Run title="5. Transfer: frozen features and fine-tuning">
+
+```python
+import copy
+
+# Transfer, way 1: freeze the pretrained network, use its hidden layer as features, train only a new head
+def frozen_features(Z):
+    return np.maximum(0, Z @ pretrained.coefs_[0] + pretrained.intercepts_[0])     # the 128 ReLU outputs
+
+# Transfer, way 2: fine-tune every weight on the door photos, a few passes at a small learning rate,
+# mixing in some scans each pass so the network does not forget what it knew
+def fine_tune(idx, epochs=15, seed=5):
+    net = copy.deepcopy(pretrained)
+    del net._optimizer                               # start a fresh optimiser...
+    net.learning_rate_init = 1e-3                    # ...with a small step
+    r = np.random.default_rng(seed)
+    for _ in range(epochs):
+        j = r.choice(len(XS), max(len(idx), 200), replace=False)
+        net.partial_fit(np.concatenate([X[idx], XS[j]]), np.concatenate([y[idx], yS[j]]))
+    return net
+
+# How many labelled door photos does each approach need? Repeat each size with 3 random draws.
+print("training photos per digit:", np.bincount(y[tr]).tolist())
+sizes, curve = [3, 6, 12, None], []
+for n in sizes:
+    for draw in range(1 if n is None else 3):
+        r = np.random.default_rng(draw)
+        idx = tr if n is None else np.concatenate([r.choice(tr[y[tr] == c], n, replace=False) for c in range(10)])
+        scratch = MLPClassifier((128,), alpha=1e-2, max_iter=300, random_state=0).fit(X[idx], y[idx])
+        head = LogisticRegression(C=0.1, max_iter=2000).fit(frozen_features(X[idx]), y[idx])
+        curve.append({"labelled photos": len(idx), "from scratch": score(scratch),
+                      "frozen + new head": score(head, frozen_features), "fine-tuned": score(fine_tune(idx))})
+curve = pd.DataFrame(curve).groupby("labelled photos").mean().round(3)
+curve.loc[:, "no door labels"] = score(pretrained)
+print(curve.to_string())
+
+fig, ax = plt.subplots(figsize=(7, 3.6))
+for col, c in zip(curve.columns, ["tab:grey", "tab:green", "tab:blue", "tab:orange"]):
+    ax.plot(curve.index, curve[col], "o-" if col != "no door labels" else "--", color=c, label=col)
+ax.set(xscale="log", xlabel="labelled door photos used (log scale)", ylabel="test accuracy",
+       title="Transfer helps most when labels are few")
+ax.set_xticks(curve.index); ax.set_xticklabels(curve.index)
+ax.legend(frameon=False, fontsize=8)
+fig.tight_layout()
+```
+
+</Run>
+
+`pretrained` is the network from cell 4. Its first layer holds a weight matrix `coefs_[0]` (256 inputs by 128 hidden units) and a bias `intercepts_[0]`, and `frozen_features` reproduces the hidden layer by hand: multiply, add, then ReLU. Those 128 numbers per photo are the features a new logistic-regression head learns from, while the network itself stays frozen.
+
+`fine_tune` copies the whole network and keeps training it with `partial_fit`, one pass over the data per call. Deleting `_optimizer` makes scikit-learn start a fresh Adam optimiser with the new, small learning rate; otherwise it would continue with the old one's state. Each pass mixes the door photos with a random sample of the scans, so the network is pulled towards doors without forgetting digits in general.
+
+The table repeats every size with three random draws of the labelled photos and averages them, because one draw of 30 photos is luck as much as method. Read it as the learning curves in the figure:
+
+- With 3 labelled photos per digit (30 in all), the network trained from scratch reads 54% of the test photos, the frozen features with a new head 63%, and the fine-tuned network 84%.
+- The fine-tuned network starts from the pretrained one's 82% and improves slowly with more labels; the other two climb steeply.
+- With all 305 labels the three end within about two points of each other, from 87.8% to 89.6%. With 164 test photos one photo is 0.6 points, so these differences are within noise.
+
+That is the main lesson of transfer learning: a large gain when labels are scarce, little when they are plentiful. Here fine-tuning does well with very few labels because the classes are the same, so the pretrained head is already useful. When your classes are new, the head must be learned from scratch, and freezing the rest is often the better choice for the first few dozen labels.
+
+<Run title="6. A second check of the labels">
+
+```python
+from sklearn.model_selection import GroupKFold, cross_val_predict
+
+# Look for wrong labels in the TRAINING photos: predict each one with a model that never saw it
+F_tr = frozen_features(X[tr])
+oof = cross_val_predict(LogisticRegression(C=0.1, max_iter=2000), F_tr, y[tr], cv=GroupKFold(5),
+                        groups=df["door_id"].iloc[tr], method="predict_proba")
+p_given = oof[np.arange(len(tr)), y[tr]]
+suspect = np.where((p_given < 0.05) & (oof.max(axis=1) > 0.7))[0]
+print(f"{len(suspect)} training photos whose label the model finds very unlikely:")
+print(pd.DataFrame({"photo": df["photo_id"].iloc[tr[suspect]].to_numpy(), "door": df["door_id"].iloc[tr[suspect]].to_numpy(),
+                    "label typed": y[tr[suspect]], "model says": oof[suspect].argmax(axis=1),
+                    "model's confidence": oof[suspect].max(axis=1).round(2)}).to_string(index=False))
+
+cols = int(np.ceil(len(suspect) / 2))
+fig, axes = plt.subplots(2, cols, figsize=(1.1 * cols, 2.9), squeeze=False)
+for ax in axes.ravel():
+    ax.axis("off")
+for ax, s in zip(axes.ravel(), suspect):
+    ax.imshow(photos[tr[s]], cmap="gray")
+    ax.set_title(f"{y[tr[s]]} → {oof[s].argmax()}", fontsize=9)
+fig.suptitle("label typed → model's guess", fontsize=9)
+fig.tight_layout()
+
+# Leave the suspects out of training (they stay in the test set if they are there: the test is not edited)
+final = fine_tune(tr)                                # the photos look hard, not mislabelled: keep them all
+print(f"\nfine-tuned on all {len(tr)} training photos: {score(final)} | without the {len(suspect)} suspects: {score(fine_tune(np.delete(tr, suspect)))}")
+```
+
+</Run>
+
+`cross_val_predict` with `GroupKFold(5)` predicts each training photo with a model trained on the other four fifths of the doors, so no photo, and no photo of the same door, helps predict itself. With `method="predict_proba"` it returns the probabilities for all ten digits, and `oof[np.arange(n), y[tr]]` picks out, for each photo, the probability of the label it was given. The model is the frozen features with a logistic-regression head, which is fast to fit five times.
+
+Ten photos have a given label the model rates under 5% while being at least 70% sure of another digit. Look at them before acting. Most are hard rather than mislabelled: broad-brush 1s that look like 8s, faint 8s that look like 1s, a smudged 3. None is clearly the model's digit, so all are kept, and leaving them out would not change the test score here (87.8% either way).
+
+Because the data is made up, we can check what the door rule found. Every wrong label the generator planted was on a door with more than one photo, and the door check in cell 2 caught all of them. Doors with a single photo cannot be checked that way, and in real data that is where a model's second opinion earns its place.
+
+<Run title="7. The confusion matrix">
+
+```python
+from sklearn.metrics import confusion_matrix, classification_report
+
+pred = final.predict(X[te])
+cm = confusion_matrix(y[te], pred)
+print("rows: true digit, columns: predicted digit")
+print(pd.DataFrame(cm, index=range(10), columns=range(10)).to_string(), end="\n\n")
+print(classification_report(y[te], pred, digits=3))
+
+pairs = [(cm[i, j], i, j) for i in range(10) for j in range(10) if i != j and cm[i, j] > 0]
+print("most common mistakes:", ", ".join(f"{i} read as {j} ({n})" for n, i, j in sorted(pairs, reverse=True)[:5]))
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.4))
+recall_view = cm / cm.sum(axis=1, keepdims=True)
+for ax, m, title, fmt in [(axes[0], cm, "counts", "d"), (axes[1], recall_view, "share of each true digit (rows sum to 1)", ".2f")]:
+    ax.imshow(m, cmap="Blues")
+    for i in range(10):
+        for j in range(10):
+            if m[i, j] > 0:
+                ax.text(j, i, format(m[i, j], fmt), ha="center", va="center", fontsize=7,
+                        color="white" if m[i, j] > 0.6 * m.max() else "black")
+    ax.set(xticks=range(10), yticks=range(10), xlabel="predicted digit", ylabel="true digit", title=title)
+fig.tight_layout()
+```
+
+</Run>
+
+`confusion_matrix(y_true, y_pred)` returns a 10 × 10 array: rows are the true digits, columns the predictions, and `cm[1, 8]` counts the real 1s read as 8. The left plot shows counts, the right plot divides each row by its total, so the diagonal shows each digit's recall directly.
+
+The final model reads 87.8% of the test photos, but the matrix shows the errors are not spread evenly:
+
+- **1 is the weak spot**: only 5 of 10 are read correctly, and the other five go to 3 (2), 8 (2) and 9 (1). Many of the 1s were painted with a broad brush, and a wide bar is easy to confuse with a fuller digit.
+- **8 has the lowest precision**: of the 11 photos called 8, only 5 are 8s. The model uses 8 as its answer for thick, blurry shapes.
+- **9 read as 7** is the largest single cell, 3 photos: in a small, blurred photo the loop of a 9 can shrink to a 7's bar.
+- 6 has recall 1.000, every 6 right, but there are only 10 of them, so that figure could easily be 0.8 on another test set.
+
+`classification_report` prints the same story per digit: precision, recall, F1 and the number of test photos (`support`). The macro average gives every digit equal weight, so the weak 1s and 8s pull it down to an F1 of 0.850; the weighted average, which counts digits by their size, is 0.881.
+
+<Run title="8. Mistakes, confidence and the report">
+
+```python
+# Project: read the mistakes, choose when to ask a person, and write the report
+proba = final.predict_proba(X[te])
+conf = proba.max(axis=1)
+wrong = np.where(pred != y[te])[0]
+
+fig, axes = plt.subplots(2, 10, figsize=(10, 2.9))
+for ax in axes.ravel():
+    ax.axis("off")
+for ax, w in zip(axes.ravel(), wrong):
+    ax.imshow(photos[te[w]], cmap="gray")
+    ax.set_title(f"{y[te][w]}→{pred[w]}  {conf[w]:.0%}", fontsize=8)
+fig.suptitle(f"the {len(wrong)} mistakes: true → predicted, and the model's confidence", fontsize=9)
+fig.tight_layout()
+
+# If the model only answers when it is confident enough, and sends the rest to a person:
+thresholds = np.array([0, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 0.98, 0.99])
+coverage = np.array([np.mean(conf >= t) for t in thresholds])
+acc_kept = np.array([np.mean(pred[conf >= t] == y[te][conf >= t]) for t in thresholds])
+fig, ax = plt.subplots(figsize=(6, 3.4))
+ax.plot(coverage, acc_kept, "o-", color="tab:blue")
+for t, c, acc in zip(thresholds, coverage, acc_kept):
+    if t in (0.8, 0.95, 0.99):
+        ax.annotate(f"confidence ≥ {t}", (c, acc), textcoords="offset points", xytext=(6, -12), fontsize=8)
+ax.set(xlabel="share of photos the model answers", ylabel="accuracy on those photos", title="Answer fewer, be right more often")
+ax.invert_xaxis()
+fig.tight_layout()
+print(pd.DataFrame({"threshold": thresholds, "answered": coverage.round(3), "accuracy": acc_kept.round(3)}).to_string(index=False), end="\n\n")
+
+t_pick = 0.95
+ok = conf >= t_pick
+print(f"mistakes: {len(wrong)} of {len(te)}; mean confidence when right {conf[pred == y[te]].mean():.2f}, when wrong {conf[wrong].mean():.2f}")
+print(f"answering only at confidence >= {t_pick}: covers {ok.mean():.0%} of photos with accuracy {np.mean(pred[ok] == y[te][ok]):.1%}; "
+      f"the other {np.sum(~ok)} go to a person")
+
+# How sure is the test accuracy? Resample whole DOORS, because photos of one door are not independent
+rng = np.random.default_rng(0)
+doors_te = df["door_id"].iloc[te].to_numpy()
+right_by_door = pd.Series(pred == y[te]).groupby(doors_te)
+door_ids = np.array(list(right_by_door.groups))
+hits, counts = right_by_door.sum().to_numpy(), right_by_door.size().to_numpy()
+boot = [hits[i].sum() / counts[i].sum() for i in (rng.integers(0, len(door_ids), len(door_ids)) for _ in range(2000))]
+lo, hi = np.percentile(boot, [2.5, 97.5])
+
+worst = pd.Series(classification_report(y[te], pred, output_dict=True)).drop(["accuracy", "macro avg", "weighted avg"]).map(lambda r: r["recall"]).sort_values()
+report = [
+    f"Task: read the painted digit in a photo of a Riverbend door. {len(df)} usable photos of {df['door_id'].nunique()} doors after removing {dup.sum()} duplicates, {unreadable.sum()} unreadable photos and the doors whose labels disagreed with no majority.",
+    f"Split by door: {len(tr)} photos for training, {len(te)} photos of {len(set(doors_te))} other doors for the test, used once.",
+    f"Model: a small network trained on {len(XS)} clean and augmented scans of handwritten digits, then fine-tuned on the door photos.",
+    f"Test accuracy {np.mean(pred == y[te]):.1%} (95% interval {lo:.1%} to {hi:.1%}, resampling doors). Trained on door photos alone, the same network reaches a similar score with all {len(tr)} labels, but needs most of them: with 3 labelled photos per digit it reached {curve.iloc[0]['from scratch']:.0%} against {curve.iloc[0]['fine-tuned']:.0%} for the fine-tuned network.",
+    f"Weakest digits by recall: {worst.index[0]} ({worst.iloc[0]:.0%}) and {worst.index[1]} ({worst.iloc[1]:.0%}). The model is overconfident: its mistakes average {conf[wrong].mean():.0%} confidence.",
+    f"Use: answer automatically only at confidence {t_pick} or more ({ok.mean():.0%} of photos, {np.mean(pred[ok] == y[te][ok]):.0%} right) and send the rest to a person.",
+    "Limits: made-up photos of single digits; real door photos need finding and cropping the number first, and a new town, paint style or camera needs new test photos.",
+]
+print("\nREPORT")
+for i, line in enumerate(report, 1):
+    print(f"{i}. {line}")
+```
+
+</Run>
+
+The grid shows all 20 mistakes with the true digit, the prediction and the model's confidence. Several are hard for a person too, yet some of the mistakes come with a confidence of 100%. The model is **overconfident**: its correct answers average 97% confidence, its mistakes 85%. Confidence still carries information, which the table and the curve show: answering only when the confidence is at least 0.95 covers 81% of the photos with 94.7% of them right, and sends the other 31 to a person. Where to set the threshold is a business decision: how costly a wrong delivery is against the cost of a person checking.
+
+The bootstrap resamples doors. `groupby(doors_te)` collects the right-or-wrong results door by door, and each of 2,000 rounds draws 89 doors with replacement and divides the total right by the total photos of the drawn doors. The middle 95% runs from 82.2% to 93.1%, an interval about 11 points wide, which is what 164 photos from 89 doors can tell us.
+
+The report is built from the variables, as in X1, so every number in it stays correct if anything upstream changes. It names the cleaning, the split, the model, the test result with its interval, the weak classes, the suggested way to use the model and its limits.
+## <span class="sec-tag">The code</span>The same project with your own photos, in PyTorch
+
+For your own computer (`pip install torch torchvision scikit-learn pandas pillow`). Lesson D8 has the training loop for fine-tuning a pretrained ResNet-18; this version adds the project steps around it. Keep a table `photos.csv` with one row per photo: its file path, its label and its group (the object, person, session or place it shows). The script removes exact duplicates by hashing the files, settles groups whose labels disagree, splits by group, fine-tunes, and prints a confusion matrix on the test set.
+
+```python
+import hashlib
+import pandas as pd
+import torch
+from torch import nn
+from PIL import Image
+from torchvision import models, transforms
+from sklearn.model_selection import GroupShuffleSplit
+from sklearn.metrics import confusion_matrix, classification_report
+
+df = pd.read_csv("photos.csv")                    # columns: path, label, group
+df["hash"] = [hashlib.md5(open(p, "rb").read()).hexdigest() for p in df["path"]]
+df = df.drop_duplicates("hash")                   # the same file twice
+majority = df.groupby("group")["label"].agg(lambda s: s.mode()[0] if (s == s.mode()[0]).mean() > 0.5 else None)
+df["label"] = df["group"].map(majority)
+df = df.dropna(subset=["label"])                  # groups with no clear majority: look at them by hand
+classes = sorted(df["label"].unique())
+tr, te = next(GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=0).split(df, groups=df["group"]))
+
+mean, std = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]     # the preprocessing the network was trained with
+train_tf = transforms.Compose([transforms.RandomResizedCrop(224, scale=(0.7, 1.0)), transforms.RandomRotation(10),
+                               transforms.ColorJitter(0.3, 0.3, 0.3), transforms.ToTensor(), transforms.Normalize(mean, std)])
+test_tf = transforms.Compose([transforms.Resize(256), transforms.CenterCrop(224), transforms.ToTensor(), transforms.Normalize(mean, std)])
+
+class Photos(torch.utils.data.Dataset):
+    def __init__(self, rows, tf): self.rows, self.tf = rows.reset_index(drop=True), tf
+    def __len__(self): return len(self.rows)
+    def __getitem__(self, i):
+        r = self.rows.iloc[i]
+        return self.tf(Image.open(r["path"]).convert("RGB")), classes.index(r["label"])
+
+train_loader = torch.utils.data.DataLoader(Photos(df.iloc[tr], train_tf), batch_size=32, shuffle=True)
+test_loader = torch.utils.data.DataLoader(Photos(df.iloc[te], test_tf), batch_size=64)
+
+model = models.resnet18(weights=models.ResNet18_Weights.DEFAULT)
+model.fc = nn.Linear(model.fc.in_features, len(classes))
+loss_fn = nn.CrossEntropyLoss()
+
+def fit(epochs, lr, whole_network):
+    for name, p in model.named_parameters():
+        p.requires_grad = whole_network or name.startswith("fc.")
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr, weight_decay=1e-4)
+    model.train()
+    for _ in range(epochs):
+        for x, y in train_loader:
+            opt.zero_grad(); loss_fn(model(x), y).backward(); opt.step()
+
+fit(3, 1e-3, whole_network=False)                 # the new head on frozen features
+fit(5, 1e-4, whole_network=True)                  # then everything, gently
+
+model.eval(); preds, truth = [], []
+with torch.no_grad():
+    for x, y in test_loader:
+        preds += model(x).argmax(1).tolist(); truth += y.tolist()
+print(pd.DataFrame(confusion_matrix(truth, preds), index=classes, columns=classes))
+print(classification_report(truth, preds, target_names=[str(c) for c in classes], digits=3))
+```
+
+With a few hundred photos this runs on a laptop's CPU in minutes; a GPU makes the second stage much faster. The augmentations (`RandomResizedCrop`, `RandomRotation`, `ColorJitter`) suit everyday photos; choose your own from what your photos really vary in, and leave out flips if your classes have a direction, such as text or arrows. Once the model is chosen, look at the test mistakes as images, as in cell 8, before believing the score.
+
+## Check yourself
+
+<div class="quiz" data-q="imageproject"></div>
+
+## Exercises
+
+The solutions reuse the variables from the lesson's cells, so run those first.
+
+<div class="ex">
+
+#### <span>Ex 1</span>Look several times: test-time augmentation
+
+Instead of predicting each test photo once, predict several gently turned and shifted copies and average the probabilities. Does it help the final model here?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Test-time augmentation: average the predictions over gentle changes of each test photo
+rng = np.random.default_rng(1)
+
+def gentle(img):
+    a = ndimage.rotate(img, rng.normal(0, 5), reshape=False, order=1, mode="nearest")
+    return ndimage.shift(a, rng.normal(0, 0.5, 2), order=1, mode="nearest")
+
+k = 8
+p_tta = np.mean([final.predict_proba(prep(np.stack([gentle(im) for im in photos[te]]))) for _ in range(k)], axis=0)
+p_tta = (p_tta * k + final.predict_proba(X[te])) / (k + 1)          # include the original photo too
+print(f"one look: {np.mean(pred == y[te]):.3f} | average of {k + 1} looks: {np.mean(p_tta.argmax(axis=1) == y[te]):.3f}")
+changed = np.where(p_tta.argmax(axis=1) != pred)[0]
+print(f"predictions changed: {len(changed)}; now right: {np.sum(p_tta.argmax(axis=1)[changed] == y[te][changed])}, "
+      f"now wrong: {np.sum(pred[changed] == y[te][changed])}")
+```
+
+**Test-time augmentation** often adds a point or two for large networks, because the average of several looks is less sensitive to one unlucky crop. Here it does the opposite: accuracy falls from 87.8% to 86.0%, because 3 predictions change and all 3 become wrong. The small network was fine-tuned on unturned door photos, and turning a blurry 16 × 16 photo by a few degrees and shifting it loses detail that this network relies on. The lesson is the habit, not the trick: an idea that usually helps still has to be measured, on validation data, before it goes into the final model. Measuring it on the test set, as here, is fine for an exercise but would count as a second look in a real project.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>How much does a random split flatter the model?
+
+Train the small network from scratch with five different splits made by door, and five made by photo, and compare the test accuracies.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# How much does a random split flatter the score?
+from sklearn.model_selection import train_test_split
+
+def from_scratch(train_idx, test_idx):
+    m = MLPClassifier((128,), alpha=1e-2, max_iter=300, random_state=0).fit(X[train_idx], y[train_idx])
+    return m.score(X[test_idx], y[test_idx])
+
+by_door, by_photo = [], []
+for seed in range(5):
+    a, b = next(GroupShuffleSplit(n_splits=1, test_size=0.35, random_state=seed).split(X, y, groups=df["door_id"]))
+    by_door.append(from_scratch(a, b))
+    a, b = train_test_split(np.arange(len(y)), test_size=0.35, random_state=seed)
+    by_photo.append(from_scratch(a, b))
+print("split by door: ", np.round(by_door, 3), "mean", round(np.mean(by_door), 3))
+print("split by photo:", np.round(by_photo, 3), "mean", round(np.mean(by_photo), 3))
+```
+
+Split by door, the network scores between 80.9% and 88.4%, 84.5% on average; split by photo, between 85.5% and 90.3%, 87.3% on average. The random split flatters it by about three points, because more than half of its test photos have a sister photo of the same door, with the same paint, brush and grain, in the training set. The spread across seeds, several points either way, is also worth noting: a single test set of this size gives only a rough figure, which is why cell 8 reports an interval.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Act on the error analysis
+
+The confusion matrix showed that 1s painted with a broad brush are often misread. Add a change that thickens the strokes, `ndimage.grey_dilation`, to half of the augmented scans, pretrain again, fine-tune again, and compare the overall accuracy and the recall of 1.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Error analysis pointed at broad-brush 1s. Add a "thicker stroke" change to the augmentation and see.
+rng = np.random.default_rng(0)
+
+def augment_thick(img):
+    if rng.random() < 0.5:
+        img = ndimage.grey_dilation(img, size=(2, 2))           # thicken the strokes
+    return augment(img)
+
+aug_t = np.stack([augment_thick(im) for _ in range(2) for im in scans])
+XS_t = prep(np.concatenate([scans, aug_t]))
+pre_t = MLPClassifier((128,), alpha=1e-3, max_iter=200, random_state=0).fit(XS_t, yS)
+
+net = copy.deepcopy(pre_t); del net._optimizer; net.learning_rate_init = 1e-3
+r = np.random.default_rng(5)
+for _ in range(15):
+    j = r.choice(len(XS_t), len(tr), replace=False)
+    net.partial_fit(np.concatenate([X[tr], XS_t[j]]), np.concatenate([y[tr], yS[j]]))
+
+for name, before, after in [("pretrained, no door labels", pretrained, pre_t), ("fine-tuned", final, net)]:
+    pb, pa = before.predict(X[te]), after.predict(X[te])
+    print(f"{name:27s} accuracy {np.mean(pb == y[te]):.3f} -> {np.mean(pa == y[te]):.3f} | "
+          f"recall of 1: {np.mean(pb[y[te] == 1] == 1):.2f} -> {np.mean(pa[y[te] == 1] == 1):.2f}")
+```
+
+`grey_dilation` replaces each pixel by the largest value in a 2 × 2 window, which widens bright strokes by a pixel, much like a broader brush. Without any door labels the pretrained network improves from 82.3% to 86.0%, so thick strokes were a real part of the domain shift. After fine-tuning, the recall of 1 rises from 0.50 to 0.70, two more of the ten 1s read correctly, while the overall accuracy moves from 87.8% to 87.2%, one photo fewer right. With ten test 1s, two photos are not proof, but the direction matches the diagnosis. The next step in a real project would be to collect more photos of broad-brush 1s and check the change on fresh test photos.
+
+</details>
+</div>
+
+## Summary
+
+- **Frame the task by its use:** what one example is, what the photos will look like, and what groups them (door, person, session).
+- **Clean before modelling:** remove exact duplicates and unreadable images, count what you removed, and check labels two ways: groups that disagree, then a model's out-of-fold doubts. Look at suspect images before dropping them.
+- **Split by group** so near copies never sit on both sides; a split by photo flattered the score here by about three points.
+- **Preprocess every image the same way**, and use exactly the preprocessing a pretrained network expects.
+- **Baselines** show the floor, what your own data alone achieves, and how large the domain shift is.
+- **Transfer learning:** use the pretrained network as it is, freeze it and train a new head, or fine-tune everything with a small learning rate. It helps most when labels are few: with 30 labels, 84% against 54% from scratch.
+- **Augment with label-preserving changes** that happen in real photos, on training data only; a 6 turned upside down is a 9.
+- **Read the confusion matrix** by rows (recall), columns (precision) and the large off-diagonal cells; small classes give rough figures.
+- **Confidence** can send uncertain cases to a person, but check how well it separates right from wrong: networks are often overconfident.
+- **Bootstrap by group** for an honest interval, and generate the report from the code.
