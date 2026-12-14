@@ -1,0 +1,793 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Plotting with matplotlib and seaborn
+module: t7
+meta: About 65 minutes · Figure, Axes and Artists; line, scatter, bar and histogram; box, violin and ECDF; subplots and layouts; colour and colormaps; honest charts; what seaborn adds · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'A table of numbers hides its shape. A plot shows trends, groups, outliers and mistakes at a glance, which is why every analysis starts and ends with pictures. This lesson teaches matplotlib, the library almost every Python plot is built on, through its object model of Figures, Axes and Artists. It covers the main chart types and when each is the right one, how to lay out several plots, how to use colour well and how to keep a chart honest. It then shows what seaborn adds on top. The project draws a one-page visual summary of a medical dataset.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A figure, and why we draw one
+
+<Fig name="t7-plotting" wide caption="<b>Left:</b> the parts of a matplotlib figure. The Figure is the whole canvas; an Axes is one plotting area with its own x and y axis, title and labels; everything drawn, from a line to a tick label, is an Artist. <b>Right:</b> Anscombe's quartet. All four data sets have the same mean, the same correlation and the same fitted line, yet one is a straight line, one a curve, one has a single outlier, and one is a single high point dragging an otherwise flat column. Only the plots show it."/>
+
+Three ideas carry this lesson:
+
+1. **Plot before you trust a number.** A mean, a correlation or a fitted line summarises data, and very different data can share the same summary. Look at the data first, and again after every step that changes it.
+2. **Pick the chart from the question.** "How does it change over time?" wants a line. "How do groups compare?" wants bars or box plots. "How are two numbers related?" wants a scatter plot. "How are values spread?" wants a histogram or an ECDF.
+3. **Work with objects, not with a global state.** Create a Figure and its Axes with `plt.subplots`, then call methods on each Axes. The code says exactly which plot it changes, and it scales from one panel to twenty.
+
+## <span class="sec-tag">The theory</span>How plots are made and read
+
+### The matplotlib object model
+
+matplotlib draws a tree of objects called **Artists**. At the top is the **Figure**, the whole canvas, with a size in inches. Inside it are one or more **Axes**, each a rectangle where data is drawn, with its own x and y **Axis** objects that own the ticks, tick labels and limits. Every line, marker, bar, piece of text and legend is an Artist attached to an Axes. Changing a plot means calling a setter on the right Artist: `ax.set_title`, `line.set_linewidth`, `ax.set_xlim`.
+
+There are two ways to write matplotlib code:
+
+| Style | Example | Use it for |
+|---|---|---|
+| object-oriented | `fig, ax = plt.subplots()` then `ax.plot(x, y)`, `ax.set_xlabel(...)` | everything you keep: scripts, notebooks, reports |
+| pyplot state machine | `plt.plot(x, y)`, `plt.xlabel(...)` | quick throwaway looks |
+
+The pyplot functions act on the "current" Axes, whichever was made or touched last. That is convenient for one plot and confusing with several, so this course uses the object-oriented style. The two mix freely: `plt.gca()` returns the current Axes, and `plt.subplots` is itself a pyplot function.
+
+`plt.subplots(nrows, ncols)` returns the Figure and the Axes: one Axes object for a single plot, or a NumPy array of them for a grid, indexed as `axes[row, col]`. `sharex` and `sharey` make panels use the same limits, which makes them comparable at a glance.
+
+### Choosing a chart
+
+| Question | Chart | matplotlib |
+|---|---|---|
+| How does a value change over time? | line | `ax.plot`, with dates on the x axis |
+| How do two numbers relate? | scatter | `ax.scatter`; `ax.hexbin` for many points |
+| How do categories compare? | bars, sorted | `ax.bar`, `ax.barh`, `ax.bar_label` |
+| What are the parts of a whole? | stacked bars | `ax.bar(..., bottom=...)` |
+| How are values spread? | histogram, KDE, ECDF | `ax.hist`, `scipy.stats.gaussian_kde`, `ax.step` |
+| How do spreads compare across groups? | box, violin, strip | `ax.boxplot`, `ax.violinplot`, jittered `ax.scatter` |
+| How do many variables relate? | pair plot, heatmap | a grid of `ax.scatter`; `ax.imshow` |
+
+Pie charts are missing on purpose. People judge angles and areas far less accurately than lengths along a common scale, so a sorted bar chart almost always shows the same parts of a whole more clearly.
+
+### How people read charts
+
+Studies of graphical perception, notably by William Cleveland and Robert McGill in the 1980s, ranked how accurately people compare values shown in different ways. **Position along a common scale** is read most accurately, then length, then angle and slope, then area, and colour intensity least of all. So the most important comparison in a chart should be shown by position, such as two bars side by side from the same baseline, not by two shades of a colour.
+
+Two rules follow from this:
+
+- **Bars start at zero.** A bar's length is its value. Starting the axis at 40 makes a bar of 50 look twice as long as a bar of 45. Lines and scatter plots show position, not length, so their axes may start wherever the data is.
+- **One message per chart.** A chart that answers one question clearly beats one that answers four badly. Several small charts, each simple, usually beat one crowded chart. Edward Tufte called a grid of the same chart for different groups **small multiples**.
+
+### Colour
+
+Colour does three different jobs, and each needs a different kind of **colormap**:
+
+| Kind | For | Examples |
+|---|---|---|
+| qualitative | unordered groups, such as species | `tab10`, the default line colours |
+| sequential | an amount from low to high | `viridis`, `Blues` |
+| diverging | an amount above or below a midpoint, such as a correlation | `RdBu_r` with `vmin=-1, vmax=1` |
+
+`viridis` changes evenly in lightness from dark to light, so equal steps in the data look like equal steps in colour, and it still reads in greyscale. Rainbow maps such as `jet` show false boundaries where the hue changes quickly. About one man in twelve has some form of red–green colour blindness, so avoid using red against green as the only difference, and where possible label things directly as well as colouring them.
+
+### Distributions
+
+A **histogram** cuts the range into bins and counts the values in each. The picture depends on the bin width: too wide hides structure, too narrow shows noise. `bins="auto"` picks a width from the data's size and spread, and `density=True` scales the bars so their area is 1, which lets groups of different sizes be compared.
+
+A **kernel density estimate** (KDE) replaces each value with a small bump and adds the bumps up:
+
+$$\hat f(x) = \frac{1}{n h} \sum_{i=1}^{n} K\!\left(\frac{x - x_i}{h}\right),$$
+
+where $K$ is usually the standard normal curve and $h$, the **bandwidth**, plays the role of the bin width. Scott's rule sets $h = \sigma\, n^{-1/5}$ for a sample standard deviation $\sigma$. A KDE is smooth, but it can draw density where no value can be, such as below zero for a measurement that is always positive.
+
+A **box plot** summarises a group with five numbers. The box runs from the first quartile $Q_1$ to the third $Q_3$, with a line at the median. The whiskers reach the furthest values within $1.5 \times \text{IQR}$ of the box, where $\text{IQR} = Q_3 - Q_1$, and points beyond them are drawn separately. A **violin plot** draws a KDE on both sides instead, and a **strip plot** draws every point, jittered sideways so they do not overlap. With fewer than a few hundred points per group, showing the points beats any summary.
+
+The **empirical cumulative distribution function** (ECDF) plots, for each value $x$, the share of the data at or below $x$:
+
+$$\hat F(x) = \frac{1}{n}\,\#\{\, i : x_i \le x \,\}.$$
+
+It needs no bins or bandwidth, shows every point, and lets you read the median, any percentile, or the share above a threshold straight off the chart.
+
+### Many points and many panels
+
+When thousands of points overlap, a scatter plot becomes a solid blob and hides where the data is dense. Making markers small and transparent with `alpha` helps up to tens of thousands of points; beyond that, count points in hexagons with `hexbin` or in squares with `hist2d` and show the counts as colour.
+
+For layouts beyond a plain grid, `plt.subplot_mosaic` takes a picture of the layout as a nested list of names, and a name repeated across cells makes one panel span them. `layout="constrained"` moves panels apart so their labels do not overlap, as `fig.tight_layout()` does after the fact. `ax.twinx()` adds a second y axis on the right that shares the x axis. Use it sparingly: two scales on one chart invite readers to compare lines whose positions depend on arbitrary choices of limits.
+
+**Log scales** turn multiplication into addition. On log–log axes the curve $y = c\,x^{p}$ becomes the straight line $\log y = \log c + p \log x$, with slope $p$, which is how you spot a power law. A log y axis alone shows exponential growth as a straight line.
+
+### seaborn
+
+seaborn is a library built on matplotlib for statistical plots. Its functions take a tidy DataFrame, in the shape of lesson T6, and column names. One argument, `hue`, colours by a column; `col` and `row` draw small multiples. It also computes the statistics, such as KDEs, confidence intervals and regression lines, and every seaborn plot is ordinary matplotlib Axes underneath, so the methods in this lesson style them.
+
+seaborn is not available in this website's in-browser Python, so the cells build each plot from matplotlib directly, which also shows what seaborn does for you. On your own computer, after `pip install seaborn`, the same plots are one line each:
+
+```python
+import seaborn as sns
+sns.histplot(data=df, x="mean radius", hue="diagnosis", kde=True, stat="density")
+sns.boxplot(data=df, x="diagnosis", y="mean radius"); sns.stripplot(data=df, x="diagnosis", y="mean radius")
+sns.violinplot(data=df, x="diagnosis", y="mean radius")
+sns.ecdfplot(data=df, x="mean radius", hue="diagnosis")
+sns.scatterplot(data=wine, x="alcohol", y="color_intensity", hue="cultivar")
+sns.lineplot(data=sales, x="date", y="cups_sold", hue="branch")      # draws the mean and a 95% band
+sns.barplot(data=sales, x="weekday", y="cups_sold", hue="branch")    # mean with error bars
+sns.pairplot(data=iris_df, hue="species")
+sns.heatmap(iris_df.drop(columns="species").corr(), annot=True, cmap="RdBu_r", vmin=-1, vmax=1)
+sns.relplot(data=sales, x="temp_c", y="cups_sold", col="branch")      # small multiples by branch
+```
+
+<Callout type="core" title="Under the hood: from data to pixels">
+Each Artist stores its data in data coordinates. To draw, matplotlib passes every point through a chain of **transforms**: data coordinates to axes coordinates, where (0, 0) is the Axes' lower left corner and (1, 1) its upper right, then to figure coordinates, and finally to display pixels. Log scales and date axes are just different data transforms, which is why `ax.text(x, y, ..., transform=ax.transAxes)` can place text at a fixed spot in the Axes whatever the data. A **backend** then turns the drawing commands into output. The Agg backend rasterises them into pixels with anti-aliasing and writes PNG files; the SVG and PDF backends write vector shapes that stay sharp at any size. A PNG's size in pixels is its size in inches times its dpi (dots per inch). In this website, the plots are drawn by Agg inside the browser and shown as PNG images.
+</Callout>
+
+### Saving and honesty
+
+`fig.savefig("name.png", dpi=200, bbox_inches="tight")` saves a raster image; `.svg` or `.pdf` saves a vector one, best for lines and text in reports, while PNG is better for plots with very many points. `bbox_inches="tight"` trims the white margin.
+
+<Callout type="warn" title="Charts that mislead">
+The commonest ways a chart misleads are a bar axis that does not start at zero, two y axes whose limits were chosen to make lines cross, a cherry-picked time window, areas or 3D effects that exaggerate differences, and a smoothed line drawn without the raw data beneath it. A good test: would the reader reach the same conclusion from the numbers in a table? If not, the chart is doing the persuading, not the data.
+</Callout>
+
+## <span class="sec-tag">The code</span>Eight kinds of picture
+
+Each cell draws one kind of chart on a real or clearly made-up dataset. The café sales are the cleaned file from lesson T1, saved for you so the cells can start from tidy data; it is made up. The wine, breast cancer, iris and diabetes datasets come with scikit-learn and are real measurements. The project draws a one-page summary of the diabetes study.
+
+<Run title="1. Figure, Axes and Artists">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.artist import Artist
+
+x = np.linspace(0, 2 * np.pi, 200)
+
+# The object-oriented way: ask for a Figure and an Axes, then call methods on the Axes
+fig, ax = plt.subplots(figsize=(7, 3.6))
+line_sin, = ax.plot(x, np.sin(x), label="sin x")
+line_cos, = ax.plot(x, np.cos(x), "--", label="cos x")
+ax.axhline(0, color="grey", lw=0.8)                  # a reference line, also a Line2D
+ax.set_title("Two waves")
+ax.set_xlabel("x, in radians")
+ax.set_ylabel("value")
+ax.set_xticks([0, np.pi / 2, np.pi, 3 * np.pi / 2, 2 * np.pi],
+              ["0", "π/2", "π", "3π/2", "2π"])
+ax.legend(loc="upper right")
+ax.grid(alpha=0.3)
+
+print("figure:", type(fig).__name__, "| size in inches:", [float(v) for v in fig.get_size_inches()])
+print("axes in the figure:", len(fig.axes), "| lines on the axes:", len(ax.lines))
+print("x range shown:", [round(float(v), 2) for v in ax.get_xlim()])
+print("line colours:", line_sin.get_color(), line_cos.get_color())
+print("tick labels:", [t.get_text() for t in ax.get_xticklabels()])
+print("a line, the title and the axes are all Artists:",
+      all(isinstance(a, Artist) for a in [line_sin, ax.title, ax]))
+print("pyplot's 'current axes' is the one we made:", plt.gca() is ax)
+
+# Change a line after drawing it: every Artist has setters
+line_cos.set_linewidth(2.5)
+print("cos line width now:", line_cos.get_linewidth())
+```
+
+</Run>
+
+`plt.subplots` returned two objects: a Figure 7 by 3.6 inches, and one Axes inside it. Every later call is a method on that Axes, so the code says exactly where each thing goes. `ax.plot` returns a list of the lines it drew, which is why there is a comma after `line_sin`: it unpacks the one-item list.
+
+The Axes holds three lines, not two, because the horizontal reference line from `axhline` is also a line. Matplotlib chose the x limits itself, adding a 5% margin on each side of the data, and gave the two waves the first two colours of its default cycle, `#1f77b4` (blue) and `#ff7f0e` (orange). `set_xticks` with a second list replaces the numbers under the ticks with labels, here multiples of π.
+
+The title, each line and the Axes itself are all Artists, objects that know how to draw themselves and have setters for their properties. That is why the line width can change after the line was drawn. `plt.gca()`, pyplot's "current axes", is the Axes just made, which is how the two styles of matplotlib code can be mixed.
+
+<Run title="2. Lines and time series">
+
+```python
+import pandas as pd
+import matplotlib.dates as mdates
+from pyodide.http import open_url        # fetches a file from this website; on your own computer use
+sales = pd.read_csv(open_url("../../data/cafe-sales-clean.csv"),   # pd.read_csv("cafe-sales-clean.csv", ...)
+                    parse_dates=["date"])
+print("the cleaned café sales from lesson T1 (made up):", sales.shape)
+
+daily = sales.pivot(index="date", columns="branch", values="cups_sold")
+smooth = daily.rolling(7, center=True).mean()
+colours = {"Dhanmondi": "tab:blue", "Gulshan": "tab:orange"}
+
+fig, ax = plt.subplots(figsize=(9, 4))
+for b in daily.columns:
+    ax.plot(daily.index, daily[b], color=colours[b], lw=0.7, alpha=0.3)
+    ax.plot(smooth.index, smooth[b], color=colours[b], lw=2, label=f"{b}, 7-day mean")
+low = daily["Gulshan"].rolling(28, center=True).min()
+high = daily["Gulshan"].rolling(28, center=True).max()
+ax.fill_between(daily.index, low, high, color=colours["Gulshan"], alpha=0.08, lw=0)
+
+july = pd.Timestamp("2024-07-01")
+ax.axvline(july, color="grey", ls=":", lw=1)
+ax.annotate("price rises from 120 to 135 Tk", xy=(july, 322), xytext=(pd.Timestamp("2024-08-05"), 328),
+            arrowprops=dict(arrowstyle="->", color="grey"), fontsize=9)
+ax.xaxis.set_major_locator(mdates.MonthLocator())
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%b"))
+ax.set_xlim(daily.index[0], daily.index[-1])
+ax.set_ylim(100, 345)
+ax.set_ylabel("cups sold per day")
+ax.set_title("Daily cups sold in 2024, with a 7-day centred mean")
+ax.legend(loc="upper left", frameon=False)
+
+gap = daily.index[daily["Dhanmondi"].isna()]
+print("days with no Dhanmondi row:", [d.strftime("%d %b") for d in gap])
+print("days with no 7-day mean:", smooth.isna().sum().to_dict())
+print("busiest week, centred on:", {b: smooth[b].idxmax().strftime("%d %b") for b in smooth})
+print("lowest 7-day mean:", smooth.min().round(1).to_dict(), "| highest:", smooth.max().round(1).to_dict())
+print("x axis is in days since 1970:", [round(float(v)) for v in ax.get_xlim()])
+```
+
+</Run>
+
+`pivot` turned the long sales table into one column per branch with dates down the side, the shape `ax.plot` wants. Each branch is drawn twice: the raw daily counts as a faint thin line, and the 7-day centred mean as a strong one. The raw line stays visible so that the smoothing cannot hide anything, and the shaded band shows the lowest and highest day in each 28-day window for Gulshan.
+
+Dhanmondi has no row for 23 February, the day lesson T1 dropped because its date was impossible. `pivot` leaves that cell empty, matplotlib breaks a line at a missing value instead of joining across it, and every 7-day window that includes the day has no mean. That is why Dhanmondi's smooth line has a gap in late February and 13 missing means against Gulshan's 6, which are only the 3 days at each end of the year. A break in a line is honest: it shows the data really is missing.
+
+`MonthLocator` and `DateFormatter` put one tick at the start of each month, labelled with the month's short name. Underneath, dates are numbers of days since 1 January 1970, as the x limits show. The dotted line and the annotation mark the price rise in July; the 7-day mean is highest that week for Dhanmondi, and in early October for Gulshan. The y axis starts at 100, not 0. That is fine for a line chart, which shows position, not length.
+
+<Run title="3. Scatter plots and colour">
+
+```python
+from sklearn.datasets import load_wine
+wine = load_wine(as_frame=True)
+df = wine.frame
+print("wine:", df.shape, "| cultivars:", [str(n) for n in wine.target_names])
+
+fig, axes = plt.subplots(1, 3, figsize=(13, 4))
+
+# 1. A categorical colour per group, one scatter call per group gives a legend
+ax = axes[0]
+for k, name in enumerate(wine.target_names):
+    part = df[df["target"] == k]
+    ax.scatter(part["alcohol"], part["color_intensity"], s=22, alpha=0.75, label=name)
+ax.set(xlabel="alcohol, %", ylabel="colour intensity", title="Colour shows the group")
+ax.legend(title="cultivar", frameon=False)
+
+# 2. A continuous colour and a size: four variables on one flat plot
+ax = axes[1]
+pts = ax.scatter(df["flavanoids"], df["proline"], c=df["alcohol"], s=df["magnesium"] - 60,
+                 cmap="viridis", edgecolor="white", linewidth=0.4)
+fig.colorbar(pts, ax=ax, label="alcohol, %")
+ax.set(xlabel="flavanoids", ylabel="proline", title="Colour and size show two more numbers")
+
+# 3. Too many points: 20,000 made-up points as hexagonal bins
+rng = np.random.default_rng(7)
+xy = rng.multivariate_normal([0, 0], [[1, 0.8], [0.8, 1]], size=20_000)
+ax = axes[2]
+hb = ax.hexbin(xy[:, 0], xy[:, 1], gridsize=35, cmap="Blues")
+fig.colorbar(hb, ax=ax, label="points per hexagon")
+ax.set(xlabel="x", ylabel="y", title="20,000 points, binned", aspect="equal")
+fig.tight_layout()
+
+print("wines per cultivar:", df["target"].value_counts().sort_index().tolist())
+print("correlation of flavanoids and proline:", round(df["flavanoids"].corr(df["proline"]), 2))
+print("marker areas range from", int((df["magnesium"] - 60).min()), "to", int((df["magnesium"] - 60).max()), "square points")
+counts = hb.get_array()
+print("points in the fullest hexagon:", int(counts.max()), "| all points counted:", int(counts.sum()))
+```
+
+</Run>
+
+The left plot gives each cultivar its own `scatter` call, so each gets its own colour and a legend entry, and the groups are easy to tell apart. Class 1 wines are mostly lower in both alcohol and colour intensity, and class 2 high in colour intensity.
+
+The middle plot shows four numbers per wine. Position gives flavanoids and proline, colour gives alcohol through the `viridis` colormap, and marker size gives magnesium. `s` is a marker's area in square points, so it is set to `magnesium - 60`, from 10 to 102, to keep the markers readable. The colorbar is the legend for the colour. Size and colour are read much less accurately than position, so they are best for spotting patterns, such as the high-proline wines also being high in alcohol, rather than for reading values.
+
+The right plot shows 20,000 made-up points from a seeded random generator. As a scatter plot they would be one solid blob. `hexbin` counts the points in each hexagon instead and colours it by the count: the fullest hexagon holds 286 points, near the centre, and the counts add up to all 20,000. The `aspect="equal"` setting makes one unit the same length on both axes, so the cloud's slant shows the correlation of 0.8 truthfully.
+
+<Run title="4. Bar charts">
+
+```python
+sales["weekday"] = sales["date"].dt.day_name().str[:3]
+days = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"]
+stats = (sales.groupby(["weekday", "branch"])["cups_sold"]
+         .agg(["mean", "sem"]).unstack("branch").reindex(days))
+
+fig, axes = plt.subplots(1, 3, figsize=(14, 4.2))
+
+# 1. Grouped bars with error bars: shift each branch half a bar width
+ax = axes[0]
+pos = np.arange(len(days))
+w = 0.4
+for i, b in enumerate(["Dhanmondi", "Gulshan"]):
+    ax.bar(pos + (i - 0.5) * w, stats[("mean", b)], width=w, yerr=1.96 * stats[("sem", b)],
+           capsize=3, label=b, color=colours[b])
+ax.set_xticks(pos, days)
+ax.set(ylabel="mean cups per day", title="Cups by weekday, with 95% intervals")
+ax.set_ylim(0, 310)
+ax.legend(frameon=False, loc="upper center", ncol=2)
+
+# 2. Horizontal bars, sorted, with the values written on them
+ax = axes[1]
+monthly = sales.groupby(sales["date"].dt.strftime("%b"))["revenue_tk"].sum().div(1000).sort_values()
+bars = ax.barh(monthly.index, monthly.values, color="tab:green")
+ax.bar_label(bars, fmt="%.0f", padding=3, fontsize=8)
+ax.set(xlabel="revenue, thousand Tk", title="Months ranked by revenue")
+ax.set_xlim(0, monthly.max() * 1.15)
+
+# 3. Stacked bars: each branch's share of every quarter
+ax = axes[2]
+quarter = sales.pivot_table(index=sales["date"].dt.quarter, columns="branch", values="cups_sold", aggfunc="sum")
+bottom = np.zeros(len(quarter))
+for b in quarter.columns:
+    ax.bar(quarter.index, quarter[b] / 1000, bottom=bottom, label=b, color=colours[b])
+    bottom += quarter[b] / 1000
+ax.set_xticks(quarter.index, [f"Q{q}" for q in quarter.index])
+ax.set(ylabel="thousand cups", title="Cups per quarter, stacked by branch")
+ax.set_ylim(0, 48)
+ax.legend(frameon=False, loc="upper left", ncol=2)
+fig.tight_layout()
+
+print("mean cups by weekday:")
+print(stats["mean"].round(1))
+print("best and worst month:", monthly.index[-1], round(monthly.iloc[-1]), "|", monthly.index[0], round(monthly.iloc[0]), "thousand Tk")
+print("cups per quarter:", (quarter.sum(axis=1)).tolist())
+```
+
+</Run>
+
+The grouped bars put each branch's mean cups per weekday side by side. Matplotlib has no grouped-bar function, so each branch's bars are shifted half a bar width left or right of each weekday's position. The error bars are 1.96 standard errors of the mean on each side, roughly a 95% confidence interval: Friday and Saturday, the weekend in Bangladesh, are clearly higher in both branches, about 45 cups above the other days, and the intervals do not overlap.
+
+The horizontal bars rank the months by revenue. Sorting is what makes the chart readable: the eye runs down the list and sees July and August at the top, after the July price rise, and February, which has the fewest days and falls in the made-up winter dip, at the bottom. `barh` puts the labels on the left, where long names fit, and `bar_label` writes each value at the end of its bar so nobody has to read it off the axis.
+
+The stacked bars show each quarter's cups with Gulshan's share on top of Dhanmondi's. `bottom=` sets where each bar starts, so the running total is kept in a variable. Stacking shows totals well, the third quarter is the busiest, but only the bottom layer shares a baseline. Comparing the top layers across quarters is harder, which is why grouped bars are usually better for comparing the parts.
+
+<Run title="5. Distributions: histogram, KDE, box, violin, ECDF">
+
+```python
+from scipy.stats import gaussian_kde
+from sklearn.datasets import load_breast_cancer
+bc = load_breast_cancer(as_frame=True)
+radius = bc.frame["mean radius"]
+groups = {"malignant": radius[bc.target == 0].to_numpy(), "benign": radius[bc.target == 1].to_numpy()}
+tone = {"malignant": "tab:red", "benign": "tab:blue"}
+print("tumours:", {k: len(v) for k, v in groups.items()})
+
+fig, axes = plt.subplots(2, 2, figsize=(11, 7.5))
+
+# 1. Histograms on a density scale, with a smooth KDE curve on top
+ax = axes[0, 0]
+edges = np.histogram_bin_edges(radius, bins="auto")      # one set of edges for both groups
+grid = np.linspace(radius.min() - 1, radius.max() + 1, 300)
+for name, v in groups.items():
+    ax.hist(v, bins=edges, density=True, alpha=0.35, color=tone[name], label=name)
+    kde = gaussian_kde(v)
+    ax.plot(grid, kde(grid), color=tone[name], lw=2)
+ax.set(xlabel="mean radius, mm", ylabel="density", title="Histogram and kernel density estimate")
+ax.legend(frameon=False)
+
+# 2. Box plots with every point on top, jittered sideways so they do not hide each other
+ax = axes[0, 1]
+rng = np.random.default_rng(0)
+ax.boxplot(list(groups.values()), widths=0.5, showfliers=False)
+for i, (name, v) in enumerate(groups.items(), start=1):
+    ax.scatter(i + rng.uniform(-0.15, 0.15, len(v)), v, s=6, alpha=0.4, color=tone[name])
+ax.set_xticks([1, 2], list(groups))
+ax.set(ylabel="mean radius, mm", title="Box plot with the points")
+
+# 3. Violin plots: a KDE drawn on both sides
+ax = axes[1, 0]
+ax.violinplot(list(groups.values()), showmedians=True)
+ax.set_xticks([1, 2], list(groups))
+ax.set(ylabel="mean radius, mm", title="Violin plot")
+
+# 4. ECDF: the share of tumours at or below each radius, no bins needed
+ax = axes[1, 1]
+for name, v in groups.items():
+    xs = np.sort(v)
+    ax.step(xs, np.arange(1, len(xs) + 1) / len(xs), where="post", color=tone[name], label=name)
+ax.axhline(0.5, color="grey", ls=":", lw=1)
+ax.set(xlabel="mean radius, mm", ylabel="share of tumours ≤ x", title="Empirical CDF")
+ax.legend(frameon=False)
+fig.tight_layout()
+
+for name, v in groups.items():
+    q1, med, q3 = np.percentile(v, [25, 50, 75])
+    iqr = q3 - q1
+    beyond = ((v < q1 - 1.5 * iqr) | (v > q3 + 1.5 * iqr)).sum()
+    print(f"{name:9s} median {med:5.2f} | quartiles {q1:5.2f} to {q3:5.2f} | points beyond the whiskers: {beyond}")
+print("bins chosen by 'auto':", len(edges) - 1, "| bin width:", round(edges[1] - edges[0], 2), "mm")
+print("KDE bandwidth factor (Scott's rule, n^(-1/5)):",
+      {k: round(float(gaussian_kde(v).factor), 3) for k, v in groups.items()})
+print("share of benign tumours with radius above 15 mm:", round((groups["benign"] > 15).mean(), 3),
+      "| malignant:", round((groups["malignant"] > 15).mean(), 3))
+```
+
+</Run>
+
+The four panels show the same 569 tumour radii from the breast cancer dataset in four ways. All of them say the same thing: malignant tumours are usually larger, with a median of 17.33 mm against 12.20 mm, and the two groups overlap between about 11 and 18 mm.
+
+The histograms share one set of bin edges, chosen by `bins="auto"`: 22 bins about 0.96 mm wide. `density=True` makes each histogram's area 1, so the benign group, with 357 tumours, does not look bigger just because it has more. The lines are kernel density estimates from SciPy. `gaussian_kde` sets the bandwidth with Scott's rule: its `factor`, $n^{-1/5}$, is multiplied by each group's standard deviation, so the larger group gets a slightly smaller factor.
+
+The box plot shows the quartiles: half of the benign tumours lie between 11.08 and 13.37 mm. With `showfliers=False` the outliers are not drawn as separate circles, because every point is drawn anyway, jittered sideways by a random amount so they do not sit on top of each other; three points in each group lie beyond the whiskers. The violin plot draws each group's density on both sides, which shows the malignant group's long upper tail more clearly than the box does.
+
+The ECDF needs no choices at all: it sorts each group and steps up by $1/n$ at each value. Where a curve crosses the dotted line at 0.5 is the group's median. Reading the curves at 15 mm shows that only 3.4% of benign tumours are larger, against 75.9% of malignant ones, which is the kind of question a histogram answers poorly.
+
+<Run title="6. Layouts, two axes, log scales and saving">
+
+```python
+monthly = sales.assign(month=sales["date"].dt.month).groupby("month").agg(
+    cups=("cups_sold", "sum"), temp=("temp_c", "mean"))
+rev = sales.pivot_table(index=sales["date"].dt.month, columns="branch", values="revenue_tk", aggfunc="sum") / 1000
+
+# Settings for this figure only: no top or right spines, a smaller font
+with plt.rc_context({"axes.spines.top": False, "axes.spines.right": False, "font.size": 9}):
+    fig, ax = plt.subplot_mosaic([["twin", "twin", "log"],
+                                  ["label", "label", "log"]],
+                                 figsize=(12, 7), layout="constrained")
+
+    # 1. Two y axes sharing one x axis
+    a = ax["twin"]
+    a.bar(monthly.index, monthly["cups"] / 1000, color="tab:brown", alpha=0.6)
+    a.set(ylabel="thousand cups", title="Cups per month (bars) and mean temperature (line)")
+    a.set_xticks(range(1, 13), ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"])
+    a2 = a.twinx()
+    a2.spines["right"].set_visible(True)
+    a2.plot(monthly.index, monthly["temp"], "o-", color="tab:red")
+    a2.set_ylabel("mean temperature, °C", color="tab:red")
+    a2.tick_params(axis="y", colors="tab:red")
+
+    # 2. Label the lines where they end instead of using a legend
+    a = ax["label"]
+    for b in rev.columns:
+        a.plot(rev.index, rev[b], lw=2, color=colours[b])
+        a.text(12.2, rev[b].iloc[-1], b, color=colours[b], va="center", weight="bold")
+    a.set_xlim(1, 13.6)
+    a.set_xticks(range(1, 13))
+    a.set(xlabel="month", ylabel="thousand Tk", title="Revenue per month, labelled directly")
+
+    # 3. Log scales: power laws become straight lines
+    a = ax["log"]
+    n = np.geomspace(10, 10_000, 30)
+    for p, lab in [(1, "$n$"), (np.log2(3), "$n^{1.58}$"), (2, "$n^2$")]:
+        a.loglog(n, n ** p, "o-", ms=3, label=lab)
+    a.set(xlabel="n", ylabel="steps", title="Growth on log–log axes")
+    a.legend(frameon=False)
+    a.grid(alpha=0.3, which="both")
+
+slope = np.polyfit(np.log10(n), np.log10(n ** 2), 1)[0]
+print("slope of n² on log–log axes:", round(slope, 2))
+print("monthly temperature, coolest and warmest:", monthly["temp"].round(1).agg(["min", "max"]).tolist())
+print("correlation of monthly cups and temperature:", round(monthly["cups"].corr(monthly["temp"]), 2))
+print("panels in the mosaic:", sorted(ax), "| axes in the figure, counting the twin:", len(fig.axes))
+
+# Saving: the picture's size in pixels is its size in inches times dpi
+import io
+from matplotlib.image import imread
+small, _ = plt.subplots(figsize=(6, 3))
+for dpi in (100, 200):
+    buf = io.BytesIO()
+    small.savefig(buf, format="png", dpi=dpi)
+    buf.seek(0)
+    img = imread(buf)                     # read the PNG back as an array of pixels
+    print(f"saved at {dpi} dpi: {img.shape[1]} × {img.shape[0]} pixels")
+plt.close(small)
+print("some built-in styles:", [s for s in ["ggplot", "bmh", "fivethirtyeight", "seaborn-v0_8-whitegrid"] if s in plt.style.available])
+```
+
+</Run>
+
+`subplot_mosaic` takes the layout as a picture: a name repeated across two cells makes one panel span them, so `twin` and `label` are each two columns wide and `log` is two rows tall. It returns a dictionary of Axes keyed by name. `layout="constrained"` spaces the panels so labels never overlap. `plt.rc_context` changes the default settings only for the code inside the `with` block, here hiding the top and right spines and using a smaller font.
+
+`twinx` adds a second y axis that shares the x axis, so the bars count cups in thousands and the red line shows temperature in degrees. Colouring the right axis like its line tells the reader which scale belongs to which. Across the twelve months the two move together, with a correlation of 0.89, but both also follow the season and the July price change in this made-up data, so the chart shows that they move together, not why.
+
+The revenue panel has no legend: each line is labelled with `ax.text` just past its last point, so the eye does not travel between the lines and a key. The log–log panel shows three power laws as straight lines, and the slope of each line is its power: fitting a line to the logarithms of $n^2$ gives exactly 2. This is how algorithm running times are compared, and how the scaling laws in lesson D13 are read.
+
+The last lines save a small figure into memory instead of to a file, then read the PNG back as an array of pixels. A 6 by 3 inch figure saved at 100 dpi is 600 by 300 pixels, and at 200 dpi it is 1200 by 600: the same picture with four times the pixels. `plt.close` frees the figure so it is not shown. Built-in style sheets such as `ggplot` change the look of every later plot with `plt.style.use`.
+
+<Run title="7. A pair plot and a heatmap by hand">
+
+```python
+from sklearn.datasets import load_iris
+iris = load_iris(as_frame=True)
+X = iris.data
+X.columns = ["sepal length", "sepal width", "petal length", "petal width"]
+species = iris.target_names[iris.target]
+hues = {"setosa": "tab:purple", "versicolor": "tab:green", "virginica": "tab:orange"}
+
+# A pair plot: every pair of columns as a scatter plot, each column's histogram on the diagonal
+k = X.shape[1]
+fig, axes = plt.subplots(k, k, figsize=(9, 9), sharex="col")
+for i in range(k):
+    for j in range(k):
+        a = axes[i, j]
+        for s, c in hues.items():
+            part = X[species == s]
+            if i == j:
+                a.hist(part.iloc[:, i], bins=12, alpha=0.5, color=c)
+            else:
+                a.scatter(part.iloc[:, j], part.iloc[:, i], s=6, alpha=0.6, color=c, label=s)
+        if j == 0: a.set_ylabel(X.columns[i])
+        if i == k - 1: a.set_xlabel(X.columns[j])
+        if i == j: a.set_yticks([])
+handles, labels = axes[0, 1].get_legend_handles_labels()
+fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False, markerscale=3, bbox_to_anchor=(0.5, 0.93))
+fig.suptitle("Pair plot of the iris measurements, by species", y=0.96)
+
+# A heatmap of the correlations, labelled cell by cell
+corr = X.corr()
+fig2, a = plt.subplots(figsize=(5.5, 4.5))
+im = a.imshow(corr, cmap="RdBu_r", vmin=-1, vmax=1)
+a.set_xticks(range(k), corr.columns, rotation=30, ha="right")
+a.set_yticks(range(k), corr.columns)
+for r in range(k):
+    for c in range(k):
+        v = corr.iloc[r, c]
+        a.text(c, r, f"{v:.2f}", ha="center", va="center", color="white" if abs(v) > 0.6 else "black", fontsize=9)
+fig2.colorbar(im, ax=a, label="correlation")
+a.set_title("Correlations between the measurements")
+fig2.tight_layout()
+
+pairs = corr.where(np.triu(np.ones((k, k), dtype=bool), 1)).stack()
+print("strongest correlation:", pairs.idxmax(), round(pairs.max(), 2))
+print("weakest (most negative):", pairs.idxmin(), round(pairs.min(), 2))
+print("petal length range per species:",
+      {s: [float(X["petal length"][species == s].min()), float(X["petal length"][species == s].max())] for s in hues})
+print("setosa found by one rule, petal length < 2.5:", int((X["petal length"] < 2.5).sum()), "flowers, all setosa:",
+      bool((species[X["petal length"] < 2.5] == "setosa").all()))
+```
+
+</Run>
+
+A **pair plot** draws every pair of columns as a scatter plot in a grid, with each column's histogram on the diagonal, so all the relationships in a small table can be scanned at once. Here are the four iris measurements, coloured by species. The grid is built with two loops: the row gives the y variable and the column the x variable, so the plot below the diagonal is the mirror of the one above it. `sharex="col"` gives each column one x range, so panels in a column line up. One legend for the whole figure goes at the top with `fig.legend`. This is what `sns.pairplot(data, hue="species")` draws in one line.
+
+The pair plot shows at once what later lessons learn by modelling: setosa is completely separate on both petal measurements. Every flower with a petal shorter than 2.5 cm is a setosa, all 50 of them, while setosa's petals are 1.0 to 1.9 cm and the others' start at 3.0. Versicolor and virginica overlap, mostly on the sepal measurements.
+
+The heatmap shows the correlation matrix with `imshow`, using a diverging colormap fixed at −1 to 1, so zero is white and the colour's strength shows the size of the correlation in either direction. Each cell is labelled with its value, in white on dark cells and black on light ones. Petal length and petal width are correlated at 0.96. Sepal width is negatively correlated with petal length across all flowers, at −0.43, although the pair plot shows that within each species the two rise together. Pooling groups can reverse a relationship, an example of Simpson's paradox, and it is the pair plot, not the single number, that reveals it.
+
+<Run title="8. Project: a one-page summary of a medical dataset">
+
+```python
+from sklearn.datasets import load_diabetes
+db = load_diabetes(as_frame=True, scaled=False).frame
+db = db.rename(columns={"s1": "chol", "s2": "ldl", "s3": "hdl", "s4": "chol/hdl", "s5": "log trig", "s6": "glucose",
+                        "target": "progression"})
+y = db["progression"]
+print("diabetes study:", db.shape, "| no missing values:", not db.isna().any().any())
+
+fig, ax = plt.subplot_mosaic([["text", "hist", "corr"],
+                              ["bmi", "trig", "corr"],
+                              ["heat", "heat", "box"]],
+                             figsize=(14, 12), layout="constrained")
+fig.suptitle("Diabetes study: 442 patients, 10 measurements and disease progression one year later",
+             fontsize=14, weight="bold")
+
+# Key numbers as text
+a = ax["text"]
+a.axis("off")
+facts = [("patients", f"{len(db)}"), ("median age", f"{db['age'].median():.0f} years"),
+         ("median BMI", f"{db['bmi'].median():.1f}"), ("progression score", f"{y.min():.0f} to {y.max():.0f}"),
+         ("median score", f"{y.median():.0f}")]
+for i, (k_, v) in enumerate(facts):
+    a.text(0, 0.92 - i * 0.2, v, fontsize=18, weight="bold", color="tab:blue", transform=a.transAxes)
+    a.text(0, 0.85 - i * 0.2, k_, fontsize=10, color="dimgrey", transform=a.transAxes)
+
+# The target's distribution
+a = ax["hist"]
+a.hist(y, bins=25, color="tab:blue", alpha=0.7)
+a.axvline(y.median(), color="black", ls="--", lw=1)
+a.set(xlabel="progression score", ylabel="patients", title="Most scores are low, with a long right tail")
+
+# Correlation of each measurement with the target
+a = ax["corr"]
+r = db.drop(columns="progression").corrwith(y).sort_values()
+a.barh(r.index, r.values, color=np.where(r > 0, "tab:red", "tab:blue"))
+a.axvline(0, color="black", lw=0.8)
+a.set(xlabel="correlation with progression", title="Which measurements move with it?")
+
+# The two strongest, as scatter plots with a fitted line
+for key, col in [("bmi", "bmi"), ("trig", "log trig")]:
+    a = ax[key]
+    a.scatter(db[col], y, s=10, alpha=0.5, color="tab:gray")
+    slope_, icept = np.polyfit(db[col], y, 1)
+    xs = np.linspace(db[col].min(), db[col].max(), 2)
+    a.plot(xs, icept + slope_ * xs, color="tab:red", lw=2)
+    a.set(xlabel=col, ylabel="progression", title=f"r = {db[col].corr(y):.2f}, slope {slope_:.1f} per unit")
+
+# Correlations among the measurements
+a = ax["heat"]
+cm = db.drop(columns="progression").corr()
+im = a.imshow(cm, cmap="RdBu_r", vmin=-1, vmax=1)
+a.set_xticks(range(len(cm)), cm.columns, rotation=45, ha="right")
+a.set_yticks(range(len(cm)), cm.columns)
+for i in range(len(cm)):
+    for j in range(len(cm)):
+        a.text(j, i, f"{cm.iloc[i, j]:.1f}", ha="center", va="center", fontsize=7,
+               color="white" if abs(cm.iloc[i, j]) > 0.6 else "black")
+fig.colorbar(im, ax=a, shrink=0.8, label="correlation")
+a.set_title("Correlations between the measurements")
+
+# Progression by BMI quarter
+a = ax["box"]
+quarter = pd.qcut(db["bmi"], 4, labels=["lowest", "2nd", "3rd", "highest"])
+data = [y[quarter == q] for q in quarter.cat.categories]
+a.boxplot(data, widths=0.6)
+a.set_xticks(range(1, 5), quarter.cat.categories)
+a.set(xlabel="BMI quarter", ylabel="progression", title="Higher BMI, higher scores")
+
+print("correlation with progression, strongest three:", r.abs().sort_values(ascending=False).head(3).round(2).to_dict())
+print("median progression by BMI quarter:", [float(d.median()) for d in data])
+print("most correlated pair of measurements:", end=" ")
+off = cm.where(np.triu(np.ones(cm.shape, dtype=bool), 1)).stack()
+print(off.abs().idxmax(), round(off[off.abs().idxmax()], 2))
+print("sex is coded as", sorted(db["sex"].unique().astype(int).tolist()), "| the data does not say which code is which")
+```
+
+</Run>
+
+The diabetes dataset from scikit-learn has 442 patients, ten measurements taken at the start, and a score of how far the disease had progressed one year later. `scaled=False` loads the original units, and the six blood measurements are renamed from `s1` to `s6` to what the dataset's description says they are; `log trig` is the logarithm of a triglyceride level. The data has no missing values. Sex is coded 1 and 2, and the dataset does not say which code is which, so no chart here interprets it.
+
+One mosaic holds the whole summary, read from top left to bottom right:
+
+- **Key numbers:** written as text on an Axes with its axis turned off, placed in axes coordinates with `transform=a.transAxes`.
+- **The target:** progression scores run from 25 to 346 with a median of 140, piled up at low scores with a long right tail.
+- **What moves with it:** the correlation of every measurement with progression, sorted, red for positive and blue for negative. BMI (0.59), the triglyceride level (0.57) and blood pressure (0.44) are the strongest; HDL, the "good" cholesterol, is the one negative.
+- **The two strongest, in detail:** each scatter plot has a straight line fitted with `np.polyfit`, with the correlation and slope in its title. Each extra unit of BMI goes with about 10 more points of progression on average, but the points spread widely around the line.
+- **Correlations among the measurements:** total cholesterol and LDL are correlated at 0.9, and HDL is negatively correlated with the cholesterol-to-HDL ratio. Measurements this closely related carry much the same information, which matters when they are used together in a model.
+- **BMI quarters:** `pd.qcut` splits the patients into four equal-sized groups by BMI. The median progression rises in every quarter, from 91 to 220.
+
+The page reads as an answer: BMI and blood measurements go with faster progression, though none predicts it well alone. It does not show that BMI causes progression; this is an observational study, and lesson T8 is about telling the two apart.
+## Check yourself
+
+<div class="quiz" data-q="plotting"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Fix a misleading bar chart
+
+Three café branches have made-up average ratings of 4.1, 4.3 and 3.9 out of 5. Draw them as bars with the y axis starting at 3.8, as a careless report might, then draw them honestly. Work out how many times longer Gulshan's bar looks than Uttara's in each version, and show a third way to draw the ratings that may use a narrow axis.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Made-up average customer ratings, out of 5
+names = ["Dhanmondi", "Gulshan", "Uttara"]
+rating = np.array([4.1, 4.3, 3.9])
+
+fig, axes = plt.subplots(1, 3, figsize=(12, 3.6))
+
+# 1. Misleading: bars whose axis starts at 3.8
+a = axes[0]
+a.bar(names, rating, color=["tab:blue", "tab:orange", "tab:green"])
+a.set_ylim(3.8, 4.35)
+a.set_title("Misleading: bars cut off at 3.8")
+
+# 2. Honest bars: the axis starts at 0, so length is value
+a = axes[1]
+a.bar(names, rating, color="tab:gray")
+a.set_ylim(0, 5)
+a.bar_label(a.containers[0], fmt="%.1f")
+a.set_title("Honest bars from zero")
+
+# 3. A dot plot: position, not length, so a narrow axis is fair
+a = axes[2]
+order = np.argsort(rating)
+a.scatter(rating[order], np.array(names)[order], s=60, color="tab:blue", zorder=3)
+a.set_xlim(3.5, 4.5)
+a.grid(axis="x", alpha=0.3)
+a.set_title("Dot plot on a narrow axis")
+a.set_xlabel("average rating out of 5")
+fig.tight_layout()
+
+drawn = rating - 3.8
+print("Gulshan's rating divided by Uttara's:", round(rating[1] / rating[2], 2))
+print("their bar lengths in the cut-off chart:", np.round(drawn, 1), "| ratio:", round(drawn[1] / drawn[2], 2))
+```
+
+Gulshan's rating is only 1.1 times Uttara's, but with the axis cut at 3.8 the bars are 0.5 and 0.1 units long, so Gulshan's bar looks five times as long. The reader's eye compares lengths, so the chart says "five times better" while the data says "10% better". Starting the axis at zero fixes it, and `bar_label` keeps the exact values readable. When the differences really are small and matter, a **dot plot** is the honest alternative: a dot shows a value by its position, not by a length from a baseline, so the axis can run from 3.5 to 4.5 and the differences are visible without exaggeration. Sorting the dots also turns the chart into a ranking.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Small multiples: which measurement separates the wines?
+
+The wine dataset has 13 measurements. Draw one small histogram per measurement, with the three cultivars overlaid in each, in a 4 by 4 grid with the spare panels removed. Order the panels so that the measurements that separate the cultivars best come first, using scikit-learn's `f_classif`.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_wine
+from sklearn.feature_selection import f_classif
+
+wine = load_wine(as_frame=True)
+X, y = wine.data, wine.target
+F, p = f_classif(X, y)              # between-class spread divided by within-class spread
+order = np.argsort(F)[::-1]          # most separating feature first
+
+fig, axes = plt.subplots(4, 4, figsize=(13, 11))
+for a, j in zip(axes.flat, order):
+    col = X.columns[j]
+    edges = np.histogram_bin_edges(X[col], bins=15)
+    for k in range(3):
+        a.hist(X[col][y == k], bins=edges, alpha=0.5, label=f"class {k}")
+    a.set_title(f"{col}\nF = {F[j]:.0f}", fontsize=9)
+    a.set_yticks([])
+for a in axes.flat[len(order):]:     # 13 features, 16 panels: remove the spare three
+    a.remove()
+axes[0, 0].legend(fontsize=8, frameon=False)
+fig.suptitle("Small multiples: each wine measurement by cultivar, best separator first")
+fig.tight_layout()
+
+print("best separators:", [(X.columns[j], round(float(F[j]))) for j in order[:3]])
+print("worst separators:", [(X.columns[j], round(float(F[j]))) for j in order[-2:]])
+print("panels left in the figure:", len(fig.axes))
+```
+
+`f_classif` computes the ANOVA **F statistic** for each column: how far apart the class means are, divided by how spread out the values are within each class. A large F means the classes sit in different places with little overlap. Sorting by it puts flavanoids (F = 234) first, and its panel shows why: the three cultivars form three nearly separate humps. Ash and magnesium, at the end, show three histograms piled on top of each other. Each panel computes its own bin edges once and uses them for all three classes, so the bars line up. The y ticks are removed because only the shapes matter, and `a.remove()` deletes the three unused panels. This is the small-multiples idea: thirteen simple charts in the same format, read in seconds, where one chart with 39 histograms would be unreadable. It is also a first look at **feature selection**, which lesson L7 covers.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>A calendar heatmap
+
+For the Gulshan branch of the made-up café, draw a heatmap of the mean cups sold for every month and weekday, with each cell labelled. Use a diverging colormap centred on the branch's average day, so busier than average is one colour and quieter than average the other. Find the best and worst cell, and check whether the weekend beats the weekdays in every month.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.colors import TwoSlopeNorm
+from pyodide.http import open_url
+
+sales = pd.read_csv(open_url("../../data/cafe-sales-clean.csv"), parse_dates=["date"])
+g = sales[sales["branch"] == "Gulshan"]
+days = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"]
+months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+table = g.pivot_table(index=g["date"].dt.month, columns=g["date"].dt.day_name().str[:3],
+                      values="cups_sold", aggfunc="mean")[days]
+table.index = months
+
+mid = g["cups_sold"].mean()          # white means an average day
+fig, ax = plt.subplots(figsize=(7, 6.5))
+im = ax.imshow(table, cmap="RdBu_r", norm=TwoSlopeNorm(vcenter=mid), aspect="auto")
+ax.set_xticks(range(7), days)
+ax.set_yticks(range(12), months)
+for i in range(12):
+    for j in range(7):
+        v = table.iat[i, j]
+        ax.text(j, i, f"{v:.0f}", ha="center", va="center", fontsize=8,
+                color="white" if abs(v - mid) > 30 else "black")
+fig.colorbar(im, ax=ax, label="mean cups per day")
+ax.set_title("Gulshan: mean cups by month and weekday (made up)")
+fig.tight_layout()
+
+flat = table.stack()
+print("average day:", round(mid, 1))
+print("best cell:", flat.idxmax(), round(flat.max(), 1), "| worst cell:", flat.idxmin(), round(flat.min(), 1))
+print("weekend minus weekday, every month above zero:",
+      bool(((table[["Fri", "Sat"]].mean(axis=1) - table[days[1:6]].mean(axis=1)) > 0).all()))
+```
+
+`pivot_table` with the month as rows, the weekday as columns and the mean as the summary gives the 12 by 7 table, and indexing it with the list of days puts the columns in the order of the week. `TwoSlopeNorm(vcenter=mid)` maps the average day, 225.8 cups, to the middle of the colormap, white, so red cells are busier than usual and blue ones quieter. A plain colormap from the minimum to the maximum would put white at an arbitrary level. The labels switch to white on strongly coloured cells so they stay readable. Two red columns stand out at once, Friday and Saturday, in every month, and the check confirms the weekend beats the weekdays in all twelve. The busiest cell is a Friday in October (277.5 cups) and the quietest a Sunday in January (179.0). Each cell averages only four or five days, so single cells are noisy; patterns across a whole row or column are more trustworthy than any one cell.
+
+</details>
+</div>
+
+## Summary
+
+- **Plot first.** Different data can share the same summary numbers, as Anscombe's quartet shows, and a plot reveals shape, groups, outliers and mistakes.
+- **Object model:** a Figure holds Axes; each Axes has x and y Axis objects; everything drawn is an Artist with setters. Use `fig, ax = plt.subplots(...)` and call methods on `ax`.
+- **Chart from question:** lines for change over time, scatter for relationships (`hexbin` for many points), sorted bars for categories, histograms, KDEs and ECDFs for spread, box, violin and strip plots to compare groups, pair plots and heatmaps for many variables.
+- **Perception:** position on a common scale is read best, colour least. Bars start at zero; lines and dots need not. Label lines directly where you can, and prefer small multiples to one crowded chart.
+- **Colour:** qualitative maps for groups, sequential for amounts, diverging (with fixed limits, or `TwoSlopeNorm`) for values around a midpoint. Prefer `viridis` to rainbow maps, and never rely on red against green alone.
+- **Layout:** `subplots` with `sharex` and `sharey`, `subplot_mosaic` for spanning panels, `layout="constrained"`, `twinx` used sparingly, log scales for multiplicative data.
+- **seaborn** wraps these plots for tidy DataFrames with `hue`, `col` and `row`, and computes the statistics. Its plots are matplotlib Axes, so everything here still applies.
+- **Saving:** pixels are inches times dpi; use vector formats (SVG, PDF) for line art and PNG for dense plots, with `bbox_inches="tight"`.
