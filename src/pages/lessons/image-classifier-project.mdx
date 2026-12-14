@@ -48,7 +48,7 @@ Two checks for wrong labels work well together. The first needs no model: photos
 
 ### Splitting by group
 
-If photos of one door land in both the training and the test set, the test partly measures memory of that door's paint and wood grain, not reading of digits. The fix is a **group split**: all photos of a door go to one side (`GroupShuffleSplit`, and `GroupKFold` for cross-validation). The same leak appears in medical images (several scans of one patient), faces (one person), and video frames (one clip). Cell 2 counts how bad a random split would be here.
+If photos of one door land in both the training and the test set, the test partly measures memory of that door's paint and wood grain, not reading of digits. The fix is a **group split**: all photos of a door go to one side (`GroupShuffleSplit`, and `GroupKFold` or fixed folds of whole groups for cross-validation). The same leak appears in medical images (several scans of one patient), faces (one person), and video frames (one clip). Cell 2 counts how bad a random split would be here.
 
 ### Preprocessing
 
@@ -360,14 +360,15 @@ That is the main lesson of transfer learning: a large gain when labels are scarc
 <Run title="6. A second check of the labels">
 
 ```python
-from sklearn.model_selection import GroupKFold, cross_val_predict
+from sklearn.model_selection import PredefinedSplit, cross_val_predict
 
 # Look for wrong labels in the TRAINING photos: predict each one with a model that never saw it
 F_tr = frozen_features(X[tr])
-oof = cross_val_predict(LogisticRegression(C=0.1, max_iter=2000), F_tr, y[tr], cv=GroupKFold(5),
-                        groups=df["door_id"].iloc[tr], method="predict_proba")
+fold = df["door_id"].iloc[tr].str[1:].astype(int) % 5    # 5 folds of whole doors, by door number
+oof = cross_val_predict(LogisticRegression(C=0.1, max_iter=2000), F_tr, y[tr], cv=PredefinedSplit(fold),
+                        method="predict_proba")
 p_given = oof[np.arange(len(tr)), y[tr]]
-suspect = np.where((p_given < 0.05) & (oof.max(axis=1) > 0.7))[0]
+suspect = np.where((p_given < 0.04) & (oof.max(axis=1) > 0.8))[0]
 print(f"{len(suspect)} training photos whose label the model finds very unlikely:")
 print(pd.DataFrame({"photo": df["photo_id"].iloc[tr[suspect]].to_numpy(), "door": df["door_id"].iloc[tr[suspect]].to_numpy(),
                     "label typed": y[tr[suspect]], "model says": oof[suspect].argmax(axis=1),
@@ -390,9 +391,9 @@ print(f"\nfine-tuned on all {len(tr)} training photos: {score(final)} | without 
 
 </Run>
 
-`cross_val_predict` with `GroupKFold(5)` predicts each training photo with a model trained on the other four fifths of the doors, so no photo, and no photo of the same door, helps predict itself. With `method="predict_proba"` it returns the probabilities for all ten digits, and `oof[np.arange(n), y[tr]]` picks out, for each photo, the probability of the label it was given. The model is the frozen features with a logistic-regression head, which is fast to fit five times.
+`cross_val_predict` predicts each training photo with a model trained on the other four fifths of the doors, so no photo, and no photo of the same door, helps predict itself. The folds are whole doors: `PredefinedSplit` takes a fold number for every photo, here the door's number modulo 5, so every photo of a door lands in the same fold. `GroupKFold(5)` with `groups=` does the same job; fixing the folds by hand just means every version of scikit-learn gives the same folds. With `method="predict_proba"` it returns the probabilities for all ten digits, and `oof[np.arange(n), y[tr]]` picks out, for each photo, the probability of the label it was given. The model is the frozen features with a logistic-regression head, which is fast to fit five times.
 
-Ten photos have a given label the model rates under 5% while being at least 70% sure of another digit. Look at them before acting. Most are hard rather than mislabelled: broad-brush 1s that look like 8s, faint 8s that look like 1s, a smudged 3. None is clearly the model's digit, so all are kept, and leaving them out would not change the test score here (87.8% either way).
+Five photos have a given label the model rates under 4% while being more than 80% sure of another digit. Look at them before acting. They look hard rather than mislabelled: two blurred 3s the model reads as 2 and 9, two 1s it reads as 9, and a dark, broad 4 it reads as 8. In every case the other photos of the same door carry the same label, which is strong evidence that the label is right. So all five are kept. Leaving them out would raise the test score from 87.8% to 88.4%, one more test photo right, which is well inside the noise of 164 photos, and would teach the model to give up on exactly the photos it finds hard.
 
 Because the data is made up, we can check what the door rule found. Every wrong label the generator planted was on a door with more than one photo, and the door check in cell 2 caught all of them. Doors with a single photo cannot be checked that way, and in real data that is where a model's second opinion earns its place.
 
