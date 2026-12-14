@@ -31,7 +31,7 @@ export const T = [
 ['p12','Closures, decorators and context managers','a','Functions as values; closures; writing decorators; functools.wraps and lru_cache; with and context managers','A timing decorator and a memoised Fibonacci','closures-decorators-and-context-managers'],
 ['p13','Testing and code quality','i','pytest, assertions and fixtures; type checking with mypy; linting with ruff; debugging with pdb and breakpoints; logging','A test suite for your statistics library','testing-and-code-quality'],
 ['p14','Concurrency and async','a','Threads, processes and asyncio; the GIL and what it means; when each one helps; queues','A parallel downloader and a CPU-bound job split across processes','concurrency-and-async'],
-['p15','Packaging and project layout','i','pyproject.toml; pip and uv; project structure; command-line tools with argparse; publishing a package','Turn the statistics library into an installable command-line tool'],
+['p15','Packaging and project layout','i','pyproject.toml; pip and uv; project structure; command-line tools with argparse; publishing a package','Turn the statistics library into an installable command-line tool','packaging-and-project-layout'],
 ['p16','Inside CPython','x','Source to bytecode; the dis module; the evaluation loop; reference counting and the garbage collector; why Python loops are slow and NumPy is fast','Profile a slow loop, read its bytecode, and make it 50 times faster','','p10'],
 ]},
 {id:'t',code:'T',depth:'200 m',name:'The data toolkit',short:'Toolkit',blurb:'The four libraries every machine learning project uses. NumPy is the most important: scikit-learn and PyTorch are both built on its ideas, so this stage takes it slowly.',mods:[

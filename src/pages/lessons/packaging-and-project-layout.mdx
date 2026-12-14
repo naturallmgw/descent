@@ -1,0 +1,1179 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Packaging and project layout
+module: p15
+meta: About 75 minutes · Imports, pyproject.toml, environments, pip and uv, versions, wheels and command-line tools · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Code in one notebook helps one person once. Code that installs with one command, runs from the terminal and pins the versions it depends on can be shared, tested and rerun a year later with the same results. This lesson covers everything between writing a module and someone else typing pip install: how import finds your code, how to lay out a project, what goes in pyproject.toml, what a virtual environment is, how pip and uv choose versions, what is inside a wheel and how to give your package a command-line tool. Along the way the statistics library from lesson P13 becomes statkit, a real package with a statkit command, built and installed by hand in the page so you can see every file.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>From a folder of code to a command anyone can install
+
+<Fig name="p15-packaging" wide caption="<b>Left:</b> the src layout. <code>pyproject.toml</code> describes the project, the package itself lives in <code>src/statkit/</code>, the tests sit beside it and are never installed, and <code>.venv/</code> holds this project's own Python and packages. <b>Middle:</b> a build backend turns the project into a wheel, a zip file holding the package and a <code>.dist-info</code> folder of metadata. An installer checks and unzips the wheel into an environment's <code>site-packages</code> and writes a small launcher for each command. <b>Right:</b> choosing versions. The app needs tablekit and plotkit; the newest tablekit needs numcore 2.0 or newer, the newest plotkits need numcore older than 2.0, so the resolver backs up and tries older plotkits until every requirement is met at once." />
+
+Three ideas carry this lesson:
+
+1. **A package is a folder plus a description.** The code is ordinary modules. What makes it installable is `pyproject.toml`, which says what the package is called, which version it is, what it needs and how to build it.
+2. **Every project gets its own environment.** A virtual environment is a private set of installed packages, so one project's NumPy upgrade cannot break another project.
+3. **Versions are chosen, then frozen.** You state ranges that your code works with; a resolver picks one exact version of everything that satisfies all the ranges at once; a lock file records the choice so that everyone, and every future run, installs exactly the same set.
+
+## <span class="sec-tag">The theory</span>Modules, environments, versions and wheels
+
+### Three meanings of "package"
+
+The word is used for three different things, and keeping them apart clears up most confusion:
+
+| Term | What it is | Example |
+|---|---|---|
+| **module** | one `.py` file, imported by its name | `core.py`, imported as `statkit.core` |
+| **import package** | a folder of modules with an `__init__.py`, imported as one name | the folder `statkit/` |
+| **distribution package** | the thing you install, with a name and a version, delivered as a wheel or source archive | `statkit 0.1.0` on PyPI |
+
+The name you install and the name you import are often the same, but not always. `pip install scikit-learn` gives you `import sklearn`, and `pip install Pillow` gives you `import PIL`. One distribution can even contain several import packages. Cell 4 lists a few common mismatches. **PyPI**, the Python Package Index at pypi.org, is the public server that pip and uv download distributions from.
+
+### How import finds your code
+
+`import greet` does three things. First it checks `sys.modules`, a dictionary of every module imported so far, and if the name is there it simply returns that module. Otherwise it searches for a file. Finally it creates a module object, runs the file's code from top to bottom inside it, and stores it in `sys.modules`. This is why a module's top-level code runs only once, however many times it is imported, which cell 1 shows.
+
+The search follows `sys.path`, a list of folders, in order. For a script it starts with the folder that contains the script, and when you run `python -m something` or the interactive interpreter it starts with the current folder. Then come any folders in the `PYTHONPATH` environment variable, then the standard library, and last the environment's `site-packages`, where installed packages go. This is the real `sys.path` of the environment built later in this section; the empty first line is the current folder:
+
+```text
+$ python -c "import sys; print(*sys.path, sep='\n')"
+
+/usr/lib/python313.zip
+/usr/lib/python3.13
+/usr/lib/python3.13/lib-dynload
+/home/user/statkit/.venv/lib/python3.13/site-packages
+/home/user/statkit/src
+```
+
+The first match wins. That makes a classic bug possible: save a script as `random.py` or `statistics.py` and every `import random` in that folder, including the ones inside other libraries, gets your file instead of the standard library's. Cell 1 does this on purpose with `colorsys`. Only modules compiled into the interpreter, such as `sys`, and a few that Python loads while starting up are safe, because they are found before `sys.path` is searched.
+
+<Callout kind="core" title="Finders, loaders and __pycache__">
+The search is done by **finders** listed in `sys.meta_path`: one for built-in modules, one for modules frozen into the interpreter, and the path finder that walks `sys.path`. A finder returns a **spec** saying where the module is and which **loader** can load it; `importlib.util.find_spec` shows you the spec without importing anything, as cell 2 does. The loader for a `.py` file compiles the source to bytecode and saves it in `__pycache__/name.cpython-313.pyc`, keyed by the source file's modification time and size, so the next import can skip compiling. Lesson P16 looks at that bytecode. A package's `__init__.py` runs when the package is imported, and `from .length import to_metres` is a **relative import**: the dot means "this package", so the code keeps working whatever the package is called or wherever it is installed.
+</Callout>
+
+Every module also has a `__name__`. It is the module's import name, such as `"tool"`, except in the file that Python was asked to run, where it is `"__main__"`. That is the meaning of the familiar `if __name__ == "__main__":` guard: run this part only when the file is the program, not when it is imported. `python -m statkit` runs a package as a program by running its `__main__.py`.
+
+### Laying out a project
+
+A project that will be installed has a few standard files. The **src layout** puts the package one level down, in a `src` folder:
+
+| Path | Purpose | Installed? |
+|---|---|---|
+| `pyproject.toml` | name, version, dependencies, commands, build settings, tool settings | its contents become metadata |
+| `src/statkit/` | the package itself | yes |
+| `tests/` | the test suite, run with pytest | no |
+| `README.md`, `LICENSE` | what it is and the terms of use; the README becomes the PyPI page | as metadata |
+| `.gitignore` | keeps `.venv/`, `dist/` and `__pycache__/` out of version control | no |
+| `.venv/` | this project's environment | never shared |
+| `uv.lock` | the exact versions of everything, if you use uv | no, but committed to git |
+
+The alternative, the **flat layout**, puts `statkit/` at the top of the project. It works, but has one trap: when you run Python or pytest inside the project folder, the current folder is on `sys.path`, so `import statkit` finds the source folder directly, whether or not the package is installed. Your tests then pass even if the package is broken as installed, for example if a file is missing from the wheel. With the src layout, `import statkit` fails until the package is installed, so the tests always check what users will get. Cell 2 shows the difference with `find_spec`.
+
+### pyproject.toml
+
+`pyproject.toml` is written in **TOML**, a simple configuration format of `[tables]` and `key = value` lines, which Python reads with the standard library's `tomllib`. It has three kinds of table:
+
+- `[build-system]` names the **build backend**, the tool that turns the project into a wheel, and what must be installed to run it. Common backends are **hatchling**, **setuptools**, **flit-core**, **pdm-backend** and **uv_build**. The tool you type commands into, such as pip, uv or `python -m build`, is the **build frontend**: it creates a temporary environment, installs the backend there and asks it for a wheel through a standard interface (PEP 517). This split is why any frontend can build any project.
+- `[project]` is the standard metadata (PEP 621): `name`, `version`, `description`, `readme`, `requires-python`, `license`, `authors`, `dependencies`, `optional-dependencies` and `scripts`. `dependencies` lists what must be installed with the package. `optional-dependencies` defines **extras**, groups that users opt into with `pip install "statkit[plot]"`. `[project.scripts]` maps a command name to a function as `module:function`, and the installer creates that command.
+- `[tool.NAME]` tables hold settings for individual tools, such as pytest, ruff and mypy, so one file configures the whole project.
+
+`[dependency-groups]` (PEP 735) is newer and different from extras: groups such as `dev` hold what you need to work on the project, like pytest and ruff, and are never published, while extras are part of the package's public metadata. Cell 3 reads the file with `tomllib` and makes some of the checks a backend makes.
+
+### Virtual environments
+
+A **virtual environment** is a folder containing a `bin/python` that points at a real Python installation, a `pyvenv.cfg` file saying which one, and an empty `site-packages` of its own. When that Python starts, it sees `pyvenv.cfg` and uses the environment's `site-packages` instead of the system's. Activating an environment does nothing more than put its `bin` folder first on your shell's `PATH`, so that `python`, `pip` and installed commands such as `statkit` mean the environment's copies; running `.venv/bin/python` directly works just as well.
+
+Give every project its own environment and never install into the Python that came with your operating system. Two projects that need different NumPy versions cannot share one `site-packages`, and system tools depend on the system's packages. Many Linux distributions now enforce this: pip refuses to install into the system Python with the error `externally-managed-environment` (PEP 668). This is a whole session on a real computer, with the standard tools, creating an environment, installing statkit from its folder and running it. Lines of build progress are left out:
+
+```text
+$ cd ~/statkit
+$ python3 -m venv .venv
+$ source .venv/bin/activate
+(.venv) $ pip install -e .
+Obtaining file:///home/user/statkit
+  Installing build dependencies: finished with status 'done'
+  Building editable for statkit (pyproject.toml): finished with status 'done'
+Successfully built statkit
+Installing collected packages: statkit
+Successfully installed statkit-0.1.0
+(.venv) $ statkit summary data.txt
+count             8
+mean              5
+median          4.5
+std               2
+min               2
+max               9
+(.venv) $ statkit summary --ddof 2 data.txt
+usage: statkit summary [-h] [--ddof {0,1}] [--json] [files ...]
+statkit summary: error: argument --ddof: invalid choice: '2' (choose from '0', '1')
+(.venv) $ echo $?
+2
+(.venv) $ cat .venv/pyvenv.cfg
+home = /usr/bin
+include-system-site-packages = false
+version = 3.13.18
+executable = /usr/bin/python3.13
+command = /usr/bin/python3 -m venv /home/user/statkit/.venv
+(.venv) $ cat .venv/lib/python3.13/site-packages/_editable_impl_statkit.pth
+/home/user/statkit/src
+(.venv) $ pip freeze
+# Editable install with no version control (statkit==0.1.0)
+-e /home/user/statkit
+```
+
+`pip install -e .` is an **editable install** (PEP 660). Instead of copying the code into `site-packages`, it writes a `.pth` file there containing the path of `src/`. Python reads `.pth` files when it starts and adds each line to `sys.path`, which is why `/home/user/statkit/src` appeared at the end of `sys.path` above. Edits to the source then take effect without reinstalling. `pip freeze` lists exactly what is installed, in the format of a `requirements.txt` file, the traditional way to record an environment.
+
+### pip and uv
+
+**pip** is the installer that comes with Python. **uv** is a newer tool, written in Rust, that does the work of pip, venv, pip-tools and more, and does it much faster, mainly because it downloads in parallel, caches aggressively and links files from its cache instead of copying them. With uv you rarely create or activate an environment yourself. The same project, from a folder with no environment yet to a passing test suite, a lock file and a built wheel:
+
+```text
+$ uv sync
+Using CPython 3.13.18 interpreter at: /usr/bin/python3
+Creating virtual environment at: .venv
+Resolved 35 packages in 29ms
+Installed 13 packages in 16ms
+ + ast-serialize==0.13.1
+ + iniconfig==2.3.1
+ + librt==0.17.0
+ + mypy==2.4.1
+ + mypy-extensions==1.2.0
+ + packaging==26.4
+ + pathspec==1.1.1
+ + pluggy==1.7.0
+ + pygments==2.21.0
+ + pytest==9.2.0
+ + ruff==0.17.7
+ + statkit==0.1.0 (from file:///home/user/statkit)
+ + typing-extensions==4.16.0
+$ uv run pytest -q
+.....                                                                    [100%]
+5 passed in 0.01s
+$ uv run statkit summary --json data.txt
+{"count": 8, "mean": 5.0, "median": 4.5, "std": 2.0, "min": 2.0, "max": 9.0}
+$ uv tree --depth 1
+Resolved 35 packages in 1ms
+statkit v0.1.0
+├── matplotlib v3.11.2 (extra: plot)
+├── mypy v2.4.1 (group: dev)
+├── pytest v9.2.0 (group: dev)
+└── ruff v0.17.7 (group: dev)
+$ uv build
+Building source distribution...
+Building wheel from source distribution...
+Successfully built dist/statkit-0.1.0.tar.gz
+Successfully built dist/statkit-0.1.0-py3-none-any.whl
+```
+
+`uv sync` created `.venv`, resolved every dependency, wrote `uv.lock` and installed the project in editable mode together with its `dev` group. Notice "Resolved 35 packages" but "Installed 13". The lock file is **universal**: it records the right versions for every operating system and every Python version that `requires-python` allows, including matplotlib for the `plot` extra and packages needed only on Windows or old Pythons, while `sync` installs only what this computer needs. `uv run` runs a command inside the environment, syncing it first if `pyproject.toml` or the lock file changed. Other everyday commands are `uv add numpy`, which adds a dependency to `pyproject.toml` and installs it, `uv add --dev pytest`, `uv lock --upgrade` and `uv python install 3.13`, which downloads a Python. If you prefer pip, the same steps are `python -m venv .venv`, `pip install -e . pytest` and `python -m build`.
+
+### Versions and specifiers
+
+A version is not a decimal number. `1.10` comes after `1.9`, because each part is compared as a whole number. Python versions follow a standard (PEP 440) that also defines **pre-releases** such as `2.0a1` (alpha), `2.0b2` (beta) and `2.0rc1` (release candidate), which come before `2.0`, **post-releases** such as `2.0.post1` for a fix to the packaging alone, and **development releases** such as `2.0.dev3`, which come before everything else. Cell 4 sorts them.
+
+Most projects use **semantic versioning**, MAJOR.MINOR.PATCH: raise PATCH for bug fixes, MINOR for new features that do not break existing code, and MAJOR for changes that do. It is a promise, not a guarantee, but it is what makes ranges useful. A dependency is written as a name and a **specifier**:
+
+| Specifier | Meaning | With 1.21.6, 1.24.4, 1.26.4, 2.0.2, 2.1.3 available |
+|---|---|---|
+| `>=1.24,<2` | at least 1.24, below 2 | 1.24.4, 1.26.4 |
+| `~=1.24` | **compatible release**: `>=1.24, ==1.*` | 1.24.4, 1.26.4 |
+| `~=1.24.0` | `>=1.24.0, ==1.24.*` | 1.24.4 |
+| `==1.*` | any 1.x | 1.21.6, 1.24.4, 1.26.4 |
+| `!=2.0.2,>=2` | 2 or later, except 2.0.2 | 2.1.3 |
+
+Pre-releases are skipped unless the specifier names one or you ask for them. A dependency can also carry an **environment marker** after a semicolon, such as `colorama; sys_platform == "win32"`, so that it is installed only where it is needed. Cell 4 parses and checks all of this with the `packaging` library, which is the same code pip uses.
+
+How tight should a range be? A **library**, which other people install alongside their own packages, should accept the widest range it really works with, usually a lower bound and sometimes an upper one, because every tight pin it has narrows the choices for everyone who installs it. An **application**, a training script or an analysis, should record the exact versions it was run with, in a lock file, so that it can be rebuilt exactly. That is the difference between `dependencies` in `pyproject.toml` and the lock file.
+
+### Resolving dependencies
+
+To install a set of requirements, the installer must pick one version of every package, including the dependencies of dependencies, such that every requirement is met at once. That is **dependency resolution**, and it is harder than it sounds: deciding whether any such choice exists is NP-complete, as was shown for Linux distributions' packages in 2006, so no known method is fast in every case. Real resolvers use **backtracking**: try the newest version of the next package, add its requirements to the list, and if a conflict appears later, undo the most recent choice and try an older version. Cell 5 builds one in about 30 lines and watches it back up.
+
+pip's resolver is built on the **resolvelib** library. uv uses **PubGrub**, an algorithm designed for Dart's package manager in 2018, which learns from every conflict a rule such as "tablekit 2.1 and plotkit 1.5 cannot be installed together", so it never repeats a dead end, and which explains a failure in terms of those rules when no solution exists. Both are far faster than plain backtracking on real package sets.
+
+A **lock file** records the result: one exact version of every package, with the hash of each file, so that the next install skips resolving altogether and gets the same bytes. uv writes `uv.lock`; pip-tools writes a fully pinned `requirements.txt`; and a standard format, `pylock.toml` (PEP 751), was accepted in 2025 so that tools can share lock files. Commit the lock file of an application to git.
+
+### Wheels and source distributions
+
+A project is distributed in two forms. A **source distribution** or sdist, `statkit-0.1.0.tar.gz`, is the source code with `pyproject.toml`; installing it means building it first, which for packages with C, C++ or Rust code needs compilers. A **wheel**, `statkit-0.1.0-py3-none-any.whl`, is already built: installing it is unzipping it. A wheel's file name carries **tags** that say where it can be installed:
+
+| Part | statkit | NumPy for Linux |
+|---|---|---|
+| name, version | `statkit-0.1.0` | `numpy-2.1.3` |
+| Python tag | `py3`: any Python 3 | `cp313`: CPython 3.13 |
+| ABI tag | `none`: no compiled code | `cp313`: compiled against 3.13's C interface |
+| platform tag | `any` | `manylinux_2_17_x86_64`: 64-bit Intel or AMD Linux with glibc 2.17 or newer |
+
+A pure-Python wheel like statkit's works everywhere. A package with compiled code publishes one wheel per Python version and platform, and the installer picks the one whose tags match the computer. This is why `pip install numpy` takes seconds instead of compiling for minutes: there is almost always a ready-built wheel. A wheel tagged `abi3` uses only the stable part of Python's C interface and works for several Python versions at once.
+
+<Callout kind="core" title="What installing a wheel really does">
+A wheel is a zip file. Inside are the package's files and a `NAME-VERSION.dist-info` folder: `METADATA` with the name, version and dependencies, `WHEEL` with the tags, `entry_points.txt` with the commands, and `RECORD`, listing every file with its SHA-256 hash and size. Installing means checking each file against `RECORD`, which the wheel standard asks installers to do, copying the files into `site-packages`, writing a small launcher script in `bin/` for each command, and adding an `INSTALLER` file and the launchers to `RECORD`, so that uninstalling can delete exactly the files that were installed. No code from the package runs during installation. Cells 7 and 8 do every step by hand. The old way, running a project's `setup.py` to install it, could run any code at all, and is one reason wheels replaced it.
+</Callout>
+
+### Command-line tools
+
+A command-line tool reads its **arguments**, the words typed after its name, and three streams: **standard input**, where piped data arrives, **standard output** for results and **standard error** for messages. Keeping errors on standard error means `statkit summary data.txt > result.txt` puts only the results in the file. When it finishes, the tool returns an **exit code**: 0 for success and anything else for failure. Shells, scripts and CI systems check it, as `echo $?` did above, so a tool that prints an error but returns 0 will be treated as having worked.
+
+The standard library's `argparse` turns a description of the arguments into a parser that converts types, checks choices, writes `--help` and prints usage errors with exit code 2. Positional arguments are named, options start with `-` or `--`, `nargs` says how many values to take and **subcommands**, like `git commit` and `git push`, each get their own parser. Writing the logic as `main(argv=None)`, which returns an exit code instead of calling `sys.exit` itself, makes the tool easy to test: a test calls `main(["summary", "x.txt"])` and checks the result, as statkit's tests do. Third-party libraries such as **click** and **typer** build the parser from decorators or type hints instead, but work on the same ideas.
+
+`[project.scripts]` connects the function to a command. At install time the installer writes a launcher called `statkit` into the environment's `bin` folder, or `statkit.exe` on Windows, which imports `statkit.cli` and calls `sys.exit(main())`. That is the whole trick behind every Python command you have used, from `pip` to `pytest` to `jupyter`.
+
+### Publishing
+
+To share a package, build it with `uv build` or `python -m build` and upload the files in `dist/` to PyPI with `uv publish` or `twine upload`. Practise first on **TestPyPI**, a separate copy of the index meant for experiments. The safest way to publish from a project on GitHub is **trusted publishing**: you tell PyPI which GitHub repository and workflow may publish the project, and the workflow proves its identity with a short-lived token, so no password or API key is stored anywhere.
+
+Two rules of PyPI are worth knowing in advance. A file, once uploaded, can never be replaced, and its version can never be reused, even after you delete it, so every fix needs a new version number. And a broken release can be **yanked** (PEP 592): it stays available to anyone who pinned exactly that version, but resolvers skip it otherwise.
+
+### Packaging in machine learning
+
+- **Reproducibility.** A model's results depend on the versions of NumPy, scikit-learn and PyTorch it was trained with: defaults change, and so do the random number streams and the numerics. Lock the exact versions of every experiment, and record them with the results. `pip freeze > requirements.txt` or `uv.lock` committed next to the code is the minimum.
+- **GPU builds of PyTorch.** PyTorch publishes different wheels for different CUDA versions on its own package index. The selector on pytorch.org gives the exact install command for your system, which adds that index with `--index-url`, and uv can be told in `pyproject.toml` to take torch from it. Mixing CPU and GPU builds in one environment is a common source of confusion.
+- **conda** is a separate package manager, popular in science, that also installs things outside Python, such as CUDA libraries, compilers and R, from channels such as conda-forge. It is useful when a system library is hard to install; otherwise a plain virtual environment with pip or uv is simpler. Avoid mixing the two in one environment where you can.
+- **Research code as a package.** Turning `utils.py` copied between notebooks into a small package installed in editable mode, with `pip install -e .` or `uv sync`, means every notebook and script imports the same code, and fixes reach all of them at once.
+- **Containers.** For deployment, a Docker image built from the lock file freezes not only the Python packages but also the operating system libraries beneath them.
+
+## <span class="sec-tag">The code</span>Imports, pyproject.toml, versions and a package built by hand
+
+The cells below build statkit inside this page, in a scratch folder in the browser's memory. Run them in order. Cell 6 adds the command-line tool and cells 7 and 8 build and install the package by hand, doing what a build backend and an installer do, so that every file is visible. The browser has no terminal, so a small helper shows each command as it would look in one.
+
+<Run title="1. How import finds and runs a module">
+
+```python
+import importlib, os, runpy, sys, tempfile, textwrap
+from pathlib import Path
+
+work = Path(tempfile.mkdtemp(prefix="p15_"))     # a scratch folder for this lesson's files
+sys.dont_write_bytecode = True                    # no __pycache__ folders in it
+
+def write(path, text):
+    """Create a file under the work folder, making any folders it needs."""
+    p = work / path
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(textwrap.dedent(text).lstrip(), encoding="utf-8")
+    return p
+
+def short(path):
+    """A path relative to the work folder, so the output is the same on every computer."""
+    return Path(path).relative_to(work).as_posix()
+
+# 1. A module is a file, and importing it runs the file once
+write("demo/greet.py", '''
+    print("  running greet.py from top to bottom")
+    def hello(who):
+        return f"hello, {who}"
+''')
+sys.path.insert(0, str(work / "demo"))           # the first place import will look
+print("first import:")
+import greet
+print("second import:")
+import greet                                      # already in sys.modules, so nothing runs
+print(" ", greet.hello("world"), "| from", short(greet.__file__))
+print("  cached in sys.modules:", sys.modules["greet"] is greet)
+
+# 2. Your own file can hide a module from the standard library
+write("demo/colorsys.py", '''
+    print("  this is my own colorsys.py, not the standard library's")
+''')
+sys.modules.pop("colorsys", None)
+import colorsys
+print("colorsys came from", short(colorsys.__file__))
+del sys.modules["colorsys"]
+sys.path.remove(str(work / "demo"))
+import colorsys
+print("without demo/ on the path it comes from", Path(colorsys.__file__).parent.name + "/colorsys.py")
+
+# 3. A package is a folder of modules with an __init__.py
+write("demo/units/__init__.py", '''
+    """Unit conversions."""
+    from .length import to_metres        # relative import: length.py in this same package
+    print("  running units/__init__.py")
+''')
+write("demo/units/length.py", '''
+    METRES = {"m": 1.0, "km": 1000.0, "ft": 0.3048, "mile": 1609.344}
+    def to_metres(value, unit):
+        return value * METRES[unit]
+''')
+write("demo/units/__main__.py", '''
+    import sys
+    from . import to_metres
+    value, unit = float(sys.argv[1]), sys.argv[2]
+    print(f"  {value:g} {unit} = {to_metres(value, unit):g} m")
+''')
+sys.path.insert(0, str(work / "demo"))
+units = importlib.import_module("units")
+print(" ", units.to_metres(3, "ft"), "m | package folder:", short(units.__path__[0]))
+print("  the submodule is called", units.length.__name__)
+
+# 4. `python -m units 5 mile` runs units/__main__.py; runpy does the same here
+print("python -m units 5 mile:")
+sys.argv = ["units", "5", "mile"]
+runpy.run_module("units", run_name="__main__", alter_sys=True)
+
+# 5. __name__ tells a file whether it was imported or run
+write("demo/tool.py", '''
+    print("  __name__ is", repr(__name__))
+    if __name__ == "__main__":
+        print("  run as a program, so do the work")
+''')
+print("import tool:")
+import tool
+print("python tool.py:")
+runpy.run_path(str(work / "demo/tool.py"), run_name="__main__")
+sys.path.remove(str(work / "demo"))
+```
+
+</Run>
+
+`write` creates files in a scratch folder, and putting `demo/` first on `sys.path` makes it the first place `import` looks. The first `import greet` found `demo/greet.py`, ran it from top to bottom, which printed its line, and stored the module in `sys.modules`. The second import found the name in `sys.modules` and returned the same object without running anything. This caching is why editing a module and importing it again in a running notebook changes nothing; `importlib.reload(module)` runs the file again.
+
+The `colorsys` lines are the shadowing bug from the theory, on purpose. With `demo/` first on the path, `import colorsys` loaded the file in `demo/` instead of the standard library's, and anything else that imported `colorsys` would have received it too. Taking `demo/` off the path and forgetting the cached module brought back the real one.
+
+`units` is a package: a folder with `__init__.py`, which ran when the package was imported. Its `from .length import to_metres` imported the submodule `units.length`, and 3 ft came out as 0.9144000000000001 m, the usual small floating-point error from lesson P2. `runpy.run_module` does what `python -m units 5 mile` does in a terminal: it runs `units/__main__.py` as the program, with `sys.argv` holding the words after the name. The last lines show `__name__`: `'tool'` when the file was imported, `'__main__'` when it was run, and only then did the guarded line run.
+
+<Run title="2. The project's layout">
+
+```python
+import importlib.util, shutil
+
+def tree(root, prefix=""):
+    """Print a folder the way the `tree` command does."""
+    entries = sorted(Path(root).iterdir(), key=lambda p: (p.is_file(), p.name))
+    for i, p in enumerate(entries):
+        last = i == len(entries) - 1
+        print(prefix + ("└── " if last else "├── ") + p.name + ("/" if p.is_dir() else ""))
+        if p.is_dir():
+            tree(p, prefix + ("    " if last else "│   "))
+
+proj = Path("statkit")                         # the project, inside the work folder
+write(proj / "src/statkit/__init__.py", '''
+    """statkit: small statistics helpers with a command-line tool."""
+    from .core import mean, median, variance, std, zscores, quantile
+
+    __version__ = "0.1.0"
+    __all__ = ["mean", "median", "variance", "std", "zscores", "quantile"]
+''')
+write(proj / "src/statkit/core.py", '''
+    """The statistics functions: the library from lesson P13."""
+    import math
+
+    def mean(xs):
+        if not xs:
+            raise ValueError("mean of an empty sequence")
+        return sum(xs) / len(xs)
+
+    def median(xs):
+        if not xs:
+            raise ValueError("median of an empty sequence")
+        s = sorted(xs)
+        mid = len(s) // 2
+        return s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
+
+    def variance(xs, ddof=0):
+        """Population variance with ddof=0, sample variance with ddof=1."""
+        if len(xs) - ddof <= 0:
+            raise ValueError("not enough data")
+        m = mean(xs)
+        return sum((x - m) ** 2 for x in xs) / (len(xs) - ddof)
+
+    def std(xs, ddof=0):
+        return math.sqrt(variance(xs, ddof))
+
+    def zscores(xs):
+        s = std(xs)
+        if s == 0:
+            raise ValueError("all values are equal")
+        m = mean(xs)
+        return [(x - m) / s for x in xs]
+
+    def quantile(xs, q):
+        """Interpolate between the two nearest ranks, as NumPy does by default."""
+        if not xs:
+            raise ValueError("quantile of an empty sequence")
+        if not 0 <= q <= 1:
+            raise ValueError("q must be between 0 and 1")
+        s = sorted(xs)
+        pos = q * (len(s) - 1)
+        lo = math.floor(pos)
+        hi = min(lo + 1, len(s) - 1)
+        return s[lo] + (s[hi] - s[lo]) * (pos - lo)
+''')
+write(proj / "tests/test_core.py", '''
+    import statistics
+    import pytest
+    import statkit as st
+
+    DATA = [2, 4, 4, 4, 5, 5, 7, 9]
+
+    def test_known_values():
+        assert st.mean(DATA) == 5 and st.median(DATA) == 4.5
+        assert st.std(DATA) == 2 and st.variance(DATA, ddof=1) == pytest.approx(32 / 7)
+
+    def test_agrees_with_statistics():
+        assert st.median([3, 1, 2]) == statistics.median([3, 1, 2])
+
+    def test_empty_raises():
+        with pytest.raises(ValueError):
+            st.mean([])
+''')
+write(proj / "README.md", '''
+    # statkit
+
+    Small statistics helpers with a command-line tool.
+''')
+write(proj / "LICENSE", "MIT License\n\nCopyright (c) 2026 Your Name\n")
+write(proj / ".gitignore", ".venv/\ndist/\n__pycache__/\n")
+print("statkit/")
+tree(work / proj)
+
+# Which layout lets `import statkit` work from the project folder before anything is installed?
+flat = work / "flat_statkit"
+shutil.copytree(work / proj, flat)
+shutil.move(flat / "src/statkit", flat / "statkit")    # the flat layout: the package at the top
+(flat / "src").rmdir()
+for name, root in [("flat layout", flat), ("src layout ", work / proj)]:
+    sys.path.insert(0, str(root))                      # what running python inside the folder does
+    spec = importlib.util.find_spec("statkit")
+    print(f"{name}: import statkit finds", short(spec.origin) if spec else "nothing")
+    sys.path.remove(str(root))
+    sys.modules.pop("statkit", None)
+```
+
+</Run>
+
+This cell creates statkit as a src-layout project: the package in `src/statkit/`, with the statistics functions from lesson P13 in `core.py`; the tests in `tests/`; and the README, licence and `.gitignore` at the top. `__init__.py` imports the public functions from `core`, so users write `statkit.mean` rather than `statkit.core.mean`, and defines `__version__` and `__all__`, the names that `from statkit import *` exports. `tree` prints folders before files, as the `tree` command does.
+
+The last two lines are the reason for the src layout. Putting a project's folder on `sys.path` is what happens when you run Python or pytest inside it. In a copy with the flat layout, `find_spec` found `statkit` in the project folder itself, so the tests would import the source directly, installed or not. In the src layout it found nothing, so the package must be installed before it can be imported, and the tests check the installed copy, which is what users get. `find_spec` answers the question without importing anything.
+
+<Run title="3. pyproject.toml">
+
+```python
+import tomllib, re
+
+write(proj / "pyproject.toml", '''
+    [build-system]
+    requires = ["hatchling>=1.26"]
+    build-backend = "hatchling.build"
+
+    [project]
+    name = "statkit"
+    version = "0.1.0"
+    description = "Small statistics helpers with a command-line tool"
+    readme = "README.md"
+    requires-python = ">=3.10"
+    license = "MIT"
+    authors = [{ name = "Your Name", email = "you@example.com" }]
+    dependencies = []
+
+    [project.optional-dependencies]
+    plot = ["matplotlib>=3.7"]
+
+    [project.scripts]
+    statkit = "statkit.cli:main"
+
+    [dependency-groups]
+    dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
+
+    [tool.pytest.ini_options]
+    testpaths = ["tests"]
+
+    [tool.ruff]
+    line-length = 100
+''')
+config = tomllib.loads((work / proj / "pyproject.toml").read_text())
+print("top-level tables:", list(config))
+project = config["project"]
+print("name and version:", project["name"], project["version"])
+print("build backend:   ", config["build-system"]["build-backend"],
+      "| needs", config["build-system"]["requires"])
+print("authors[0]:      ", project["authors"][0])
+
+def check_project(p):
+    """A few of the checks a build backend makes before it builds anything."""
+    problems = []
+    for key in ["name", "version"]:
+        if key not in p:
+            problems.append(f"missing required key {key!r}")
+    if "name" in p and not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?", p["name"]):
+        problems.append(f"invalid name {p['name']!r}")
+    for script, target in p.get("scripts", {}).items():
+        if not re.fullmatch(r"[\w.]+:[\w.]+", target):
+            problems.append(f"script {script!r} should point to 'module:function', not {target!r}")
+    return problems or ["ok"]
+
+print("checks:", check_project(project))
+print("checks on a broken copy:",
+      check_project({"name": "stat kit", "scripts": {"statkit": "statkit/cli.py"}}))
+
+# Names are compared after normalising, so all of these are the same package on PyPI
+normalise = lambda name: re.sub(r"[-_.]+", "-", name).lower()
+print(sorted({normalise(n) for n in ["Stat_Kit", "stat-kit", "stat.kit", "STAT--KIT"]}))
+
+module, func = project["scripts"]["statkit"].split(":")
+print(f"the command `statkit` will import {module} and call {func}()")
+print("published extras:", project["optional-dependencies"],
+      "| dev group (never published):", config["dependency-groups"]["dev"])
+print("tool settings:", config["tool"])
+
+try:
+    tomllib.loads('[project]\nname = "statkit\nversion = "0.1.0"\n')
+except tomllib.TOMLDecodeError as err:
+    print("a missing quote:", err)
+```
+
+</Run>
+
+`tomllib.loads` turned the file into nested dictionaries: each `[table]` became a key, `[project.scripts]` became `config["project"]["scripts"]`, and the inline table `{ name = ..., email = ... }` became a dictionary inside a list. The `[build-system]` table says that building needs hatchling 1.26 or newer and how to call it; that is all a frontend such as pip or uv needs to know about the project's build.
+
+`check_project` makes three of the checks a backend makes before building. The real file passes. The broken copy has no version, a name with a space, and a script written as a file path instead of `module:function`, and each is reported. Package names are compared after **normalising**: lower case, with every run of `-`, `_` and `.` replaced by one `-`. All four spellings became `stat-kit`, so they are one project on PyPI, and nobody can register a confusingly similar spelling of yours.
+
+The script entry `statkit.cli:main` means that the `statkit` command will import `statkit.cli` and call `main()`; cell 6 writes that module. The `plot` extra will appear in the package's published metadata, as cell 7 shows, while the `dev` group stays in the project. Tools read their own `[tool]` tables, which arrived as ordinary dictionaries. A missing closing quote made the string run to the end of the line, and `tomllib` reported the exact line and column.
+
+<Run title="4. Versions, specifiers and markers">
+
+```python
+from packaging.version import Version, InvalidVersion
+from packaging.specifiers import SpecifierSet
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name, parse_wheel_filename
+
+texts = ["1.10", "1.9", "2.0", "1.0", "1.0.post1", "1.0rc1", "1.0a1", "1.0b2", "1.0.dev3"]
+print("as text:    ", sorted(texts))
+print("as versions:", [str(v) for v in sorted(map(Version, texts))])
+print("1.10 > 1.9:", Version("1.10") > Version("1.9"), "| 2.3 == 2.3.0:", Version("2.3") == Version("2.3.0"))
+for text in ["1.0-ALPHA.1", "v2.3", "2.0.0-rc.1", "latest"]:
+    try:
+        print(f"  {text!r:14} -> {Version(text)}")
+    except InvalidVersion:
+        print(f"  {text!r:14} -> not a valid version")
+
+available = ["1.21.6", "1.24.4", "1.26.4", "2.0.0rc1", "2.0.2", "2.1.3"]
+for spec in [">=1.24,<2", "~=1.24", "~=1.24.0", "==1.*", ">=2", "!=2.0.2,>=2"]:
+    print(f"{spec:12} allows", list(SpecifierSet(spec).filter(available)))
+print(">=1.26 normally:          ", list(SpecifierSet(">=1.26").filter(available)))
+print(">=1.26 with pre-releases:", list(SpecifierSet(">=1.26", prereleases=True).filter(available)))
+
+req = Requirement('torch[cuda]>=2.3,<3; python_version >= "3.10" and sys_platform == "linux"')
+print("name:", req.name, "| extras:", req.extras, "| versions:", req.specifier, "| marker:", req.marker)
+for env in [{"python_version": "3.12", "sys_platform": "linux"},
+            {"python_version": "3.12", "sys_platform": "win32"},
+            {"python_version": "3.9", "sys_platform": "linux"}]:
+    print("  needed on", env, "->", req.marker.evaluate(env))
+
+print("canonical names:", canonicalize_name("Scikit_Learn"), canonicalize_name("PyYAML"))
+for dist, mod in [("scikit-learn", "sklearn"), ("Pillow", "PIL"), ("PyYAML", "yaml"),
+                  ("opencv-python", "cv2"), ("beautifulsoup4", "bs4")]:
+    print(f"  pip install {dist:15} then  import {mod}")
+
+for filename in ["statkit-0.1.0-py3-none-any.whl",
+                 "numpy-2.1.3-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"]:
+    name, version, build, tags = parse_wheel_filename(filename)
+    print(f"{name} {version}:", sorted(str(t) for t in tags))
+```
+
+</Run>
+
+Sorted as text, `1.10` lands before `1.9` and `1.0.post1` before `1.0a1`, which is wrong. `packaging.version.Version` compares versions as PEP 440 defines: the development release first, then alpha, beta and release candidate, then the release itself, then the post-release, and `1.10` after `1.9`. `2.3` and `2.3.0` are equal. `Version` also **normalises** what people write: `1.0-ALPHA.1` is `1.0a1`, a leading `v` is dropped, and `2.0.0-rc.1` is `2.0.0rc1`. "latest" is not a version at all.
+
+The specifier lines check the table in the theory against six versions of one package. `~=1.24` allows any 1.x from 1.24 on, while `~=1.24.0` allows only 1.24.x, because the compatible-release operator lets the last part you write vary. `>=1.26` skipped `2.0.0rc1` until pre-releases were allowed explicitly.
+
+`Requirement` parses a full dependency line: the name, the extra in square brackets, the version range and the marker after the semicolon. The marker was evaluated in three environments, and the dependency is needed only on Linux with Python 3.10 or newer. The `torch[cuda]` here is only an example of the syntax. `canonicalize_name` is the normalising from cell 3. The table of install names and import names is worth remembering, because the error "No module named 'sklearn'" after a correct-looking `pip install sklearn` comes from exactly this mismatch. Last, `parse_wheel_filename` reads a wheel's tags: statkit's single `py3-none-any`, and NumPy's two Linux platform tags for CPython 3.13, an old and a new name for the same glibc 2.17 requirement.
+
+<Run title="5. A dependency resolver">
+
+```python
+from packaging.requirements import Requirement
+from packaging.version import Version
+
+INDEX = {          # an invented package index: name -> {version: what that version requires}
+    "app":      {"1.0": ["tablekit>=2.0", "plotkit>=1.4"]},
+    "tablekit": {"2.0": ["numcore>=1.5"], "2.1": ["numcore>=2.0"]},
+    "plotkit":  {"1.4": ["numcore>=1.2"], "1.5": ["numcore>=1.2,<2.0"],
+                 "1.6": ["numcore>=1.2,<2.0", "colorkit>=0.3"]},
+    "numcore":  {"1.5": [], "1.9": [], "2.0": [], "2.2": []},
+    "colorkit": {"0.3": [], "0.4": []},
+}
+steps = 0
+
+def resolve(todo, chosen, depth=0, show=True):
+    """Satisfy every requirement in todo, trying the newest versions first.
+
+    chosen maps each package already picked to its version. Returns the full
+    choice, or None if this path cannot work, so the caller tries its next option."""
+    global steps
+    if not todo:
+        return chosen
+    req, rest = todo[0], todo[1:]
+    pad = "  " * depth
+    if req.name in chosen:                                  # already picked: is it compatible?
+        if chosen[req.name] in req.specifier:
+            return resolve(rest, chosen, depth, show)
+        if show:
+            print(f"{pad}conflict: {req} but {req.name} {chosen[req.name]} is already chosen")
+        return None
+    for v in sorted(map(Version, INDEX[req.name]), reverse=True):
+        if v not in req.specifier:
+            continue
+        steps += 1
+        if show:
+            print(f"{pad}try {req.name} {v}")
+        needs = [Requirement(r) for r in INDEX[req.name][str(v)]]
+        result = resolve(rest + needs, {**chosen, req.name: v}, depth + 1, show)
+        if result is not None:
+            return result
+        if show:
+            print(f"{pad}back up: {req.name} {v} does not work")
+    return None
+
+solution = resolve([Requirement("app")], {})
+print(f"\nresolved in {steps} tries; the lock file would say:")
+for name, version in sorted(solution.items()):
+    print(f"  {name}=={version}")
+
+# Does the solution really satisfy every requirement? Check it independently.
+ok = all(solution[r.name] in r.specifier
+         for name, v in solution.items() for r in map(Requirement, INDEX[name][str(v)]))
+print("every requirement satisfied:", ok)
+
+# Ask for the newest of both and there is no answer at all
+steps = 0
+print("\napp with tablekit>=2.1 and plotkit>=1.5:",
+      resolve([Requirement("tablekit>=2.1"), Requirement("plotkit>=1.5")], {}, show=False),
+      f"after {steps} tries")
+```
+
+</Run>
+
+`INDEX` is an invented package index with five packages. `resolve` takes the requirements still to satisfy and the choices made so far. If the next requirement's package is already chosen, the choice must satisfy it, or this path fails. Otherwise it tries each allowed version, newest first, adds that version's own requirements to the list, and calls itself. If everything below works, it returns the full answer; if not, it **backs up** and tries the next older version. The indentation of the trace shows how deep the search is.
+
+The newest tablekit, 2.1, needs numcore 2.0 or newer. The newest plotkit, 1.6, needs numcore older than 2.0, and so does 1.5. Each attempt picked numcore 2.2 or 2.0 to satisfy tablekit, then ran into plotkit's limit, and the resolver backed up. plotkit 1.4 accepts any numcore from 1.2, so it worked with numcore 2.2, after 10 tries. The check below confirms the answer independently, and the four `==` lines are what a lock file records.
+
+There was another valid answer, tablekit 2.0 with plotkit 1.6, numcore 1.9 and colorkit. Resolvers prefer the newest version of whatever they decide first, so the order they work in decides which answer you get, and two tools, or two versions of one tool, may choose differently. That is one more reason to lock. Asking for `tablekit>=2.1` and `plotkit>=1.5` together has no answer at all, and after 7 tries the resolver returned `None`. With real packages the number of combinations is astronomically larger, which is why pip and uv use the smarter methods from the theory.
+
+<Run title="6. The command-line tool">
+
+```python
+import io, contextlib
+
+write(proj / "src/statkit/cli.py", '''
+    """The statkit command: summary statistics for numbers in files or standard input."""
+    import argparse
+    import json
+    import sys
+
+    from . import __version__
+    from .core import mean, median, std, zscores, quantile
+
+    def lines_of(path):
+        """Yield the lines of a file, or of standard input when the path is "-"."""
+        if path == "-":
+            yield from sys.stdin
+        else:
+            with open(path, encoding="utf-8") as f:
+                yield from f
+
+    def read_numbers(paths):
+        """Every number in the files, split on spaces, commas and new lines."""
+        numbers = []
+        for path in paths:
+            for lineno, line in enumerate(lines_of(path), 1):
+                for token in line.replace(",", " ").split():
+                    try:
+                        numbers.append(float(token))
+                    except ValueError:
+                        raise ValueError(f"{path}, line {lineno}: {token!r} is not a number") from None
+        return numbers
+
+    def build_parser():
+        parser = argparse.ArgumentParser(
+            prog="statkit",
+            description="Summary statistics for numbers in files or standard input.")
+        parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+        sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+        s = sub.add_parser("summary", help="count, mean, median, standard deviation, min and max")
+        s.add_argument("files", nargs="*", default=["-"],
+                       help="files to read; none, or -, reads standard input")
+        s.add_argument("--ddof", type=int, choices=[0, 1], default=0,
+                       help="1 for the sample standard deviation (default 0)")
+        s.add_argument("--json", action="store_true", help="print JSON instead of a table")
+
+        q = sub.add_parser("quantile", help="one or more quantiles, such as 0.5 for the median")
+        q.add_argument("q", type=float, nargs="+", help="numbers between 0 and 1")
+        q.add_argument("-f", "--file", default="-", help="file to read (default: standard input)")
+
+        z = sub.add_parser("zscores", help="each value as standard deviations from the mean")
+        z.add_argument("files", nargs="*", default=["-"])
+        z.add_argument("--digits", type=int, default=2, help="decimal places (default 2)")
+        return parser
+
+    def main(argv=None):
+        """Run the command and return its exit code: 0 for success, 1 for bad data.
+
+        argparse itself exits with code 2 when the command line is wrong."""
+        args = build_parser().parse_args(argv)
+        try:
+            if args.command == "summary":
+                xs = read_numbers(args.files)
+                result = {"count": len(xs), "mean": mean(xs), "median": median(xs),
+                          "std": std(xs, args.ddof), "min": min(xs), "max": max(xs)}
+                if args.json:
+                    print(json.dumps(result))
+                else:
+                    for key, value in result.items():
+                        print(f"{key:<7}{value:>12.4g}")
+            elif args.command == "quantile":
+                xs = read_numbers([args.file])
+                for q in args.q:
+                    print(f"q={q:<6g}{quantile(xs, q):>12.4g}")
+            elif args.command == "zscores":
+                for z in zscores(read_numbers(args.files)):
+                    print(f"{z:.{args.digits}f}")
+        except (ValueError, OSError) as err:
+            print(f"statkit: error: {err}", file=sys.stderr)
+            return 1
+        return 0
+''')
+write(proj / "src/statkit/__main__.py", '''
+    """Lets `python -m statkit` run the command-line tool."""
+    from .cli import main
+
+    raise SystemExit(main())
+''')
+write(proj / "tests/test_cli.py", '''
+    import json
+    from statkit.cli import main
+
+    def test_summary_json(tmp_path, capsys):
+        f = tmp_path / "x.txt"
+        f.write_text("2 4 4 4\\n5, 5, 7, 9\\n")
+        assert main(["summary", str(f), "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)["std"] == 2
+
+    def test_bad_number(tmp_path, capsys):
+        f = tmp_path / "x.txt"
+        f.write_text("1 2 three\\n")
+        assert main(["summary", str(f)]) == 1
+        assert "'three' is not a number" in capsys.readouterr().err
+''')
+write(proj / "data.txt", "2 4 4 4\n5, 5, 7, 9\n")
+os.environ["COLUMNS"] = "80"                           # argparse wraps its help to this width
+
+def shell(command, stdin=""):
+    """Run `statkit ARGS` as a terminal would: feed stdin, show stdout and stderr, report the exit code."""
+    args = command.split()[1:]
+    out, err = io.StringIO(), io.StringIO()
+    old_stdin, here = sys.stdin, os.getcwd()
+    sys.stdin = io.StringIO(stdin)
+    os.chdir(work / proj)                               # the shell's current folder
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = cli.main(args)
+            except SystemExit as stop:                  # argparse exits for --help, --version and errors
+                code = stop.code
+    finally:
+        sys.stdin = old_stdin
+        os.chdir(here)
+    shown = f" < {stdin.strip()!r}" if stdin else ""
+    print(f"$ {command}{shown}")
+    for line in (out.getvalue() + err.getvalue()).rstrip().splitlines():
+        print("  " + line)
+    print(f"  [exit code {code}]")
+
+sys.path.insert(0, str(work / proj / "src"))           # use the source directly while developing
+from statkit import cli
+
+shell("statkit --help")
+shell("statkit summary data.txt")
+shell("statkit summary --json --ddof 1 data.txt")
+shell("statkit quantile 0.1 0.5 0.9", stdin="3 1 4 1 5 9 2 6")
+shell("statkit zscores --digits 1", stdin="10 20 30")
+shell("statkit summary missing.txt")
+shell("statkit summary", stdin="1 2 three")
+shell("statkit quantile half -f data.txt")
+shell("statkit")
+```
+
+</Run>
+
+`cli.py` has three parts. `read_numbers` reads every file named, or standard input for `-`, accepts numbers separated by spaces, commas or new lines, and reports the file, the line and the bad token when something is not a number. `build_parser` describes the command: a `--version` option, three subcommands, and for each its positional arguments and options, with types, choices, defaults and help text. `main` parses the arguments, runs the subcommand, prints results to standard output and errors to standard error, and returns the exit code. `__main__.py` makes `python -m statkit` work too.
+
+`shell` plays the terminal: it feeds the given text to standard input, calls `main`, catches the `SystemExit` that argparse raises for `--help`, `--version` and usage errors, and prints both output streams and the exit code. For now `src/` is put on `sys.path` so the source can be used directly, as an editable install would.
+
+`--help` was written entirely by argparse from the descriptions in `build_parser`. The summary table matches the earlier lessons: mean 5, median 4.5 and standard deviation 2. With `--ddof 1` the standard deviation is the sample one, 2.138, and `--json` prints it in full for other programs. `quantile` read its numbers from standard input. Then the two kinds of failure: a missing file and a bad number are problems with the data, reported by `main` with exit code 1, while `half` instead of a number and a missing subcommand are mistakes on the command line, which argparse reported with a usage line and exit code 2. A script that runs statkit can tell the cases apart without reading the messages.
+
+<Run title="7. Building a wheel by hand">
+
+```python
+import base64, hashlib, zipfile, csv
+
+def record_hash(data):
+    """The hash format of a wheel's RECORD file: sha256, base64 for URLs, no padding."""
+    digest = hashlib.sha256(data).digest()
+    return "sha256=" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+def build_wheel(project_dir, out_dir):
+    """Build a pure-Python wheel from a src-layout project: what a build backend does."""
+    project_dir, out_dir = Path(project_dir), Path(out_dir)
+    meta = tomllib.loads((project_dir / "pyproject.toml").read_text())["project"]
+    name, version = meta["name"], meta["version"]
+    dist_info = f"{name}-{version}.dist-info"
+    files = {}                                              # path inside the wheel -> bytes
+    for path in sorted((project_dir / "src").rglob("*.py")):
+        files[path.relative_to(project_dir / "src").as_posix()] = path.read_bytes()
+
+    lines = ["Metadata-Version: 2.4", f"Name: {name}", f"Version: {version}",
+             f"Summary: {meta['description']}", f"License-Expression: {meta['license']}",
+             f"Requires-Python: {meta['requires-python']}"]
+    lines += [f"Requires-Dist: {d}" for d in meta.get("dependencies", [])]
+    for extra, deps in meta.get("optional-dependencies", {}).items():
+        lines.append(f"Provides-Extra: {extra}")
+        lines += [f"Requires-Dist: {d}; extra == '{extra}'" for d in deps]
+    readme = (project_dir / meta["readme"]).read_text()
+    lines += ["Description-Content-Type: text/markdown", "", readme]
+    files[f"{dist_info}/METADATA"] = "\n".join(lines).encode()
+    files[f"{dist_info}/WHEEL"] = (b"Wheel-Version: 1.0\nGenerator: lesson-p15\n"
+                                   b"Root-Is-Purelib: true\nTag: py3-none-any\n")
+    scripts = "".join(f"{k} = {v}\n" for k, v in meta.get("scripts", {}).items())
+    files[f"{dist_info}/entry_points.txt"] = f"[console_scripts]\n{scripts}".encode()
+    files[f"{dist_info}/licenses/LICENSE"] = (project_dir / "LICENSE").read_bytes()
+
+    record = "".join(f"{p},{record_hash(b)},{len(b)}\n" for p, b in files.items())
+    files[f"{dist_info}/RECORD"] = (record + f"{dist_info}/RECORD,,\n").encode()
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    wheel = out_dir / f"{name}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path, data in files.items():
+            info = zipfile.ZipInfo(path, date_time=(2020, 2, 2, 0, 0, 0))   # fixed dates
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, data)
+    return wheel
+
+wheel = build_wheel(work / proj, work / proj / "dist")
+print("built", short(wheel), "\n")
+with zipfile.ZipFile(wheel) as zf:
+    for info in zf.infolist():
+        print(f"{info.file_size:>6}  {info.filename}")
+    meta_text = zf.read("statkit-0.1.0.dist-info/METADATA").decode()
+    print("\nMETADATA, before the README:\n" + meta_text.split("\n\n")[0])
+    print("\nentry_points.txt:\n" + zf.read("statkit-0.1.0.dist-info/entry_points.txt").decode())
+    print("RECORD:")
+    for row in csv.reader(io.StringIO(zf.read("statkit-0.1.0.dist-info/RECORD").decode())):
+        print("  " + ",".join(row))
+
+first = hashlib.sha256(wheel.read_bytes()).hexdigest()
+again = hashlib.sha256(build_wheel(work / proj, work / "dist2").read_bytes()).hexdigest()
+print("\nbuilding twice gives the same bytes:", first == again)
+```
+
+</Run>
+
+`build_wheel` does what hatchling did for `uv build` in the theory section. It reads `pyproject.toml`, collects the package's files from `src/`, and writes the `.dist-info` files. `METADATA` is the [project] table rewritten in the older email-header format that installers and PyPI read; the `plot` extra became `Provides-Extra: plot` with a `Requires-Dist` line that applies only when that extra is requested. `WHEEL` gives the tags, and `entry_points.txt` the command. `RECORD` lists every file with its size and hash. Its own line has no hash, since a file cannot contain its own hash.
+
+The hash format is SHA-256, encoded in **URL-safe base64** without the trailing `=` padding, which is shorter than hexadecimal. The four source files have exactly the same hashes, `kjNlyi_jiXeD...` for `__init__.py` and so on, as the wheel that hatchling built on a real computer, because the files are byte for byte the same; only the metadata files differ, since hatchling also writes the author and the licence file's name.
+
+Every file in the zip was given the same fixed date. Zip files store each file's modification time, so without that, building the same code twice would give different bytes and a different hash. With it, two builds were identical. This is called a **reproducible build**, and it lets anyone check that a published wheel really came from the published source.
+
+<Run title="8. Project: install it, run it, test it, uninstall it">
+
+```python
+import importlib.metadata, pytest
+
+def install_wheel(wheel, env):
+    """Install a wheel into an environment folder: what pip and uv do for a pure-Python wheel."""
+    site, bin_dir = Path(env) / "site-packages", Path(env) / "bin"
+    site.mkdir(parents=True, exist_ok=True)
+    bin_dir.mkdir(exist_ok=True)
+    with zipfile.ZipFile(wheel) as zf:
+        dist_info = next(n.split("/")[0] for n in zf.namelist() if n.endswith(".dist-info/RECORD"))
+        record = list(csv.reader(io.StringIO(zf.read(f"{dist_info}/RECORD").decode())))
+        for path, hash_, size in record:
+            data = zf.read(path)
+            if hash_ and (record_hash(data) != hash_ or len(data) != int(size)):
+                raise ValueError(f"{path} does not match RECORD: the wheel is damaged")
+            (site / path).parent.mkdir(parents=True, exist_ok=True)
+            (site / path).write_bytes(data)
+    installed = [p for p, _, _ in record]
+    entry_points = (site / dist_info / "entry_points.txt").read_text()
+    for line in entry_points.splitlines():                  # one small launcher per command
+        if "=" in line:
+            command, target = (s.strip() for s in line.split("="))
+            module, func = target.split(":")
+            (bin_dir / command).write_text(
+                f"#!{env}/bin/python\nimport sys\nfrom {module} import {func}\n"
+                f"if __name__ == '__main__':\n    sys.exit({func}())\n")
+            installed.append(f"../bin/{command}")
+    (site / dist_info / "INSTALLER").write_text("lesson-p15\n")
+    with open(site / dist_info / "RECORD", "a") as f:        # so uninstall can find everything
+        f.write(f"{dist_info}/INSTALLER,,\n" + "".join(f"../bin/{c},,\n" for c in bin_names(bin_dir)))
+    return site, bin_dir
+
+def bin_names(bin_dir):
+    return sorted(p.name for p in bin_dir.iterdir())
+
+env = work / "env"
+site, bin_dir = install_wheel(wheel, env)
+print("env/")
+tree(env)
+launcher = (bin_dir / "statkit").read_text()
+print("\nbin/statkit, the launcher:\n" + launcher.replace(str(work), "<work>"))
+
+# Forget the copy imported from src/ in cell 6, and use only the installed one
+for name in [m for m in sys.modules if m == "statkit" or m.startswith("statkit.")]:
+    del sys.modules[name]
+sys.path = [p for p in sys.path if not p.startswith(str(work))]
+sys.path.insert(0, str(site))
+importlib.invalidate_caches()
+import statkit
+print("statkit is imported from", short(statkit.__file__))
+print("its metadata:", importlib.metadata.version("statkit"),
+      "|", importlib.metadata.metadata("statkit")["Summary"])
+ep = importlib.metadata.entry_points(group="console_scripts", name="statkit")
+print("its command:", [f"{e.name} = {e.value}" for e in ep])
+
+# Run the command through its launcher, as typing `statkit summary data.txt` would
+sys.argv = [str(bin_dir / "statkit"), "summary", str(work / proj / "data.txt")]
+try:
+    runpy.run_path(str(bin_dir / "statkit"), run_name="__main__")
+except SystemExit as stop:
+    print("exit code", stop.code)
+
+# The tests import statkit, and now get the installed copy, exactly as users will
+out, here = io.StringIO(), os.getcwd()
+os.chdir(work / proj)
+try:
+    with contextlib.redirect_stdout(out):
+        code = pytest.main(["-q", "-p", "no:cacheprovider"])     # reads testpaths from pyproject.toml
+finally:
+    os.chdir(here)
+print("pytest:", re.sub(r" in \d+\.\d+s", "", out.getvalue()).strip().splitlines()[-1], "| exit", int(code))
+
+# Uninstall: delete exactly the files that RECORD lists
+dist_info = site / "statkit-0.1.0.dist-info"
+listed = [row[0] for row in csv.reader(io.StringIO((dist_info / "RECORD").read_text()))]
+for path in listed:
+    (site / path).resolve().unlink()
+for folder in [site / "statkit", dist_info / "licenses", dist_info]:
+    folder.rmdir()                                             # fails if anything was left behind
+for name in [m for m in sys.modules if m == "statkit" or m.startswith("statkit.")]:
+    del sys.modules[name]
+importlib.invalidate_caches()
+print(f"\nuninstalled {len(listed)} files; site-packages now holds {sorted(os.listdir(site))}"
+      f" and bin holds {bin_names(bin_dir)}")
+try:
+    importlib.metadata.version("statkit")
+except importlib.metadata.PackageNotFoundError:
+    print("statkit is no longer installed")
+sys.path.remove(str(site))
+```
+
+</Run>
+
+`install_wheel` does what pip and uv do with a pure-Python wheel. It reads `RECORD` and checks each file's hash and size before writing it into `site-packages`, as the wheel standard says installers should, so a damaged or altered wheel is refused. Then it writes one launcher per command found in `entry_points.txt`, and records the launcher and an `INSTALLER` file in `RECORD`. The launcher is the same five lines that uv wrote on a real computer, apart from its handling of Windows names: import the function and exit with what it returns. Real installers write the full path of the environment's Python in the first line, shown here as `<work>`.
+
+After removing the source copy from cell 6 and putting the environment's `site-packages` on `sys.path`, `import statkit` found the installed package. `importlib.metadata` read the installed `METADATA` and `entry_points.txt`: this is how a program finds the version of an installed package, and how plugin systems such as pytest's discover each other. Running the launcher with `statkit summary data.txt` printed the same table as cell 6, through the installed copy, with exit code 0.
+
+pytest read `testpaths` from `pyproject.toml`, found both test files and imported statkit, which now meant the installed package, exactly as for a user. All 5 tests passed, the same 5 that passed under `uv run pytest` in the theory section. Last, uninstalling deleted exactly the 11 files that `RECORD` listed: the 9 from the wheel, `INSTALLER` and the launcher. The folders could then be removed only because they were empty, which proves nothing was left behind, and `importlib.metadata` no longer knew the package.
+## Check yourself
+
+<div class="quiz" data-q="packagingLayout"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>A histogram subcommand
+
+Add a `histogram` subcommand to statkit: it reads numbers like the others, splits the range from the smallest to the largest value into `--bins` equal-width bins (default 5), and prints one line per bin with a bar of `#` characters and the count. A `--bins` value below 1 should be a usage error with exit code 2, no numbers at all should be a data error with exit code 1, and a list where every value is equal should not divide by zero. Check every case with `shell` from cell 6.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+HIST_PARSER = '''
+    def positive_int(text):
+        value = int(text)
+        if value < 1:
+            raise argparse.ArgumentTypeError(f"must be at least 1, not {value}")
+        return value
+
+    h = sub.add_parser("histogram", help="counts in equal-width bins, drawn with #")
+    h.add_argument("files", nargs="*", default=["-"])
+    h.add_argument("--bins", type=positive_int, default=5, help="number of bins (default 5)")
+'''
+HIST_MAIN = '''
+        elif args.command == "histogram":
+            xs = read_numbers(args.files)
+            if not xs:
+                raise ValueError("no numbers to count")
+            lo, hi = min(xs), max(xs)
+            bins = args.bins if hi > lo else 1             # all values equal: one bin holds them
+            width = (hi - lo) / bins or 1.0
+            counts = [0] * bins
+            for x in xs:
+                counts[min(int((x - lo) / width), bins - 1)] += 1   # the maximum goes in the last bin
+            for i, c in enumerate(counts):
+                start = lo + i * width
+                print(f"{start:>8.4g} to {start + width:<8.4g}| {'#' * c} {c}")
+'''
+# Add the two pieces to cli.py: the parser just before `return parser`, the code before the zscores branch
+path = work / proj / "src/statkit/cli.py"
+source = path.read_text()
+source = source.replace("    return parser\n", HIST_PARSER.lstrip("\n") + "    return parser\n", 1)
+source = source.replace('        elif args.command == "zscores":',
+                        HIST_MAIN.strip("\n") + '\n        elif args.command == "zscores":', 1)
+path.write_text(source)
+
+sys.path.insert(0, str(work / proj / "src"))
+for name in [m for m in sys.modules if m == "statkit" or m.startswith("statkit.")]:
+    del sys.modules[name]
+from statkit import cli
+shell("statkit histogram --bins 4 data.txt")
+shell("statkit histogram --bins 3", stdin="5 5 5")
+shell("statkit histogram --bins 0 data.txt")
+shell("statkit histogram", stdin="")
+sys.path.remove(str(work / proj / "src"))
+```
+
+The parser part uses a **type function**: argparse calls `positive_int` on the text, and an `ArgumentTypeError` it raises becomes a usage message with exit code 2, so the check lives with the other argument rules instead of in `main`. The counting puts each value in bin `int((x - lo) / width)`, and the `min(..., bins - 1)` keeps the largest value, which would otherwise land just past the last bin, inside it, as NumPy's `histogram` does. In our run the 8 values of `data.txt` gave counts 1, 5, 1 and 1 in four bins of width 1.75. Three equal values went into a single bin instead of causing a division by zero, `--bins 0` gave the usage error with exit code 2, and empty input gave exit code 1. The cell edits `cli.py` with two `replace` calls so that it can run here; in a real project you would type the two pieces into the file, and add tests for each case to `tests/test_cli.py`.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Verify a wheel
+
+Write `verify_wheel(path)`, which opens a wheel and compares its files with its `RECORD`. It should report any file whose hash or size does not match, any file that `RECORD` lists but the wheel lacks, and any file in the wheel that `RECORD` does not list, and return an empty list for a sound wheel. Test it on a freshly built wheel, on a copy where `core.py` has been changed so that `mean` always returns 0, and on a copy with an extra file. Then try to install the changed one with `install_wheel` from cell 8.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def verify_wheel(path):
+    """Compare a wheel's files with its RECORD. Returns a list of problems; empty means it is sound."""
+    problems = []
+    with zipfile.ZipFile(path) as zf:
+        names = set(zf.namelist())
+        record_name = next((n for n in names if n.endswith(".dist-info/RECORD")), None)
+        if record_name is None:
+            return ["no RECORD file"]
+        listed = set()
+        for path_, hash_, size in csv.reader(io.StringIO(zf.read(record_name).decode())):
+            listed.add(path_)
+            if path_ not in names:
+                problems.append(f"{path_}: listed in RECORD but missing")
+            elif hash_:
+                data = zf.read(path_)
+                if record_hash(data) != hash_:
+                    problems.append(f"{path_}: hash does not match")
+                if len(data) != int(size):
+                    problems.append(f"{path_}: size {len(data)}, RECORD says {size}")
+        problems += [f"{n}: in the wheel but not in RECORD" for n in sorted(names - listed)]
+    return problems
+
+def tampered_copy(src, dst, change):
+    """Copy a wheel, letting change(name, data) alter or add files without touching RECORD."""
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
+        for info in zin.infolist():
+            zout.writestr(info, change(info.filename, zin.read(info.filename)))
+        if change("NEW", None):
+            zout.writestr("statkit/extra.py", change("NEW", None))
+    return dst
+
+good = build_wheel(work / proj, work / "dist3")
+print("rebuilt wheel:", verify_wheel(good) or "sound")
+
+def poison_mean(name, data):
+    if name == "statkit/core.py":
+        return data.replace(b"return sum(xs) / len(xs)", b"return 0.0  # always")
+    return None if name == "NEW" else data
+print("core.py edited:", verify_wheel(tampered_copy(good, work / "bad1.whl", poison_mean)))
+
+def add_file(name, data):
+    return b"print('hello')\n" if name == "NEW" else data
+print("file added:    ", verify_wheel(tampered_copy(good, work / "bad2.whl", add_file)))
+
+try:
+    install_wheel(work / "bad1.whl", work / "env2")
+except ValueError as err:
+    print("install_wheel refuses it:", err)
+```
+
+The rebuilt wheel was sound. In the edited copy, `core.py` was 4 bytes shorter and its hash was completely different, although the change was one line; any change to the bytes changes a SHA-256 hash beyond recognition, which is what makes it useful for this. The copy with `extra.py` was caught because the file was in the zip but not in `RECORD`, and `install_wheel` refused the edited copy before writing anything. A hash in `RECORD` only detects accidents and careless edits, though: whoever changes a file can also rewrite `RECORD`. Protection against a deliberate attack comes from the hash of the whole wheel file, which PyPI publishes and a lock file records, and which pip checks in its `--require-hashes` mode.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Bump the version in one step
+
+statkit's version is written in two places, `pyproject.toml` and `__init__.py`, and sooner or later someone will change one and forget the other. Write `bump_version(project_dir, part)`, where `part` is `"major"`, `"minor"` or `"patch"`. It should refuse to run if the two places disagree or if the version is not a plain release such as `0.1.0`, compute the new version by the rules of semantic versioning, and write it to both files.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from packaging.version import Version
+
+def bump_version(project_dir, part):
+    """Raise the major, minor or patch number in pyproject.toml and __init__.py together."""
+    project_dir = Path(project_dir)
+    toml_path = project_dir / "pyproject.toml"
+    init_path = next((project_dir / "src").glob("*/__init__.py"))
+    toml_text, init_text = toml_path.read_text(), init_path.read_text()
+
+    old = tomllib.loads(toml_text)["project"]["version"]
+    match = re.search(r'^__version__ = "([^"]+)"$', init_text, re.M)
+    if not match or match.group(1) != old:
+        raise ValueError(f"versions disagree: pyproject.toml has {old}, __init__.py has "
+                         f"{match.group(1) if match else 'none'}")
+    v = Version(old)
+    if v.is_prerelease or v.is_postrelease or v.is_devrelease or v.local:
+        raise ValueError(f"{old} is not a plain release; set it by hand")
+    major, minor, patch = (list(v.release) + [0, 0])[:3]
+    new = {"major": f"{major + 1}.0.0", "minor": f"{major}.{minor + 1}.0",
+           "patch": f"{major}.{minor}.{patch + 1}"}[part]
+    assert Version(new) > v
+
+    toml_path.write_text(re.sub(r'^version = "[^"]+"$', f'version = "{new}"', toml_text, count=1, flags=re.M))
+    init_path.write_text(init_text.replace(match.group(0), f'__version__ = "{new}"'))
+    return old, new
+
+for part in ["patch", "patch", "minor", "major"]:
+    old, new = bump_version(work / proj, part)
+    print(f"{part:<5}: {old} -> {new}")
+print("pyproject.toml now says", tomllib.loads((work / proj / "pyproject.toml").read_text())["project"]["version"])
+
+(work / proj / "src/statkit/__init__.py").write_text(
+    (work / proj / "src/statkit/__init__.py").read_text().replace('"1.0.0"', '"0.9.9"'))
+try:
+    bump_version(work / proj, "patch")
+except ValueError as err:
+    print("refused:", err)
+```
+
+The rules of semantic versioning are in the dictionary: a patch bump raises the last number, a minor bump raises the middle one and resets the patch to 0, and a major bump resets both. In our run the version went 0.1.0, 0.1.1, 0.1.2, 0.2.0, 1.0.0, with `pyproject.toml` and `__init__.py` always agreeing. Changing `__init__.py` to 0.9.9 by hand made the next bump stop with a clear message rather than guess which file was right. `packaging.version.Version` does the parsing and the comparison, so the check that the new version is greater uses the same rules as pip. Many projects avoid the problem altogether by keeping the version in one place: with hatchling, `dynamic = ["version"]` in `[project]` and a `[tool.hatch.version]` table that points at `__init__.py` make the build read it from there, and other tools take it from the latest git tag.
+
+</details>
+</div>
+
+## Summary
+
+- `import` checks **`sys.modules`** first, then searches the folders in **`sys.path`** in order and runs the module's file once. A file in your folder named like a standard module, such as `random.py`, hides it. A folder with `__init__.py` is an **import package**; `python -m pkg` runs its `__main__.py`, and `__name__ == "__main__"` only in the file being run.
+- The **src layout** puts the package in `src/NAME/`, so tests import the installed copy rather than the source folder.
+- **`pyproject.toml`** holds `[build-system]` (the **build backend**), `[project]` (name, version, `requires-python`, `dependencies`, extras in `optional-dependencies`, commands in `scripts`), `[dependency-groups]` for development tools, and `[tool.*]` settings.
+- Give every project its own **virtual environment**. `pip install -e .` and `uv sync` make **editable installs** through a `.pth` file.
+- **uv** replaces venv, pip and pip-tools with one fast tool: `uv sync`, `uv add`, `uv run`, `uv lock`, `uv build`.
+- **PEP 440** versions compare part by part, with pre-releases before the release. **Specifiers** such as `>=1.24,<2` and `~=1.24` give ranges, and **markers** limit a dependency to some platforms or Python versions. Libraries keep ranges wide; applications lock exact versions.
+- **Dependency resolution** is NP-complete in general; resolvers backtrack, and uv's **PubGrub** learns from conflicts. A **lock file** records one exact, hashed version of every package.
+- A **wheel** is a zip of the package plus `.dist-info` (`METADATA`, `WHEEL`, `entry_points.txt`, `RECORD`); its **tags** say which Pythons and platforms it fits. Installing one is checking, unzipping and writing **launchers**; an **sdist** must be built first.
+- A good **command-line tool** reads arguments and standard input, writes results to standard output and errors to standard error, and returns **exit code** 0 for success. `argparse` gives types, choices, subcommands, `--help` and exit code 2 for usage errors; `[project.scripts]` turns a `main` function into a command.
+- Publish with `uv publish` or twine, ideally by **trusted publishing**; uploaded versions can never be replaced, only **yanked**.

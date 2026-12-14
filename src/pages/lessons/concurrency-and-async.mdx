@@ -4,7 +4,7 @@ title: Concurrency and async
 module: p14
 meta: About 75 minutes · Threads, processes, asyncio and the GIL · 8 runnable cells · 5-question quiz · 3 exercises
 lede: 'Most programs spend their time either waiting or computing. A script that downloads a hundred files spends nearly all of it waiting for the network, and a script that tunes a model spends nearly all of it computing. Doing several things at once helps with both, but in different ways, and Python offers three tools for it: threads, processes and asyncio. This lesson explains how each one works, what the global interpreter lock really does, why shared data goes wrong and how to protect it. It ends with two projects: a downloader that fetches many files at once with limits, retries and timeouts, and a CPU-heavy job split into chunks for several workers.'
-next: { href: '#map', label: 'Back to the course map' }
+next: { href: 'lessons/packaging-and-project-layout/', label: 'Next lesson: packaging and project layout' }
 ---
 import Run from '../../components/Run.astro';
 import Callout from '../../components/Callout.astro';

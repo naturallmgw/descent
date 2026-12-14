@@ -1,0 +1,463 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"  viewBox="0 0 970.919531 361.018359" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-14T05:26:17.574787</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 361.018359 
+L 970.919531 361.018359 
+L 970.919531 -0 
+L 0 -0 
+L 0 361.018359 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="line2d_1">
+    <path d="M 84.6225 75.066039 
+L 149.751563 75.066039 
+" clip-path="url(#padc5946ae0)" style="fill: none; stroke-dasharray: 0.7,1.155; stroke-dashoffset: 0; stroke: #94a3b8; stroke-width: 0.7"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 99.27 105.668919 
+L 149.751563 105.668919 
+" clip-path="url(#padc5946ae0)" style="fill: none; stroke-dasharray: 0.7,1.155; stroke-dashoffset: 0; stroke: #94a3b8; stroke-width: 0.7"/>
+   </g>
+   <g id="line2d_3">
+    <path d="M 77.037188 166.874679 
+L 149.751563 166.874679 
+" clip-path="url(#padc5946ae0)" style="fill: none; stroke-dasharray: 0.7,1.155; stroke-dashoffset: 0; stroke: #94a3b8; stroke-width: 0.7"/>
+   </g>
+   <g id="line2d_4">
+    <path d="M 102.40875 258.683319 
+L 149.751563 258.683319 
+" clip-path="url(#padc5946ae0)" style="fill: none; stroke-dasharray: 0.7,1.155; stroke-dashoffset: 0; stroke: #94a3b8; stroke-width: 0.7"/>
+   </g>
+   <g id="line2d_5">
+    <path d="M 55.3275 289.286199 
+L 149.751563 289.286199 
+" clip-path="url(#padc5946ae0)" style="fill: none; stroke-dasharray: 0.7,1.155; stroke-dashoffset: 0; stroke: #94a3b8; stroke-width: 0.7"/>
+   </g>
+   <g id="line2d_6">
+    <path d="M 55.3275 319.889079 
+L 149.751563 319.889079 
+" clip-path="url(#padc5946ae0)" style="fill: none; stroke-dasharray: 0.7,1.155; stroke-dashoffset: 0; stroke: #94a3b8; stroke-width: 0.7"/>
+   </g>
+   <g id="text_1">
+    <text style="fill: currentColor; font: 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="15.046875" y="47.137659" transform="rotate(-0 15.046875 47.137659)">statkit/</text>
+   </g>
+   <g id="text_2">
+    <text style="fill: #f97316; font: 700 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="29.432813" y="77.970039" transform="rotate(-0 29.432813 77.970039)">pyproject.toml</text>
+   </g>
+   <g id="text_3">
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(153.675 72.737624)">name, version, dependencies,</text>
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(153.675 81.91983)">commands, how to build</text>
+   </g>
+   <g id="text_4">
+    <text style="fill: #94a3b8; font: 700 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="29.432813" y="108.317919" transform="rotate(-0 29.432813 108.317919)">README.md  LICENSE</text>
+   </g>
+   <g id="text_5">
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="153.675" y="107.931607" transform="rotate(-0 153.675 107.931607)">shown on PyPI; legal terms</text>
+   </g>
+   <g id="text_6">
+    <text style="fill: currentColor; font: 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="29.432813" y="138.946299" transform="rotate(-0 29.432813 138.946299)">src/</text>
+   </g>
+   <g id="text_7">
+    <text style="fill: #3b82f6; font: 700 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="43.81875" y="169.523679" transform="rotate(-0 43.81875 169.523679)">statkit/</text>
+   </g>
+   <g id="text_8">
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(153.675 164.546264)">the package: the only</text>
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(153.675 173.72847)">code that gets installed</text>
+   </g>
+   <g id="text_9">
+    <text style="fill: #3b82f6; font: 700 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="58.204688" y="200.248059" transform="rotate(-0 58.204688 200.248059)">__init__.py</text>
+   </g>
+   <g id="text_10">
+    <text style="fill: #3b82f6; font: 700 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="58.204688" y="230.984439" transform="rotate(-0 58.204688 230.984439)">core.py  cli.py</text>
+   </g>
+   <g id="text_11">
+    <text style="fill: #3b82f6; font: 700 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="58.204688" y="261.453819" transform="rotate(-0 58.204688 261.453819)">__main__.py</text>
+   </g>
+   <g id="text_12">
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="153.675" y="260.946007" transform="rotate(-0 153.675 260.946007)">python -m statkit</text>
+   </g>
+   <g id="text_13">
+    <text style="fill: #14b8a6; font: 700 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="29.432813" y="291.935199" transform="rotate(-0 29.432813 291.935199)">tests/</text>
+   </g>
+   <g id="text_14">
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(153.675 286.957784)">run by pytest,</text>
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(153.675 296.13999)">never installed</text>
+   </g>
+   <g id="text_15">
+    <text style="fill: #8b5cf6; font: 700 9.6px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="29.432813" y="322.538079" transform="rotate(-0 29.432813 322.538079)">.venv/</text>
+   </g>
+   <g id="text_16">
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(153.675 317.560664)">this project's own Python</text>
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(153.675 326.74287)">and packages; not committed</text>
+   </g>
+   <g id="text_17">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="137.98125" y="15.178359" transform="rotate(-0 137.98125 15.178359)">a src-layout project</text>
+   </g>
+  </g>
+  <g id="axes_2">
+   <g id="patch_2">
+    <path d="M 358.356375 75.066039 
+L 539.253 75.066039 
+Q 543.725719 75.066039 543.725719 69.078519 
+L 543.725719 39.806199 
+Q 543.725719 33.818679 539.253 33.818679 
+L 358.356375 33.818679 
+Q 353.883656 33.818679 353.883656 39.806199 
+L 353.883656 69.078519 
+Q 353.883656 75.066039 358.356375 75.066039 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #f97316; opacity: 0.15; stroke: #f97316; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 358.356375 143.257239 
+L 539.253 143.257239 
+Q 543.725719 143.257239 543.725719 137.269719 
+L 543.725719 107.997399 
+Q 543.725719 102.009879 539.253 102.009879 
+L 358.356375 102.009879 
+Q 353.883656 102.009879 353.883656 107.997399 
+L 353.883656 137.269719 
+Q 353.883656 143.257239 358.356375 143.257239 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #8b5cf6; opacity: 0.15; stroke: #8b5cf6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 358.356375 211.448439 
+L 539.253 211.448439 
+Q 543.725719 211.448439 543.725719 205.460919 
+L 543.725719 176.188599 
+Q 543.725719 170.201079 539.253 170.201079 
+L 358.356375 170.201079 
+Q 353.883656 170.201079 353.883656 176.188599 
+L 353.883656 205.460919 
+Q 353.883656 211.448439 358.356375 211.448439 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #3b82f6; opacity: 0.15; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 358.356375 279.639639 
+L 539.253 279.639639 
+Q 543.725719 279.639639 543.725719 273.652119 
+L 543.725719 244.379799 
+Q 543.725719 238.392279 539.253 238.392279 
+L 358.356375 238.392279 
+Q 353.883656 238.392279 353.883656 244.379799 
+L 353.883656 273.652119 
+Q 353.883656 279.639639 358.356375 279.639639 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #8b5cf6; opacity: 0.15; stroke: #8b5cf6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 357.113953 347.830839 
+L 433.647141 347.830839 
+Q 438.119859 347.830839 438.119859 341.843319 
+L 438.119859 315.897399 
+Q 438.119859 309.909879 433.647141 309.909879 
+L 357.113953 309.909879 
+Q 352.641234 309.909879 352.641234 315.897399 
+L 352.641234 341.843319 
+Q 352.641234 347.830839 357.113953 347.830839 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #14b8a6; opacity: 0.15; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 463.962234 347.830839 
+L 540.495422 347.830839 
+Q 544.968141 347.830839 544.968141 341.843319 
+L 544.968141 315.897399 
+Q 544.968141 309.909879 540.495422 309.909879 
+L 463.962234 309.909879 
+Q 459.489516 309.909879 459.489516 315.897399 
+L 459.489516 341.843319 
+Q 459.489516 347.830839 463.962234 347.830839 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #14b8a6; opacity: 0.15; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 448.804688 78.068936 
+Q 448.804688 88.538715 448.804688 97.443246 
+" clip-path="url(#p0c1a613986)" style="fill: none; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 451.204687 92.643246 
+L 448.804688 97.443246 
+L 446.404688 92.643246 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 448.804688 146.260136 
+Q 448.804688 156.729915 448.804688 165.634446 
+" clip-path="url(#p0c1a613986)" style="fill: none; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 451.204687 160.834446 
+L 448.804688 165.634446 
+L 446.404688 160.834446 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 448.804688 214.451336 
+Q 448.804688 224.921115 448.804688 233.825646 
+" clip-path="url(#p0c1a613986)" style="fill: none; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 451.204687 229.025646 
+L 448.804688 233.825646 
+L 446.404688 229.025646 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 422.054398 281.956466 
+Q 411.532078 294.774703 402.00289 306.383111 
+" clip-path="url(#p0c1a613986)" style="fill: none; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 406.903475 304.195813 
+L 402.00289 306.383111 
+L 403.193403 301.150264 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 475.554977 281.956466 
+Q 486.077297 294.774703 495.606485 306.383111 
+" clip-path="url(#p0c1a613986)" style="fill: none; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 494.415972 301.150264 
+L 495.606485 306.383111 
+L 490.7059 304.195813 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_13">
+    <path d="M 546.231674 190.824759 
+Q 550.683395 190.824759 553.569869 190.824759 
+" clip-path="url(#p0c1a613986)" style="fill: none; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 548.769869 188.424759 
+L 553.569869 190.824759 
+L 548.769869 193.224759 
+z
+" clip-path="url(#p0c1a613986)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="text_18">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(408.071687 51.943572)">your project folder</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(387.010812 61.797647)">pyproject.toml + src/statkit/</text>
+   </g>
+   <g id="text_19">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(362.801875 120.134772)">build backend (hatchling, setuptools...)</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(386.217438 129.988847)">uv build  or  python -m build</text>
+   </g>
+   <g id="text_20">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(381.682687 188.325972)">statkit-0.1.0-py3-none-any.whl</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(366.135562 198.180047)">a zip: statkit/ + statkit-0.1.0.dist-info/</text>
+   </g>
+   <g id="text_21">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(411.289188 256.517172)">installer (pip, uv)</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(360.614937 266.371247)">checks hashes, unzips, writes launchers</text>
+   </g>
+   <g id="text_22">
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(364.944328 326.485153)">site-packages/</text>
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(357.416484 335.891316)">statkit/ + dist-info</text>
+   </g>
+   <g id="text_23">
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(481.018828 326.485153)">bin/statkit</text>
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(469.760859 335.891316)">(the command)</text>
+   </g>
+   <g id="text_24">
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: start" x="559.380234" y="193.087447" transform="rotate(-0 559.380234 193.087447)">PyPI</text>
+   </g>
+   <g id="text_25">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="448.804688" y="15.178359" transform="rotate(-0 448.804688 15.178359)">from source to an installed command</text>
+   </g>
+  </g>
+  <g id="axes_3">
+   <g id="patch_14">
+    <path d="M 755.050781 63.423639 
+L 829.596094 63.423639 
+Q 835.48125 63.423639 835.48125 57.436119 
+L 835.48125 38.142999 
+Q 835.48125 32.155479 829.596094 32.155479 
+L 755.050781 32.155479 
+Q 749.165625 32.155479 749.165625 38.142999 
+L 749.165625 57.436119 
+Q 749.165625 63.423639 755.050781 63.423639 
+z
+" clip-path="url(#p726b75f4bf)" style="fill: #94a3b8; opacity: 0.15; stroke: #94a3b8; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_15">
+    <path d="M 640.617188 134.109639 
+L 747.857812 134.109639 
+Q 753.742969 134.109639 753.742969 128.122119 
+L 753.742969 100.512999 
+Q 753.742969 94.525479 747.857812 94.525479 
+L 640.617188 94.525479 
+Q 634.732031 94.525479 634.732031 100.512999 
+L 634.732031 128.122119 
+Q 634.732031 134.109639 640.617188 134.109639 
+z
+" clip-path="url(#p726b75f4bf)" style="fill: #3b82f6; opacity: 0.15; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_16">
+    <path d="M 833.519531 134.109639 
+L 940.760156 134.109639 
+Q 946.645313 134.109639 946.645313 128.122119 
+L 946.645313 100.512999 
+Q 946.645313 94.525479 940.760156 94.525479 
+L 833.519531 94.525479 
+Q 827.634375 94.525479 827.634375 100.512999 
+L 827.634375 128.122119 
+Q 827.634375 134.109639 833.519531 134.109639 
+z
+" clip-path="url(#p726b75f4bf)" style="fill: #f97316; opacity: 0.08; stroke: #f97316; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_17">
+    <path d="M 833.519531 188.995239 
+L 940.760156 188.995239 
+Q 946.645313 188.995239 946.645313 183.007719 
+L 946.645313 155.398599 
+Q 946.645313 149.411079 940.760156 149.411079 
+L 833.519531 149.411079 
+Q 827.634375 149.411079 827.634375 155.398599 
+L 827.634375 183.007719 
+Q 827.634375 188.995239 833.519531 188.995239 
+z
+" clip-path="url(#p726b75f4bf)" style="fill: #f97316; opacity: 0.08; stroke: #f97316; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_18">
+    <path d="M 833.519531 243.880839 
+L 940.760156 243.880839 
+Q 946.645313 243.880839 946.645313 237.893319 
+L 946.645313 210.284199 
+Q 946.645313 204.296679 940.760156 204.296679 
+L 833.519531 204.296679 
+Q 827.634375 204.296679 827.634375 210.284199 
+L 827.634375 237.893319 
+Q 827.634375 243.880839 833.519531 243.880839 
+z
+" clip-path="url(#p726b75f4bf)" style="fill: #14b8a6; opacity: 0.15; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_19">
+    <path d="M 706.007812 327.040839 
+L 813.248437 327.040839 
+Q 819.133594 327.040839 819.133594 321.053319 
+L 819.133594 293.444199 
+Q 819.133594 287.456679 813.248437 287.456679 
+L 706.007812 287.456679 
+Q 700.122656 287.456679 700.122656 293.444199 
+L 700.122656 321.053319 
+Q 700.122656 327.040839 706.007812 327.040839 
+z
+" clip-path="url(#p726b75f4bf)" style="fill: #14b8a6; opacity: 0.15; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_20">
+    <path d="M 763.700272 64.461454 
+Q 743.282716 78.557208 724.15326 91.763691 
+" clip-path="url(#p726b75f4bf)" style="fill: none; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 729.466875 91.011695 
+L 724.15326 91.763691 
+L 726.739832 87.061601 
+z
+" clip-path="url(#p726b75f4bf)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_21">
+    <path d="M 821.049973 64.311011 
+Q 844.63836 78.560223 866.886975 92.000109 
+" clip-path="url(#p726b75f4bf)" style="fill: none; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 864.019361 87.463944 
+L 866.886975 92.000109 
+L 861.537475 91.572501 
+z
+" clip-path="url(#p726b75f4bf)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_22">
+    <path d="M 691.882436 137.129103 
+Q 715.489166 210.782264 738.618155 282.944868 
+" clip-path="url(#p726b75f4bf)" style="fill: none; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 739.438586 277.641389 
+L 738.618155 282.944868 
+L 734.86763 279.106435 
+z
+" clip-path="url(#p726b75f4bf)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_23">
+    <path d="M 868.140582 245.449977 
+Q 829.923481 265.66853 793.089937 285.155119 
+" clip-path="url(#p726b75f4bf)" style="fill: none; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+    <path d="M 798.455085 285.031888 
+L 793.089937 285.155119 
+L 796.210441 280.789062 
+z
+" clip-path="url(#p726b75f4bf)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.4; stroke-linecap: round"/>
+   </g>
+   <g id="text_26">
+    <text style="fill: currentColor; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="792.323437" y="50.328184" transform="rotate(-0 792.323437 50.328184)">app 1.0</text>
+   </g>
+   <g id="text_27">
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(670.340156 111.932353)">tablekit 2.1</text>
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(645.319969 121.338516)">needs numcore &gt;= 2.0</text>
+   </g>
+   <g id="text_28">
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(865.83075 111.932353)">plotkit 1.6</text>
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(841.741781 121.338516)">needs numcore &lt; 2.0</text>
+   </g>
+   <g id="text_29">
+    <text style="fill: #ec4899; font: 700 15px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="957.434766" y="118.456622" transform="rotate(-0 957.434766 118.456622)">✗</text>
+   </g>
+   <g id="text_30">
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(865.83075 166.817953)">plotkit 1.5</text>
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(841.741781 176.224116)">needs numcore &lt; 2.0</text>
+   </g>
+   <g id="text_31">
+    <text style="fill: #ec4899; font: 700 15px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="957.434766" y="173.342222" transform="rotate(-0 957.434766 173.342222)">✗</text>
+   </g>
+   <g id="text_32">
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(865.83075 221.703553)">plotkit 1.4</text>
+    <text style="fill: currentColor; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(838.222312 231.109716)">needs numcore &gt;= 1.2</text>
+   </g>
+   <g id="text_33">
+    <text style="fill: #14b8a6; font: 700 15px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="957.434766" y="228.227822" transform="rotate(-0 957.434766 228.227822)">✓</text>
+   </g>
+   <g id="text_34">
+    <text style="fill: currentColor; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(732.472281 304.806763)">numcore 2.2</text>
+    <text style="fill: currentColor; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(730.900094 314.436881)">satisfies both</text>
+   </g>
+   <g id="text_35">
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(741.442344 174.723034)">newest plotkits need</text>
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(744.1035 183.905241)">numcore &lt; 2.0, but</text>
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(747.135578 193.087447)">tablekit 2.1 needs</text>
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(741.505766 202.269653)">&gt;= 2.0: back up and</text>
+    <text style="fill: currentColor; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(751.321422 211.451859)">try an older one</text>
+   </g>
+   <g id="text_36">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="792.323437" y="15.178359" transform="rotate(-0 792.323437 15.178359)">resolving versions: backtracking</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="padc5946ae0">
+   <rect x="7.2" y="21.178359" width="261.5625" height="332.64"/>
+  </clipPath>
+  <clipPath id="p0c1a613986">
+   <rect x="324.5625" y="21.178359" width="248.484375" height="332.64"/>
+  </clipPath>
+  <clipPath id="p726b75f4bf">
+   <rect x="628.846875" y="21.178359" width="326.953125" height="332.64"/>
+  </clipPath>
+ </defs>
+</svg>
