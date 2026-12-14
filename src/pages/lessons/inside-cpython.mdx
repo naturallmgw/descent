@@ -1,0 +1,1020 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Inside CPython
+module: p16
+meta: About 80 minutes · Tokens, syntax trees and bytecode; the evaluation loop; objects, reference counts and the garbage collector; why loops are slow and NumPy is fast · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Every lesson so far has used Python. This one opens it up. When you run a script, a program called CPython reads the text, turns it into a list of small instructions called bytecode, and runs them one at a time on a stack, creating and freeing objects as it goes. Knowing this answers questions that otherwise stay mysterious: why a loop in Python is fifty times slower than the same work in NumPy, why x is y can be true for 256 and false for 257, when memory is freed, and what the GIL actually locks. You will read real bytecode, write a working interpreter for it in Python, watch CPython rewrite its own instructions as a program runs, and use what you learn to make a slow k-means step seventy times faster.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>From a line of text to objects in memory
+
+<Fig name="p16-cpython" wide caption="<b>Left:</b> CPython reads <code>total = price * (1 + tax)</code> in three steps. The tokenizer cuts the text into tokens, the parser builds a syntax tree that records which operation applies to what, and the compiler walks the tree and writes bytecode, a list of simple instructions. <b>Middle:</b> the evaluation loop runs the instructions on a value stack. Loading a name or a constant pushes a value; an operation pops its two inputs and pushes the result; storing pops the final value into a name. <b>Right:</b> what the values are. A Python list holds pointers to separate objects, each carrying its own reference count and type. A NumPy array holds the raw numbers side by side in one block of memory, all of one type, so one loop in C can process them all." />
+
+Three ideas carry this lesson:
+
+1. **Python code is compiled before it runs.** Not to machine code, but to **bytecode**: a compact list of instructions for a virtual machine, kept in a **code object**. Every function you define has one.
+2. **The interpreter is a loop.** CPython's core is a loop that fetches the next instruction, jumps to the C code for it, and repeats. Each instruction is a few dozen to a few hundred machine instructions, and that overhead, paid on every step, is why pure Python loops are slow.
+3. **Everything is an object with a reference count.** Every value lives in memory with a header that holds its type and how many references point to it. When the count falls to zero the object is freed at once; a separate garbage collector finds groups of objects that refer only to each other.
+
+## <span class="sec-tag">The theory</span>Compiling, interpreting and managing memory
+
+### What CPython is
+
+"Python" is a language, defined by its reference documentation. **CPython** is the program that runs it: the one you download from python.org, written mostly in C, maintained by the core developers, and used by nearly everyone. Other implementations exist. **PyPy** compiles hot loops to machine code while the program runs and is often several times faster for pure Python code, **MicroPython** fits on microcontrollers, and **GraalPy** runs on the Java virtual machine. **Pyodide**, which runs every cell on this site, is not a separate implementation: it is CPython itself, compiled to **WebAssembly** so that a browser can run it.
+
+Everything in this lesson describes CPython 3.13, the version in these cells. The general picture has been stable for decades, but the details, such as the names of bytecode instructions, change in every release. That is deliberate: bytecode is an internal detail of CPython, not part of the language, and no program should depend on it.
+
+### From text to a code object
+
+Running `python script.py` first turns the text into a code object, in four stages. Cell 1 shows each one.
+
+1. **Tokenizing.** The **tokenizer** reads characters and groups them into **tokens**: names such as `price`, numbers, strings, operators such as `*`, and punctuation. It also turns indentation into explicit INDENT and DEDENT tokens, which is how Python's blocks become visible to the parser. Comments and spaces between tokens are dropped here.
+2. **Parsing.** The **parser** checks the tokens against Python's grammar and builds an **abstract syntax tree** (AST): a tree whose nodes are operations and whose leaves are names and constants. Brackets disappear because the tree's shape records the grouping; in the figure, `+` sits below `*` because it happens first. Since Python 3.9 the parser is a **PEG parser**, generated from a grammar file, which made new syntax such as `match` possible. A **syntax error** is raised here, before a single line runs, which is why a missing bracket at the end of a file stops the whole program.
+3. **Analysing names.** A **symbol table** pass decides, for every name in every function, whether it is local, global, or a variable from an enclosing function (lesson P12's closures). This is decided once, at compile time: a name assigned anywhere in a function is local throughout it, which is why reading it before the assignment raises `UnboundLocalError` rather than reading the global.
+4. **Compiling.** The **compiler** walks the tree and emits instructions, then improves them. It works out constant expressions such as `60 * 60 * 24` in advance (**constant folding**), removes code that can never run, and shortens chains of jumps. The result is a **code object**.
+
+A code object holds everything needed to run one block of code: the bytecode itself in `co_code`, the constants it uses in `co_consts`, global and attribute names in `co_names`, local variable names in `co_varnames`, how deep the value stack can get in `co_stacksize`, a table mapping instructions to source lines for tracebacks, and a table describing `try` blocks. A module has a code object, and so does every function and class body inside it, stored among the module's constants. A function object is a thin wrapper around a code object plus things that only exist at run time: its globals dictionary, default values and closure cells.
+
+The built-in functions `compile`, `exec` and `eval` expose this pipeline. `compile(text, filename, "exec")` produces a code object, and `exec(code, namespace)` runs it.
+
+### Bytecode and .pyc files
+
+In CPython 3.13, bytecode is a sequence of 2-byte **code units**: one byte for the **opcode**, which instruction it is, and one for its **argument**. The argument is usually an index: `LOAD_CONST 1` means "push `co_consts[1]`", and `LOAD_FAST 0` means "push local variable 0". An argument larger than 255 is built up with `EXTENDED_ARG` prefixes. Some instructions are followed by **cache entries**, extra code units that start as zeros and that the interpreter fills in while the program runs; cell 2 shows them as `CACHE` in the raw bytes, and cell 4 shows what they are for. The `dis` module, short for disassembler, turns the bytes back into readable instructions.
+
+Compiling takes time, so `import` saves the result. The first time a module is imported, CPython writes its code object to `__pycache__/name.cpython-313.pyc`, and later imports load that file instead of compiling again, as long as it is still up to date. A `.pyc` file is simple:
+
+| Bytes | Contents |
+|---|---|
+| 0–3 | the **magic number**, which changes whenever the bytecode format changes; 3.13 uses 3571 |
+| 4–7 | flags; 0 means "check the source's modification time and size" |
+| 8–11 | the source file's modification time when the `.pyc` was written |
+| 12–15 | the source file's size |
+| 16 onwards | the code object, in the **marshal** format |
+
+If the magic number is not the running Python's, or the time and size do not match the source, the file is ignored and the module compiled again. This is why `.pyc` files from one Python version are useless to another, and why they belong in `.gitignore`. A `.pyc` is not a protection for your code either: `dis` reads it, and decompilers can turn it back into readable Python. **marshal** is a fast internal format for code objects and the constants inside them; unlike `pickle` it is not meant for your own data, and its format may change between versions.
+
+### The evaluation loop
+
+CPython runs bytecode on a **stack machine**. Each running call has a **value stack**. Instructions that load something push it on top; instructions that compute pop their inputs from the top and push the result. The figure's middle panel shows `total = price * (1 + tax)`: three loads leave `10, 1, 0.25` on the stack, `BINARY_OP +` replaces the top two with `1.25`, `BINARY_OP *` replaces the remaining two with `12.5`, and `STORE_NAME total` pops it into the namespace. A stack machine needs no registers and no decisions about where values live, which keeps the compiler simple and the bytecode small.
+
+The core of CPython is one large C function, `_PyEval_EvalFrameDefault`, in a file called `ceval.c`. In outline it does what cell 3's Python version does:
+
+```text
+loop forever:
+    fetch the instruction at the current position, and step past it
+    look at its opcode and jump to the C code for that instruction
+    run it: push, pop, call, jump, or return
+```
+
+Jumping to the right code, called **dispatch**, uses a `switch` statement, or a table of addresses when the C compiler supports **computed gotos**, which is faster because each instruction jumps straight to the next one's code. Since Python 3.12 the C code for each instruction is written in a small description language, in a file called `bytecodes.c`, from which the loop is generated.
+
+Control flow is just jumps. `if` compiles to a test followed by `POP_JUMP_IF_FALSE` to the code after the block. `while` and `for` end with `JUMP_BACKWARD` to the top of the loop. `for` loops start with `GET_ITER`, which calls `iter()` on the object, and each round begins with `FOR_ITER`, which calls `next()` and jumps out of the loop when the iterator is exhausted: lesson P11's iteration protocol, executed by two instructions.
+
+Between instructions, at the backward jumps of loops and at calls, the loop checks a set of flags called the **eval breaker**. That is how a pending Ctrl+C becomes a `KeyboardInterrupt`, how signals are handled, and how a thread is asked to release the GIL. It is also why a long-running C function, which never returns to the loop, cannot be interrupted until it finishes.
+
+### Frames and calls
+
+Each running call has a **frame**: the code being run, the position of the next instruction, the local variables, the value stack, and a link to the caller's frame. The chain of links is the **call stack** that a traceback prints. Since Python 3.11 CPython keeps frames in a compact form in a block of memory reserved for each thread, and creates a full frame object only when something asks for one, such as `sys._getframe()`, a debugger or an exception's traceback. A call from Python code to a Python function no longer makes the C function above call itself: it pushes a new frame and carries on in the same loop, which made calls considerably cheaper.
+
+A call is still the most expensive common operation in Python. It must check the function's type, match arguments to parameters, handle defaults and keyword arguments, set up the frame and, on return, tear it down. That is why removing a small function call from an inner loop, as version 2 does in cell 8, makes a measurable difference, and why calling a function a million times costs far more than one call that loops a million times in C.
+
+### The specializing interpreter
+
+`BINARY_OP +` has to work for every type: integers, floats, strings, lists, NumPy arrays, your own classes. The generic version looks up the left operand's type, finds its addition function, calls it, and if that returns `NotImplemented` tries the right operand's `__radd__`. Most of that work is wasted when the same line adds two integers a million times.
+
+Since Python 3.11 CPython is a **specializing adaptive interpreter** (PEP 659). Each instruction that could benefit counts how often it runs. Once it has run a few times, the interpreter looks at the actual types it saw and replaces the instruction, in place, with a **specialized** version: `BINARY_OP_ADD_INT` for two integers, `BINARY_OP_ADD_FLOAT` for two floats, `LOAD_ATTR_INSTANCE_VALUE` for an attribute read from an ordinary instance, `LOAD_GLOBAL_BUILTIN` for a name such as `len`. The cache entries after the instruction hold what the specialized version needs, such as the version number of a class or a dictionary, so that the next run can skip the lookup.
+
+A specialized instruction starts with a cheap check, called a **guard**, that its assumption still holds. If the types change and the guard fails, the instruction falls back to the generic version and, if it keeps failing, eventually re-specializes for the new types or stays generic. Cell 4 watches all of this happen. Your code never sees the difference, apart from speed: Python 3.11 was about 25% faster than 3.10 on the standard benchmark suite, mostly from this.
+
+Specialization is a step towards compiling to machine code. Python 3.13 includes an experimental **JIT compiler** (PEP 744), off unless CPython is built with it, which turns sequences of specialized instructions into machine code by copying and patching pre-compiled templates. Its gains so far are modest; the large speed-ups for numerical work still come from NumPy and libraries like it.
+
+### Objects in memory
+
+Every Python value, from `None` to a NumPy array, is a C structure that begins with the same two fields, the object header: the **reference count**, how many references currently point to the object, and a pointer to its **type**. Objects of variable size, such as integers, tuples and lists, add a size field. The type object is where behaviour lives: it holds, in fixed slots, pointers to the C functions for addition, comparison, hashing, iteration, attribute access and so on. When `BINARY_OP +` runs, it calls whatever function sits in the left operand's type's addition slot. A class you write in Python fills these slots with small functions that call your `__add__`, `__eq__` or `__iter__`, which is how lesson P10's dunder methods plug into the interpreter.
+
+Because every value is an object, even a small integer carries this overhead. Cell 5 measures it with `sys.getsizeof`. On a 64-bit computer a pointer and a reference count are 8 bytes each, so `1` takes 28 bytes: 8 for the count, 8 for the type pointer, 8 for the size and sign, and 4 for one **digit**. Python integers have no fixed limit: a number is stored as a list of 30-bit digits, as many as it needs, which is why `10**100` is just 12 digits longer. The browser in which these cells run is 32-bit WebAssembly, where pointers are 4 bytes and the same `1` takes 16; cell 5 checks the formula for whichever machine it runs on.
+
+A few objects are shared rather than created on demand:
+
+- **Small integers** from −5 to 256 are created once when Python starts and reused, because they are so common. `int("256") is int("256")` is true; for 257 each call makes a new object. This is why `is` must never be used to compare numbers or strings: whether two equal values are the same object is an implementation detail. Use `==`.
+- **Interned strings**: identifiers, attribute names and short strings in source code are stored once, so dictionary lookups of names can compare pointers first. `sys.intern` does the same for strings built at run time.
+- **Immortal objects** (PEP 683, Python 3.12): `None`, `True`, `False`, the small integers and interned strings have a reference count fixed at a special enormous value that never changes, which saves updating it on every use and makes sharing them between threads safe.
+
+A list does not contain its items. It holds a pointer to a separate array of pointers, one per item, and each points to an object somewhere else in memory. To make `append` fast on average, the array is **over-allocated**: when it fills, it grows by about an eighth plus a little, so most appends just write a pointer into a free slot. Cell 5 shows the capacities.
+
+Small objects are allocated by **pymalloc**, CPython's own allocator, which takes large blocks from the operating system and divides them into pools that each hold blocks of one size. Allocating and freeing small objects is very frequent, and this is much faster than asking the system allocator every time. When memory is freed, it usually goes back to these pools for reuse, not to the operating system, which is why a Python process's memory use often does not shrink after a large structure is deleted.
+
+### Reference counting
+
+Every time a reference to an object is created, by assigning a name, putting it in a list, passing it as an argument or pushing it on the value stack, its count goes up by one; every time a reference goes away, the count goes down. When it reaches zero, the object is freed immediately: its type's deallocation function runs, which first drops the references the object itself holds, so freeing a list can free its items in turn. `sys.getrefcount(x)` reports the count, always one higher than you might expect, because passing `x` as the argument creates a temporary reference.
+
+Reference counting has real advantages. Memory is reclaimed at a predictable moment, so a file object closes as soon as the last reference to it goes, and memory use stays close to what is actually needed. Its costs are that every reference change writes to memory, which is a large part of why the interpreter is slow and why removing the GIL is hard, and that it cannot free **reference cycles**.
+
+### The garbage collector
+
+A cycle is a group of objects that refer to each other: a node whose `parent` points to an object whose `children` list points back to the node, or an object that stores a bound method of itself. When the last outside reference to the group goes, every object in it still has a count of at least one, from the others, so reference counting alone would keep them forever.
+
+CPython's **cyclic garbage collector** finds such groups. It only tracks **container** objects, those that can hold references: lists, dicts, sets, instances of most classes. Numbers and strings cannot form cycles and are never tracked. To check a set of tracked objects, it:
+
+1. copies each object's reference count into a working field;
+2. visits every reference *between* objects in the set and subtracts one from the target's working count. What remains counts only references from outside the set;
+3. treats every object with a working count above zero as reachable, along with everything reachable from it;
+4. frees everything else: those objects are referenced only from inside the set, so nothing can ever reach them again.
+
+Objects with `__del__` methods are handled carefully: since Python 3.4 (PEP 442) the collector calls their finalizers before breaking the cycle, and only frees them if the finalizers did not make them reachable again.
+
+Checking every object every time would be slow, so the collector is **generational**. New container objects start in generation 0. A collection of generation 0 runs when the number of allocations minus deallocations since the last one exceeds a threshold, 2000 in Python 3.13. Objects that survive are moved to generation 1, which is collected after 10 collections of generation 0, and survivors of that go to generation 2, collected far less often. The idea is that most objects die young, so checking young objects often and old ones rarely finds most garbage cheaply. Cell 6 watches the collector run by itself. Python 3.14 changes these details, but not the principle.
+
+You rarely need to touch the collector. `gc.collect()` forces a full collection, which is useful in tests and benchmarks; `gc.disable()` turns automatic collection off, which some programs do during start-up or in timing-critical sections; and **weak references** from the `weakref` module refer to an object without raising its count, which is the usual way to avoid creating cycles in the first place, as exercise 3 does for a tree.
+
+### The GIL
+
+Reference counts are updated constantly, from every thread. Making each update thread-safe with atomic machine instructions or locks would slow down single-threaded code considerably, so CPython takes a simpler route: the **global interpreter lock**. A thread must hold the GIL to run bytecode or touch Python objects, so only one thread executes Python code at a time. The running thread is asked to release it every 5 milliseconds, through the eval breaker, so that others get a turn, and it releases it during any blocking operation: reading a file, waiting for the network, sleeping, and long computations inside C libraries that do not touch Python objects, such as most NumPy operations. That is why lesson P14's threads speed up downloads but not pure-Python computation, and why processes, each with its own interpreter and GIL, do speed it up.
+
+Python 3.13 also comes in an experimental **free-threaded** build (PEP 703), usually installed as `python3.13t`, which has no GIL. It uses a different reference-counting scheme, in which an object's owning thread updates the count cheaply and other threads use slower atomic operations, a thread-safe allocator, and finer-grained locks inside lists and dicts. Single-threaded code runs somewhat slower in it, and C extensions must be rebuilt for it, so the standard build still has the GIL. `sys._is_gil_enabled()` tells you which you are running.
+
+### Why Python loops are slow, and NumPy is fast
+
+Consider `s += x` inside a `for` loop over a list of integers. In C, adding two integers is a single machine instruction. In CPython the loop body is five bytecode instructions, `FOR_ITER`, `STORE_FAST`, `LOAD_FAST_LOAD_FAST`, `BINARY_OP` and `STORE_FAST`, plus `JUMP_BACKWARD`, and each of them involves:
+
+- **dispatch**: fetching the instruction and jumping to its code;
+- **reference counting**: incrementing the count of every value pushed and decrementing every value popped;
+- **type checks**: even the specialized `BINARY_OP_ADD_INT` must check that both operands really are integers;
+- **boxing**: the result is a new integer object, allocated from pymalloc with a header, unless it happens to be a small cached integer; and the old value of `s`, if no longer referenced, is freed;
+- **indirection**: the list holds pointers, so each item is fetched from wherever its object lives in memory, which defeats the processor's caches.
+
+Altogether, one Python-level addition costs on the order of tens of nanoseconds, a hundred times more than the addition itself.
+
+NumPy removes every item on that list for the inner loop. An array stores one **dtype** for all its elements, so the type is checked once per operation, not once per element. The values are raw machine numbers side by side in memory, with no headers and no reference counts, so the processor reads them at full memory speed and can use **SIMD** instructions that add 4 or 8 numbers at once. And the loop itself is written in C and compiled to machine code, so there is no bytecode to dispatch. The cost of a NumPy operation is a fixed overhead of a microsecond or so, to check the arguments and create the result, plus about a nanosecond per element. For more than a few hundred elements, NumPy wins by one to two orders of magnitude.
+
+The same logic explains the other ways to speed up Python. Built-in functions such as `sum`, `min`, `sorted` and `math.dist` loop in C. Comprehensions run fewer instructions per item than an explicit loop with `append`. Local variables are read by index with `LOAD_FAST`, faster than globals, which need a dictionary lookup. And matrix products, `X @ C.T`, go to **BLAS** libraries tuned to the processor, which are faster still than element-by-element NumPy because they reuse each number many times while it sits in the cache. Moving work from Python bytecode into C is the single most effective optimisation there is, and it is what the whole of scientific Python is built on.
+
+### Measuring before optimising
+
+Optimising code that is not the bottleneck is wasted effort, and intuition about where the time goes is often wrong. Measure first:
+
+| Tool | What it tells you |
+|---|---|
+| `time.perf_counter()` | elapsed time between two points, with high resolution |
+| `timeit` | runs a small piece of code many times and reports the best; `%timeit` in Jupyter |
+| `cProfile` | every function call: how many times, total time inside it, time including what it called |
+| line profilers such as `line_profiler` | time per line, for the function you suspect |
+| sampling profilers such as `py-spy` and `scalene` | which code is running, sampled many times a second, with almost no slowdown; can attach to a running program |
+| `tracemalloc` | which lines allocated the memory that is still in use |
+
+`cProfile` is **deterministic**: it records every call and return, which makes calls look somewhat more expensive than they are, but its counts are exact. Its output answers the first question, which function to look at, and the counts often reveal the problem directly: a function called 160,000 times is a function whose call overhead matters. Then read the function's bytecode, or count its instructions as cell 7 does, to see what the interpreter actually does per item.
+
+When timing, run the code several times and take the **minimum**, as the cells do: the minimum is the run least disturbed by other programs, and the code cannot run faster than it can. And check that a faster version gives exactly the same answer, as cell 8 does for all five versions.
+
+<Callout type="core" title="Tracing and monitoring">
+`sys.settrace(f)` makes the interpreter call `f` at every new line, call and return in Python code, and, if the frame's `f_trace_opcodes` attribute is set, before every single instruction. Debuggers such as `pdb`, coverage tools and cell 7's instruction counter are built on it. Tracing switches off specialization and slows code down many times, so it is for inspection, not measurement. Python 3.12 added `sys.monitoring` (PEP 669), which lets tools ask for only the events they need, such as one breakpoint or one function's calls, at close to no cost elsewhere; debuggers and coverage tools are moving to it.
+</Callout>
+
+## <span class="sec-tag">The code</span>Bytecode, an interpreter, objects and a seventy-fold speed-up
+
+The cells build up from a single line of source to a working bytecode interpreter, then look at objects and memory, and end with the k-means assignment step from lesson L14 made about seventy times faster. Run them in order: cell 8 uses the instruction counter and timer from cell 7. Timings depend on the computer and on the browser, so yours will differ from the numbers in the text, but the ratios should be similar.
+
+<Run title="1. From text to tokens, a tree and bytecode">
+
+```python
+import ast, dis, io, tokenize
+
+source = "total = price * (1 + tax)\n"
+
+print("1. The tokenizer cuts the text into tokens:")
+for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+    if tok.string.strip():                       # skip the newline and end markers
+        print(f"   {tokenize.tok_name[tok.exact_type]:<7} {tok.string!r}")
+
+print("\n2. The parser builds a syntax tree:")
+tree = ast.parse(source)
+print(ast.dump(tree.body[0], indent=3))
+
+print("\n3. The compiler turns the tree into a code object:")
+code = compile(tree, "<example>", "exec")
+print("   type:", type(code).__name__, "| names:", code.co_names, "| constants:", code.co_consts)
+dis.dis(code)
+
+print("\n4. The interpreter runs the code object:")
+namespace = {"price": 10, "tax": 0.25}
+exec(code, namespace)
+print("   total =", namespace["total"])
+
+print("\n5. The compiler works out constant expressions in advance:")
+dis.dis(compile("seconds_per_day = 60 * 60 * 24", "<fold>", "exec"))
+
+print("\n6. A syntax error is found before anything runs:")
+try:
+    compile("total = price * (1 + tax\nprint('never printed')\n", "<broken>", "exec")
+except SyntaxError as err:
+    print(f"   SyntaxError: {err.msg} (line {err.lineno})")
+```
+
+</Run>
+
+`tokenize` is the standard library's version of the tokenizer, and it cut the line into nine tokens; `exact_type` names each operator, such as `STAR` for `*` and `LPAR` for `(`. `ast.parse` built the syntax tree. The statement is an `Assign` whose target is the name `total`, stored to (`ctx=Store()`), and whose value is a `BinOp` multiplying `price` by another `BinOp`. The brackets are gone: that the addition happens first is recorded by its place lower in the tree.
+
+`compile` turned the tree into a code object, and `dis.dis` listed its bytecode. Reading the tree from the bottom up gives the instructions in order: load `price`, load the constant 1, load `tax`, add, multiply, store. The numbers after each name are the arguments: `LOAD_NAME 0` means the first entry of `co_names`, which is `price`, and `LOAD_CONST 0` the first of `co_consts`, which is 1. `BINARY_OP 0` is addition and `5` multiplication. At module level, names are looked up by name in a dictionary, hence `LOAD_NAME`; inside a function, cell 2 shows the faster `LOAD_FAST`. The last instruction returns `None`, because running a module's code is technically a call that returns nothing.
+
+`exec` ran the code object with a dictionary as its namespace and produced `total = 12.5`. The fifth listing shows constant folding: `60 * 60 * 24` never runs, because the compiler stored 86400 as a constant. And the last one shows that a syntax error is found by compiling, before any code runs: the `print` on the second line was never reached, and the message points at the bracket that was never closed.
+
+<Run title="2. A function's code object, its bytes and its .pyc file">
+
+```python
+import dis, importlib.util, marshal, py_compile, struct, tempfile
+from pathlib import Path
+
+def poly(x):
+    """3x² + 2x + 1"""
+    return 3 * x * x + 2 * x + 1
+
+c = poly.__code__
+print("name:", c.co_name, "| arguments:", c.co_argcount, "| local variables:", c.co_varnames)
+print("constants:", c.co_consts)
+print("deepest the value stack gets:", c.co_stacksize)
+print(f"the bytecode is {len(c.co_code)} bytes:")
+print("  ", c.co_code.hex(" "))
+
+print("\nread two bytes at a time, opcode then argument:")
+raw = c.co_code
+for offset in range(0, len(raw), 2):
+    op, arg = raw[offset], raw[offset + 1]
+    print(f"   {offset:>2}: {op:>3} {arg:>3}  {dis.opname[op]}")
+
+print("\nthe same, as dis shows it:")
+for ins in dis.get_instructions(poly):
+    print(f"   {ins.offset:>2}  {ins.opname:<13} {ins.argrepr}")
+
+# The .pyc file that import saves in __pycache__
+folder = Path(tempfile.mkdtemp())
+src = folder / "shapes.py"
+src.write_text("def area(w, h):\n    return w * h\n")
+pyc = Path(py_compile.compile(str(src), cfile=str(folder / "shapes.pyc")))
+data = pyc.read_bytes()
+flags, mtime, size = struct.unpack("<3I", data[4:16])
+print(f"\nshapes.pyc: {len(data)} bytes")
+print("   bytes 0-3, magic number:", data[:4].hex(" "), "=", int.from_bytes(data[:2], "little"),
+      "| this Python's:", data[:4] == importlib.util.MAGIC_NUMBER)
+print("   bytes 4-15: flags", flags, "| source modified at the time saved:", mtime == int(src.stat().st_mtime),
+      "| source size", size, "bytes")
+module_code = marshal.loads(data[16:])           # the rest is the marshalled code object
+ns = {}
+exec(module_code, ns)
+print("   loaded from the .pyc without the source: area(3, 4) =", ns["area"](3, 4))
+```
+
+</Run>
+
+Every function carries its code object in `__code__`. `poly` has one argument, one local variable, and a stack that never holds more than 3 values at once. Its constants are the docstring, which in 3.13 is stored as the first constant, and the numbers 3, 2 and 1 in the order the code uses them.
+
+The bytecode is 36 bytes. Read two at a time, the first byte is the opcode and the second its argument: 83 is `LOAD_CONST`, 85 is `LOAD_FAST`, 45 is `BINARY_OP` and 36 is `RETURN_VALUE`, and `dis.opname` translates the numbers. After each `BINARY_OP` sits a pair of zero bytes, a `CACHE` entry that the specializing interpreter of cell 4 fills in while the program runs. `dis.get_instructions` hides the caches, which is why its offsets jump from 6 to 10. Compare its listing with the tree for `3 * x * x + 2 * x + 1`: multiplication groups to the left, so `3 * x` is computed first, then multiplied by `x` again, then `2 * x`, and the two sums come last.
+
+The `.pyc` part writes a small module, compiles it with `py_compile`, which is what `import` does behind the scenes, and takes the file apart. The first four bytes are the magic number, 3571 for Python 3.13, and they match the running interpreter's. Then come the flags, 0 for the usual check by modification time, the source's modification time and its size, 33 bytes. Everything after byte 16 is the marshalled code object: `marshal.loads` turned it back into a code object, and running it defined `area`, without the source file being read at all.
+
+<Run title="3. The evaluation loop, in Python">
+
+```python
+import dis, operator
+
+BINARY = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv,
+          "//": operator.floordiv, "%": operator.mod, "**": operator.pow,
+          "+=": operator.iadd, "-=": operator.isub, "*=": operator.imul,
+          "//=": operator.ifloordiv, "%=": operator.imod}
+COMPARE = {"<": operator.lt, "<=": operator.le, "==": operator.eq,
+           "!=": operator.ne, ">": operator.gt, ">=": operator.ge}
+
+class Frame:
+    """What the interpreter keeps for one running call."""
+    def __init__(self, func, args):
+        self.globals = func.__globals__
+        self.locals = dict(zip(func.__code__.co_varnames, args))
+        self.stack = []                                    # the value stack
+        self.program = list(dis.get_instructions(func))
+        self.position = {ins.offset: i for i, ins in enumerate(self.program)}
+        self.next = 0                                      # which instruction runs next
+        self.done = False
+    def jump(self, offset):
+        self.next = self.position[offset]
+    def finish(self, value):
+        self.value, self.done = value, True
+
+HANDLERS = {}                                              # opname -> function: the dispatch table
+def handles(*names):
+    def register(fn):
+        for name in names:
+            HANDLERS[name] = fn
+        return fn
+    return register
+
+@handles("RESUME", "NOP")
+def nothing(f, ins): pass
+@handles("LOAD_CONST")
+def load_const(f, ins): f.stack.append(ins.argval)
+@handles("LOAD_FAST")
+def load_fast(f, ins): f.stack.append(f.locals[ins.argval])
+@handles("LOAD_FAST_LOAD_FAST")
+def load_two(f, ins): f.stack += [f.locals[name] for name in ins.argval]
+@handles("STORE_FAST")
+def store_fast(f, ins): f.locals[ins.argval] = f.stack.pop()
+@handles("STORE_FAST_LOAD_FAST")
+def store_load(f, ins):
+    f.locals[ins.argval[0]] = f.stack.pop()
+    f.stack.append(f.locals[ins.argval[1]])
+@handles("STORE_FAST_STORE_FAST")
+def store_two(f, ins):
+    for name in ins.argval:
+        f.locals[name] = f.stack.pop()
+@handles("POP_TOP")
+def pop_top(f, ins): f.stack.pop()
+@handles("SWAP")
+def swap(f, ins): f.stack[-1], f.stack[-ins.arg] = f.stack[-ins.arg], f.stack[-1]
+@handles("BINARY_OP")
+def binary_op(f, ins):
+    right, left = f.stack.pop(), f.stack.pop()
+    f.stack.append(BINARY[ins.argrepr](left, right))
+@handles("COMPARE_OP")
+def compare_op(f, ins):
+    right, left = f.stack.pop(), f.stack.pop()
+    f.stack.append(COMPARE[ins.argval](left, right))
+@handles("TO_BOOL")
+def to_bool(f, ins): f.stack.append(bool(f.stack.pop()))
+@handles("POP_JUMP_IF_FALSE")
+def jump_if_false(f, ins):
+    if not f.stack.pop(): f.jump(ins.argval)
+@handles("POP_JUMP_IF_TRUE")
+def jump_if_true(f, ins):
+    if f.stack.pop(): f.jump(ins.argval)
+@handles("JUMP_FORWARD", "JUMP_BACKWARD")
+def jump(f, ins): f.jump(ins.argval)
+@handles("RETURN_VALUE")
+def return_value(f, ins): f.finish(f.stack.pop())
+@handles("RETURN_CONST")
+def return_const(f, ins): f.finish(ins.argval)
+
+def show(stack):
+    """The stack as text, with a short name for any object whose repr is a memory address."""
+    return "[" + ", ".join(r if " at 0x" not in (r := repr(v)) else f"<{type(v).__name__}>"
+                           for v in stack) + "]"
+
+def run(func, *args, trace=False):
+    """The evaluation loop: fetch an instruction, look up its handler, run it, repeat."""
+    f = Frame(func, args)
+    steps = 0
+    while not f.done:
+        ins = f.program[f.next]
+        f.next += 1
+        handler = HANDLERS.get(ins.opname)
+        if handler is None:
+            raise NotImplementedError(f"{ins.opname} at offset {ins.offset}")
+        handler(f, ins)
+        steps += 1
+        if trace:
+            print(f"   {ins.offset:>2}  {ins.opname:<19} {ins.argrepr:<12} {show(f.stack)}")
+    return f.value, steps
+
+def poly(x):
+    return 3 * x * x + 2 * x + 1
+
+def sum_to(n):
+    total = 0
+    i = 0
+    while i < n:
+        total += i
+        i += 1
+    return total
+
+def collatz_steps(n):
+    steps = 0
+    while n != 1:
+        if n % 2 == 0:
+            n = n // 2
+        else:
+            n = 3 * n + 1
+        steps += 1
+    return steps
+
+def gcd(a, b):
+    while b:
+        a, b = b, a % b
+    return a
+
+print("poly(5), one instruction at a time:")
+value, steps = run(poly, 5, trace=True)
+print(f"   result {value} after {steps} instructions\n")
+
+print(f"{'call':<20}{'Python':>8}{'ours':>8}{'instructions':>14}")
+for func, args in [(poly, (5,)), (sum_to, (10,)), (sum_to, (1000,)),
+                   (collatz_steps, (27,)), (gcd, (1071, 462))]:
+    ours, steps = run(func, *args)
+    call = f"{func.__name__}{args if len(args) > 1 else f'({args[0]})'}"
+    print(f"{call:<20}{func(*args):>8}{ours:>8}{steps:>14}")
+
+def sum_squares(n):
+    total = 0
+    for i in range(n):
+        total += i * i
+    return total
+try:
+    run(sum_squares, 10)
+except NotImplementedError as err:
+    print("\nsum_squares(10) needs an instruction we have not written yet:", err)
+```
+
+</Run>
+
+This cell is a working interpreter for a subset of CPython 3.13's bytecode, built like the real one. `Frame` holds what CPython keeps per call: the local variables, the value stack and the position of the next instruction. `HANDLERS` is the **dispatch table**: one small function per instruction, registered under its name by the `handles` decorator. `run` is the evaluation loop itself: fetch the next instruction, step past it, look up its handler and call it, until a return instruction finishes the frame. Jumps simply change `f.next`. The real loop in `ceval.c` has the same shape, with C code in place of the handlers and hundreds of instructions instead of about twenty.
+
+The trace of `poly(5)` shows the stack at each step: 3 and 5 are pushed and multiplied to 15, multiplied by 5 again to 75, then `2 * 5` is pushed and computed beside it, and two additions bring the stack down to 86, which `RETURN_VALUE` takes as the result. Thirteen instructions for one line of arithmetic.
+
+The table runs four functions on both interpreters and gets the same answers. `sum_to` uses a `while` loop: the test `i < n` is `COMPARE_OP` followed by `POP_JUMP_IF_FALSE` out of the loop, and the body ends with `JUMP_BACKWARD`. Each round costs 11 instructions, so `sum_to(1000)` ran 11,009. `collatz_steps` adds an `if`/`else`, and `gcd` uses tuple assignment, `a, b = b, a % b`, which the compiler turned into `STORE_FAST_STORE_FAST`, storing two values from the stack at once. `LOAD_FAST_LOAD_FAST` is its counterpart for loading. These **superinstructions**, new in 3.13, merge common pairs to save a dispatch. `sum_squares` fails because its `for` loop over `range` needs instructions this interpreter does not have yet; exercise 2 adds them.
+
+<Run title="4. Watching the interpreter specialize">
+
+```python
+import dis, math
+
+def ops(func):
+    """The instruction names, as the interpreter currently runs them."""
+    return [ins.opname for ins in dis.get_instructions(func, adaptive=True)
+            if ins.opname not in ("RESUME", "RESUME_CHECK")]
+
+def add(a, b):
+    return a + b
+
+print("add, never called:      ", ops(add))
+add(1, 2)
+print("after 1 call with ints: ", ops(add))
+for _ in range(100):
+    add(1, 2)
+print("after 100 more calls:   ", ops(add))
+for _ in range(100):
+    add(1.5, 2.5)
+print("then 100 with floats:   ", ops(add))
+for _ in range(100):
+    add("ab", "cd")
+print("then 100 with strings:  ", ops(add))
+for _ in range(100):
+    add([1], [2])
+print("then 100 with lists:    ", ops(add))
+
+class Point:
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+
+def norm(p):
+    return math.sqrt(p.x * p.x + p.y * p.y)
+
+print("\nnorm, never called:")
+for ins in dis.get_instructions(norm):
+    if ins.opname != "RESUME":
+        print(f"   {ins.opname:<25} {ins.argrepr}")
+for _ in range(100):
+    norm(Point(3.0, 4.0))
+print("after 100 calls with float coordinates:")
+for ins in dis.get_instructions(norm, adaptive=True):
+    if ins.opname != "RESUME_CHECK":
+        print(f"   {ins.opname:<25} {ins.argrepr}")
+print("norm(Point(3.0, 4.0)) =", norm(Point(3.0, 4.0)))
+```
+
+</Run>
+
+`dis.get_instructions(func, adaptive=True)` shows the bytecode as it currently is, after any rewriting, rather than as the compiler produced it. Before `add` had ever run, and after one call, its addition was the generic `BINARY_OP`. After 100 calls with integers it had become `BINARY_OP_ADD_INT`, which adds two integers directly instead of looking up the addition function of their type. When floats arrived, its guard failed; the interpreter fell back to the generic version, saw floats, and specialized again to `BINARY_OP_ADD_FLOAT`, and the same happened for strings with `BINARY_OP_ADD_UNICODE`. Lists have no specialized addition, so after 100 calls with lists the instruction went back to generic `BINARY_OP` and stayed there. The function's result was right every time: specialization is invisible except in speed.
+
+`norm` shows more kinds. `LOAD_GLOBAL math` became `LOAD_GLOBAL_MODULE`, which reads the cached position of `math` in the globals dictionary as long as that dictionary has not changed; `LOAD_ATTR sqrt` on a module became `LOAD_ATTR_MODULE`; each `p.x` became `LOAD_ATTR_INSTANCE_VALUE`, which reads the value from a fixed position inside the object after checking that its class is the one seen before; the arithmetic became float-specific; and the call to `math.sqrt`, a built-in function of one argument, became `CALL_BUILTIN_O`. `RESUME` at the start of every function also became `RESUME_CHECK`; the cell hides those. These listings come out the same in the browser as on a normal computer, because Pyodide is CPython.
+
+<Run title="5. Objects in memory">
+
+```python
+import struct, sys
+
+P = struct.calcsize("P")                      # bytes in a pointer on this machine
+print(f"This Python is {8 * P}-bit: a pointer, and a reference count, take {P} bytes.\n")
+
+rows = [("object()", object(), 2 * P,     "2 words: reference count, type"),
+        ("1.0",      1.0,      2 * P + 8, "2 words + an 8-byte C double"),
+        ("1",        1,        3 * P + 4, "3 words (count, type, digit count) + one 30-bit digit"),
+        ("2**40",    2**40,    3 * P + 8, "3 words + 2 digits"),
+        ("10**100",  10**100,  3 * P + 48, "3 words + 12 digits"),
+        ("'a'",      "a",      5 * P + 2, "5 words + 1 byte per letter + an end marker"),
+        ("'hello'",  "hello",  5 * P + 6, "5 words + 5 letters + an end marker"),
+        ("()",       (),       5 * P,     "3 words + 2 for the garbage collector"),
+        ("(1, 2, 3)", (1, 2, 3), 8 * P,   "5 words + one pointer per item"),
+        ("[]",       [],       7 * P,     "7 words; the items live in a separate array")]
+print(f"{'object':<11}{'bytes':>6}  {'explained':>9}  made of")
+for text, obj, predicted, parts in rows:
+    print(f"{text:<11}{sys.getsizeof(obj):>6}  {'yes' if sys.getsizeof(obj) == predicted else 'NO':>9}  {parts}")
+
+print("\nA reference count goes up for every name, container or argument that refers to an object:")
+data = [1.5, 2.5]
+print("   one name, plus getrefcount's own argument:", sys.getrefcount(data))
+alias = data
+holder = {"k": data, "again": data}
+print("   after alias = data and a dict holding it twice:", sys.getrefcount(data))
+del alias, holder
+print("   after del alias, holder:", sys.getrefcount(data))
+print("   None is immortal, with a fixed, enormous count:", sys.getrefcount(None) > 10**9)
+
+print("\nSmall integers from -5 to 256 are made once, when Python starts:")
+print("   int('256') is int('256'):", int("256") is int("256"))
+print("   int('257') is int('257'):", int("257") is int("257"), "(equal, but two objects)")
+n = int("1000")
+before = id(n)
+n += 1
+print("   n += 1 makes a new object, as ints are immutable:", id(n) != before)
+a, b = "".join(["data", "_set"]), "".join(["data", "_set"])
+print("   two equal strings built at run time are the same object:", a is b,
+      "| after sys.intern:", sys.intern(a) is sys.intern(b))
+
+print("\nA list holds pointers. Its spare capacity, in pointers, as items are appended:")
+items, last, growth = [], 0, []
+for length in range(1, 70):
+    items.append(None)
+    capacity = (sys.getsizeof(items) - sys.getsizeof([])) // P
+    if capacity != last:
+        growth.append(f"{length}->{capacity}")
+        last = capacity
+print("  ", ", ".join(growth))
+
+big = list(range(1000, 101_000))
+total = sys.getsizeof(big) + sum(sys.getsizeof(x) for x in big)
+print(f"\n100,000 ints in a list: {total:,} bytes, {total / len(big):.0f} per number; "
+      f"as 8-byte machine integers: {8 * len(big):,} bytes")
+```
+
+</Run>
+
+The first line reports what kind of machine runs the cell. In the browser it is 32-bit WebAssembly, so pointers and reference counts take 4 bytes; on a usual laptop they take 8, and every size in the table is larger. The table checks each `sys.getsizeof` against a formula in words of that size, and every row says yes on both. A bare `object()` is just the two-word header: 8 bytes in the browser, 16 on a 64-bit machine. A float adds its 8-byte C double. An integer adds a size word and one 4-byte digit per 30 bits, so 1 needs one digit and `10**100` needs twelve. A string has a 5-word header, then one byte per character for plain ASCII text, plus a terminating zero for C code that reads it. Tuples and lists include 2 extra words used by the garbage collector to link the containers it tracks; a tuple stores its item pointers inside itself, while a list's are in a separate array.
+
+`sys.getrefcount` returned 2 for a list with one name, because its own argument is a second reference. An alias and a dictionary holding the list twice raised it to 5, and deleting them brought it back to 2. `None`'s count is a fixed enormous number because it is immortal; the exact value differs between 32-bit and 64-bit builds, so the cell only checks that it is above a billion.
+
+`int("256")` returned the same cached object twice, but `int("257")` made two equal, separate objects, and `n += 1` replaced `n` with a new object rather than changing the old one. Equal strings built at run time were separate objects too, until `sys.intern` made them share one. The list capacities grew 4, 8, 16, 24, 32, 40, 52, 64, 76: each time the array fills, it grows by about an eighth plus a few slots, rounded to a multiple of 4. Last, 100,000 numbers in a list cost 20 bytes each in the browser, 4 for the pointer and 16 for the object, and 36 each on a 64-bit machine, against 8 as raw 64-bit integers; NumPy stores them the raw way.
+
+<Run title="6. Reference counting and the cycle collector">
+
+```python
+import gc, sys, weakref
+
+class Node:
+    def __init__(self, name):
+        self.name, self.other = name, None
+    def __del__(self):                     # runs just before the object's memory is freed
+        print(f"   ({self.name} freed)")
+
+gc.collect()                               # start from a clean slate
+gc.disable()                               # only reference counting runs until we say so
+
+print("Reference counting frees an object the moment its count reaches zero:")
+a = Node("a")
+b = a
+print("   references to a:", sys.getrefcount(a) - 1)
+del a
+print("   after del a, b still refers to it")
+del b
+print("   after del b")
+
+def make_temporary():
+    t = Node("t")
+    return t.name
+print("   a local variable dies when its function returns:", make_temporary())
+
+print("\nA reference cycle keeps its counts above zero:")
+x, y = Node("x"), Node("y")
+x.other, y.other = y, x                    # x -> y -> x
+probe = weakref.ref(x)                     # a weak reference does not raise the count
+del x, y
+print("   after del x, y the cycle is", "alive" if probe() is not None else "freed",
+      "but unreachable")
+found = gc.collect()
+print(f"   gc.collect() found {found} unreachable objects; the cycle is",
+      "alive" if probe() is not None else "freed")
+
+gc.enable()
+print("\nThe collector also runs by itself. Thresholds:", gc.get_threshold())
+runs = []
+def watch(phase, info):
+    if phase == "start":
+        runs.append(info["generation"])
+gc.callbacks.append(watch)
+keep = [[i] for i in range(10_000)]        # 10,000 new lists: container objects the collector tracks
+gc.callbacks.remove(watch)
+print(f"   while 10,000 lists were made, it ran {len(runs)} times,",
+      "on generation(s)", sorted(set(runs)))
+print("   generation 0 is checked most often, because most objects die young")
+print("   the GIL is enabled in this build:", sys._is_gil_enabled())
+```
+
+</Run>
+
+`__del__` prints when an object is about to be freed, which makes the moment visible. `gc.disable()` switches off automatic collection, so only reference counting is at work at first. Object `a` had two references, the names `a` and `b`. Deleting `a` freed nothing; deleting `b` brought the count to zero, and the object was freed during the `del` statement itself, before the next line printed. `make_temporary`'s object `t` was freed the moment the function returned, when its frame and the local variable went away; the message appeared before the `print` that called the function had finished.
+
+`x` and `y` then refer to each other. A **weak reference**, `weakref.ref(x)`, lets the cell check whether `x` still exists without keeping it alive: calling the weak reference returns the object, or `None` once it is gone. After `del x, y` nothing outside could reach the pair, but each still held the other, so both counts stayed at 1 and the pair stayed alive. `gc.collect()` subtracted the references inside the pair, found no outside references left, and freed both: 2 unreachable objects. Each `Node`'s attributes are stored inside the object itself in 3.13, so there were no separate dictionaries to collect.
+
+With collection switched back on, the thresholds are (2000, 10, 10). A callback registered in `gc.callbacks` recorded every collection while 10,000 lists were created: generation 0 was collected 5 times, once per 2000 new container objects, and none of the collections reached the older generations, as expected for such a short run. The last line confirms that this build, like all standard builds, has the GIL.
+
+<Run title="7. Why a Python loop is slow">
+
+```python
+import dis, sys, time
+
+def count_instructions(func, *args):
+    """Run func(*args) and count the bytecode instructions the interpreter executes."""
+    counts = {}
+    def tracer(frame, event, arg):
+        frame.f_trace_opcodes = True               # ask for an event before every instruction
+        if event == "opcode":
+            name = dis.opname[frame.f_code.co_code[frame.f_lasti]]
+            counts[name] = counts.get(name, 0) + 1
+        return tracer
+    sys.settrace(tracer)
+    try:
+        func(*args)
+    finally:
+        sys.settrace(None)
+    return counts
+
+def loop_sum(xs):
+    s = 0
+    for x in xs:
+        s += x
+    return s
+
+def builtin_sum(xs):
+    return sum(xs)
+
+xs = list(range(1000))
+for func in (loop_sum, builtin_sum):
+    counts = count_instructions(func, xs)
+    total = sum(counts.values())
+    print(f"{func.__name__}: {total} instructions for 1,000 numbers")
+    for name, n in sorted(counts.items(), key=lambda kv: -kv[1]):
+        print(f"   {n:>5}  {name}")
+
+def best(func, *args, repeat=5):
+    """The fastest of several runs, in milliseconds."""
+    times = []
+    for _ in range(repeat):
+        start = time.perf_counter()
+        func(*args)
+        times.append(time.perf_counter() - start)
+    return min(times) * 1000
+
+import numpy as np
+big = list(range(1_000_000))
+arr = np.arange(1_000_000, dtype=np.int64)
+assert loop_sum(big) == sum(big) == int(arr.sum())
+t_loop, t_sum, t_np = best(loop_sum, big), best(sum, big), best(np.sum, arr)
+print(f"\nadding 1,000,000 numbers:")
+print(f"   Python loop   {t_loop:7.1f} ms")
+print(f"   sum()         {t_sum:7.1f} ms   {t_loop / t_sum:5.0f} times faster than the loop")
+print(f"   NumPy sum     {t_np:7.2f} ms   {t_loop / t_np:5.0f} times faster than the loop")
+in_list = sys.getsizeof(big) + sum(sys.getsizeof(x) for x in big)
+print(f"\nmemory: the list and its int objects take {in_list:,} bytes; "
+      f"the NumPy array's data takes {arr.nbytes:,}")
+```
+
+</Run>
+
+`count_instructions` uses `sys.settrace` with `f_trace_opcodes` to be told before every bytecode instruction, and counts them by name. `frame.f_lasti` is the offset of the instruction about to run, and `co_code` the unspecialized bytes, so the counts use the instruction names the compiler wrote.
+
+The loop over 1,000 numbers ran 6,007 instructions: six per number, `FOR_ITER`, `STORE_FAST`, `LOAD_FAST_LOAD_FAST`, `BINARY_OP`, `STORE_FAST` and `JUMP_BACKWARD`, plus a few to start and finish. The final `FOR_ITER` is the 1,001st, the one that found the iterator exhausted. `builtin_sum` ran 4 instructions in all, whatever the length of the list: load `sum`, load the list, call, return. The loop over the numbers still happens, but inside `sum`'s C code, where there is no dispatch and no value stack.
+
+The timings show what that is worth. `sum()` was several times faster than the loop, because each of its additions skips the bytecode, although it still works on separate integer objects, checking each one's type and creating a new result object. NumPy's sum was faster again, typically 50 to 100 times faster than the Python loop, because it adds raw 64-bit integers straight from one block of memory. The last line compares memory: the list and its integer objects take several times more space than the array's data, which is exactly 8 bytes per number. The exact speed-ups vary from one computer and browser to another, and WebAssembly runs everything somewhat slower than native code, but the order of magnitude does not change.
+
+<Run title="8. Project: profile a slow loop and make it seventy times faster">
+
+```python
+import cProfile, io, math, pstats, random, time
+import numpy as np
+
+rng = random.Random(0)
+K, D, N = 8, 4, 20_000
+centroids = [tuple(rng.uniform(-5, 5) for _ in range(D)) for _ in range(K)]
+points = [tuple(rng.gauss(0, 3) for _ in range(D)) for _ in range(N)]
+
+# Version 1: written the obvious way
+def distance(p, q):
+    total = 0.0
+    for i in range(len(p)):
+        total += (p[i] - q[i]) ** 2
+    return math.sqrt(total)
+
+def assign_v1(points, centroids):
+    """The index of the nearest centroid for every point: k-means' assignment step."""
+    labels = []
+    for p in points:
+        best_k, best_d = 0, distance(p, centroids[0])
+        for k in range(1, len(centroids)):
+            d = distance(p, centroids[k])
+            if d < best_d:
+                best_k, best_d = k, d
+        labels.append(best_k)
+    return labels
+
+# 1. Profile: where does the time go?
+profiler = cProfile.Profile()
+profiler.enable()
+labels = assign_v1(points, centroids)
+profiler.disable()
+stats = pstats.Stats(profiler)
+rows = sorted(stats.stats.items(), key=lambda kv: -kv[1][2])        # by time spent inside
+whole = sum(row[1][2] for row in rows)
+print("1. cProfile, functions by time spent inside them:")
+print(f"   {'calls':>7}  {'share':>5}  function")
+for (file, line, name), (cc, ncalls, tottime, cumtime, callers) in rows[:5]:
+    print(f"   {ncalls:>7}  {tottime / whole:>5.0%}  {name}")
+
+# 2. Read the bytecode: how many instructions does one point cost?
+print("\n2. instructions the interpreter runs for one point:")
+counts = count_instructions(assign_v1, points[:1], centroids)
+print(f"   {sum(counts.values())} in all; the most frequent:")
+for name, n in sorted(counts.items(), key=lambda kv: -kv[1])[:6]:
+    print(f"   {n:>5}  {name}")
+
+# Version 2: no square root, no function call per pair, no indexing
+def assign_v2(points, centroids):
+    labels = []
+    for p in points:
+        best_k, best_d = 0, float("inf")
+        for k, c in enumerate(centroids):
+            d = 0.0
+            for a, b in zip(p, c):
+                diff = a - b
+                d += diff * diff
+            if d < best_d:
+                best_k, best_d = k, d
+        labels.append(best_k)
+    return labels
+
+# Version 3: let built-ins written in C do the inner loops
+def assign_v3(points, centroids):
+    dist, ks = math.dist, range(len(centroids))
+    return [min(ks, key=lambda k: dist(p, centroids[k])) for p in points]
+
+# Version 4: NumPy, every difference at once
+X, C = np.array(points), np.array(centroids)
+def assign_broadcast(X, C):
+    diff = X[:, None, :] - C[None, :, :]          # shape (N, K, D): every point minus every centroid
+    return (diff ** 2).sum(axis=2).argmin(axis=1)  # (N, K) squared distances, then the nearest
+
+# Version 5: NumPy, as one matrix product. |x - c|² = |x|² - 2 x·c + |c|²,
+# and |x|² is the same for every centroid, so it cannot change which one is nearest.
+def assign_matmul(X, C):
+    return ((C * C).sum(axis=1) - 2 * X @ C.T).argmin(axis=1)
+
+print("\n3. the same answer five ways:")
+print(f"   {'version':<10}{'instructions per point':>24}{'time':>11}{'speed-up':>10}")
+base = None
+for name, func, args in [("v1", assign_v1, (points, centroids)), ("v2", assign_v2, (points, centroids)),
+                         ("v3", assign_v3, (points, centroids)),
+                         ("v4", assign_broadcast, (X, C)), ("v5", assign_matmul, (X, C))]:
+    same = list(func(*args)) == labels
+    small = (points[:10], centroids) if func not in (assign_broadcast, assign_matmul) else (X[:10], C)
+    per_point = sum(count_instructions(func, *small).values()) / 10
+    t = best(func, *args, repeat=3)
+    base = base or t
+    print(f"   {name:<10}{per_point:>24.1f}{t:>9.1f} ms{base / t:>9.1f}x   same labels: {same}")
+print("\n   labels of the first 12 points:", labels[:12])
+```
+
+</Run>
+
+The task is the assignment step of k-means from lesson L14: for each of 20,000 points in 4 dimensions, find the nearest of 8 centroids. Version 1 is how most people would write it first, with a `distance` function that loops over coordinates by index.
+
+**Profile.** `cProfile` recorded every call. `distance` was called 160,000 times, once per point and centroid, and the time spent inside it was the largest share, more than half. Most of the rest was `assign_v1`'s own loop over centroids, and the 180,000 calls to `len` and 160,000 to `math.sqrt` made up most of what remained. The 20,000 appends hardly register. The shares vary a little from run to run and between computers, but the counts are exact, and they already point at the problem: 340,000 small calls, plus 160,000 to `distance`, each paying the full price of a call.
+
+**Read the bytecode.** One point cost 652 instructions. The most frequent are `BINARY_OP`, the subtractions, squarings and additions; `STORE_FAST` and the loads; and 72 `BINARY_SUBSCR`, the `p[i]` and `q[i]` indexing, two per coordinate. Every one of them is a trip around the evaluation loop.
+
+**Speed up.** Version 2 removes what it can while staying in pure Python. It drops the square root, since the nearest centroid by squared distance is the nearest by distance; inlines the distance so there is no call per pair; and loops with `zip` instead of indexing. That cut the instructions per point by about a fifth and the time by about the same, which is the pattern to expect: in pure Python, time is roughly proportional to the number of instructions. Version 3 hands the inner loops to C: `math.dist` computes a whole distance in C, and `min` with a `key` finds the smallest. Only about 81 instructions per point remain, mostly the `lambda` called once per centroid, and it ran several times faster than version 1.
+
+Version 4 is NumPy with broadcasting, as in the toolkit lessons: `X[:, None, :] - C[None, :, :]` subtracts every centroid from every point in one operation, producing an array of shape (20000, 8, 4), and `.sum(axis=2).argmin(axis=1)` finds each point's nearest centroid. About 4 instructions per point remain, all in NumPy's own Python wrappers, and the rest happens in C. It was around ten times faster than version 1, held back by the large temporary array and by summing along a short axis of length 4. Version 5 rewrites the maths so that the work becomes a matrix product: $\lVert x - c\rVert^2 = \lVert x\rVert^2 - 2\,x\cdot c + \lVert c\rVert^2$, and since $\lVert x\rVert^2$ is the same for every centroid it cannot change which one is nearest, so only $\lVert c\rVert^2 - 2\,x\cdot c$ is needed. `X @ C.T` computes all 160,000 dot products in one call. This is the same trick scikit-learn uses for k-means. It ran about seventy times faster than version 1, and every version gave exactly the same 20,000 labels. In the browser the absolute times are larger and the ratios a little different, but the order is the same.
+## Check yourself
+
+<div class="quiz" data-q="insideCpython"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Four ways to build a list
+
+Write four functions that each return the list of squares `[0, 1, 4, ..., (n-1)²]`: a `for` loop with `append`, a list comprehension, `map` with a `lambda`, and `map` with `operator.mul` applied to two `range` objects. Check that all four give the same list, then use `count_instructions` and `best` from cell 7 to compare how many bytecode instructions each runs per item and how long each takes for 100,000 items. Does the version with the fewest instructions win?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import operator
+
+def with_append(n):
+    out = []
+    for i in range(n):
+        out.append(i * i)
+    return out
+
+def with_comprehension(n):
+    return [i * i for i in range(n)]
+
+def with_map_lambda(n):
+    return list(map(lambda i: i * i, range(n)))
+
+def with_map_mul(n):
+    r = range(n)
+    return list(map(operator.mul, r, r))
+
+n = 100_000
+expected = [i * i for i in range(n)]
+print(f"{'version':<20}{'instructions per item':>23}{'time':>11}")
+for func in (with_append, with_comprehension, with_map_lambda, with_map_mul):
+    assert func(n) == expected
+    per_item = sum(count_instructions(func, 1000).values()) / 1000
+    print(f"{func.__name__:<20}{per_item:>23.1f}{best(func, n):>8.1f} ms")
+
+print("\nwhat one item costs in each:")
+for func in (with_append, with_comprehension, with_map_lambda):
+    counts = count_instructions(func, 1000)
+    print(f"   {func.__name__}:", ", ".join(name for name, c in counts.items() if c >= 1000))
+```
+
+The counts are exact and the same on every computer. The `append` loop runs 9 instructions per item, because `out.append` must be looked up with `LOAD_ATTR` and called with `CALL` every time, and the call's result thrown away with `POP_TOP`. The comprehension runs 6: it appends with a single dedicated instruction, `LIST_APPEND`, and since Python 3.12 its loop runs inside the enclosing function rather than in a hidden function of its own. The `map` with a `lambda` runs only 3 per item, the lambda's own body, because `map` loops in C. Yet it was slower than both the loop and the comprehension, because each of those 3 instructions comes with a full Python function call, the most expensive operation there is. `map` with `operator.mul` runs no bytecode per item at all, and still was not faster than the comprehension: it calls a C function per item, which is cheaper than calling a Python function but not free, and creates a new integer each time just as the others do. The exact times differ between computers and browsers, and the comprehension and the loop can be close, but the lesson holds everywhere. Instruction counts predict speed between pure-Python versions, while calls cost far more than ordinary instructions, so the clear winner for this job is the comprehension. A real speed-up would need NumPy: `np.arange(n) ** 2`.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Teach the interpreter `for` loops and calls
+
+Extend cell 3's interpreter so that it can run `sum_squares` and three more functions: one that counts the vowels in a string with `in`, one that finds the largest item of a list starting from `xs[0]`, and one that returns `sum(xs) / len(xs)`. Use `dis` to see which instructions each needs, write a handler for each missing one, and register it with `@handles`. Check every result against Python's, and trace `sum_squares(2)`.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import builtins
+
+class Null:
+    """Marks "no self" next to a callable, as CPython's NULL does."""
+    def __repr__(self):
+        return "NULL"
+NULL = Null()
+
+@handles("LOAD_GLOBAL")
+def load_global(f, ins):
+    name = ins.argval
+    value = f.globals[name] if name in f.globals else getattr(builtins, name)
+    f.stack.append(value)
+    if ins.arg & 1:        # the low bit of the argument asks for a NULL as well
+        f.stack.append(NULL)
+
+@handles("CALL")
+def call(f, ins):
+    n = ins.arg
+    args = f.stack[len(f.stack) - n:]
+    del f.stack[len(f.stack) - n:]
+    self_or_null, func = f.stack.pop(), f.stack.pop()
+    if self_or_null is not NULL:
+        args = [self_or_null] + args
+    f.stack.append(func(*args))
+
+@handles("GET_ITER")
+def get_iter(f, ins): f.stack.append(iter(f.stack.pop()))
+
+@handles("FOR_ITER")
+def for_iter(f, ins):
+    try:
+        f.stack.append(next(f.stack[-1]))      # the iterator stays below the new value
+    except StopIteration:
+        f.stack.append(None)                    # a placeholder for END_FOR to remove
+        f.jump(ins.argval)
+
+@handles("END_FOR")
+def end_for(f, ins): f.stack.pop()
+
+@handles("BINARY_SUBSCR")
+def binary_subscr(f, ins):
+    key, container = f.stack.pop(), f.stack.pop()
+    f.stack.append(container[key])
+
+@handles("CONTAINS_OP")
+def contains_op(f, ins):
+    container, item = f.stack.pop(), f.stack.pop()
+    f.stack.append((item in container) != bool(ins.arg))   # argument 1 means "not in"
+
+def count_vowels(text):
+    count = 0
+    for ch in text:
+        if ch in "aeiou":
+            count += 1
+    return count
+
+def largest(xs):
+    best = xs[0]
+    for x in xs:
+        if x > best:
+            best = x
+    return best
+
+def mean(xs):
+    return sum(xs) / len(xs)
+
+print(f"{'call':<34}{'Python':>11}{'ours':>11}{'instructions':>14}")
+for func, arg in [(sum_squares, 10), (sum_squares, 1000), (count_vowels, "the evaluation loop"),
+                  (largest, [3, 41, 5, 9, 26]), (mean, [2, 4, 4, 4, 5, 5, 7, 9])]:
+    ours, steps = run(func, arg)
+    print(f"{func.__name__ + '(' + repr(arg) + ')':<34}{func(arg)!s:>11}{ours!s:>11}{steps:>14}")
+    assert ours == func(arg)
+
+print("\nsum_squares(2), one instruction at a time:")
+run(sum_squares, 2, trace=True)
+```
+
+Seven handlers were enough. `LOAD_GLOBAL` looks the name up in the function's globals and then in `builtins`, which is the same two-step search that makes `len` work without an import. When the low bit of its argument is set, it also pushes a NULL, shown in `dis` as `range + NULL`. `CALL` with argument `n` pops `n` arguments, then the NULL or a `self`, then the callable, and pushes the result; a method call, `obj.method(x)`, puts the object in that second slot, so the same instruction serves functions and methods. `GET_ITER` calls `iter`, and `FOR_ITER` calls `next` on the iterator, which stays on the stack under each new value, and jumps to the end of the loop when the iterator raises `StopIteration`. CPython's C code takes a shortcut there, but the effect is the same as this version, where `END_FOR` and `POP_TOP` remove a placeholder and the iterator. `BINARY_SUBSCR` is indexing and `CONTAINS_OP` is `in`, with argument 1 meaning `not in`. All five calls matched Python. The trace of `sum_squares(2)` shows the shape of every `for` loop in CPython: the iterator stays at the bottom of the stack for the whole loop, `FOR_ITER` pushes each value above it, and `JUMP_BACKWARD` returns to `FOR_ITER` until it jumps out.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Find and fix a memory leak
+
+A tree where each node keeps a list of its children and a reference to its parent is a reference cycle at every edge. Build a binary tree of depth 7 from such nodes, with a class-level counter that `__init__` increases and `__del__` decreases. With the collector switched off, delete every reference to the tree and see how many nodes remain; then collect. Then fix the class so that a deleted tree is freed by reference counting alone, while `node.parent` still works.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import gc, weakref
+
+class TreeNode:
+    alive = 0
+    def __init__(self, value, parent=None):
+        self.value, self.children, self.parent = value, [], parent
+        if parent is not None:
+            parent.children.append(self)
+        TreeNode.alive += 1
+    def __del__(self):
+        TreeNode.alive -= 1
+
+class SafeNode(TreeNode):
+    """The same tree, but a child refers to its parent through a weak reference."""
+    @property
+    def parent(self):
+        return self._parent() if self._parent is not None else None
+    @parent.setter
+    def parent(self, node):
+        self._parent = weakref.ref(node) if node is not None else None
+
+def build(cls, depth, parent=None, value=1):
+    node = cls(value, parent)
+    if depth > 1:
+        build(cls, depth - 1, node, 2 * value)
+        build(cls, depth - 1, node, 2 * value + 1)
+    return node
+
+def path_to_root(node):
+    values = []
+    while node is not None:
+        values.append(node.value)
+        node = node.parent
+    return values
+
+gc.collect()
+gc.disable()
+for cls in (TreeNode, SafeNode):
+    root = build(cls, 7)
+    leaf = root.children[1].children[0].children[1].children[1].children[0].children[1]
+    print(f"{cls.__name__}: {TreeNode.alive} nodes; path from a leaf to the root:", path_to_root(leaf))
+    del root, leaf
+    print(f"   after del root, leaf: {TreeNode.alive} nodes still in memory")
+    found = gc.collect()
+    print(f"   gc.collect() found {found} objects; {TreeNode.alive} nodes left")
+gc.enable()
+
+root = build(SafeNode, 3)
+branch = root.children[0]
+del root
+print("\nkeeping only a branch of the safe tree: its parent is now", branch.parent,
+      "| nodes alive:", TreeNode.alive)
+```
+
+The tree has 127 nodes, and the path from one leaf to the root shows the parent links working. After `del root, leaf`, all 127 nodes were still in memory: every node is referenced by its parent's `children` list and every parent by each child's `parent`, so no count can reach zero. The collector found 254 objects, the 127 nodes and their 127 `children` lists, and freed them all. In a long-running program with the collector on, the tree would have been freed eventually, but only at the next collection of the generation it had reached, which for an old tree can be a long time, and with every collection taking longer as such structures pile up.
+
+`SafeNode` stores the parent as a `weakref.ref`, which does not raise the parent's count, and a `property` turns it back into the node, or `None`, when read. The links from parents to children are ordinary references, so a parent keeps its children alive but a child no longer keeps its parent alive. Deleting the root then freed all 127 nodes at once by reference counting, and the collector found nothing. The last lines show the trade-off: when only a branch is kept, its parent has gone, so `branch.parent` is `None`, and only the branch's 3 nodes remain. That is usually what you want, and weak parent links are the standard way to give a tree, or any structure with back-references, no cycles at all.
+
+</details>
+</div>
+
+## Summary
+
+- CPython compiles source code before running it: the tokenizer makes tokens, the parser builds a syntax tree, a symbol table decides each name's scope, and the compiler emits **bytecode** into a **code object**. `import` caches code objects in `.pyc` files, checked by magic number, modification time and size.
+- Bytecode is a list of 2-byte instructions for a **stack machine**. `dis` shows it. The **evaluation loop** fetches each instruction, dispatches to its C code and repeats; jumps implement `if`, `while` and `for`, and each call gets a **frame** with its own locals and value stack.
+- Since 3.11 the interpreter **specializes** instructions for the types it sees, such as `BINARY_OP_ADD_INT`, with a guard that falls back to the generic instruction if the types change.
+- Every object starts with a **reference count** and a **type** pointer; even a small integer takes 28 bytes on a 64-bit machine. Integers from −5 to 256 are shared, some objects are **immortal**, and lists hold pointers to separate objects. Compare values with `==`, never `is`.
+- **Reference counting** frees an object the moment its count reaches zero. The generational **garbage collector** finds cycles that counting cannot free; **weak references** avoid creating them.
+- The **GIL** lets only one thread run bytecode at a time and is released while waiting and during long C computations; 3.13 has an experimental free-threaded build without it.
+- Each bytecode instruction costs dispatch, reference counting, type checks and often a new object, so a Python loop is around a hundred times slower than the same work in C. Moving inner loops into built-ins and NumPy, ideally into a matrix product, gives the largest speed-ups. Profile first, read the bytecode, and check that the fast version gives the same answers.
