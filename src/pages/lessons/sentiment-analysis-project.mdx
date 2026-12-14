@@ -1,0 +1,625 @@
+---
+layout: ../../layouts/Lesson.astro
+title: 'Project: sentiment analysis'
+module: x3
+meta: About 90 minutes · framing a text task; star ratings as noisy labels; bag of words, TF-IDF and word pairs; where word counts fail (negation, contrast, sarcasm); a transformer as a classifier; training on a public set and fine-tuning; new products and new words; comparing two models on the same data; a paired bootstrap; counting the cost · 8 runnable cells · Hugging Face version · 5-question quiz · 3 exercises
+lede: 'Is this review happy or unhappy? It sounds like the simplest task in language processing, and a model that counts words gets most reviews right. The rest are the interesting ones: "not comfortable", "sturdy but it leaked", "great, it broke on the first trip". This project builds two sentiment models for a made-up outdoor shop, a classic bag of words and a small transformer fine-tuned from a public review set, and compares them honestly: on the same data, on the same test reviews, slice by slice, with an interval on the difference and a bill for the cost.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Order matters, and so does the comparison
+
+<Fig name="x3-sentiment" wide caption="<b>Left:</b> two reviews made of exactly the same words with opposite meanings. A bag of words counts each word and forgets the order, so it must give both the same score. Adding pairs of neighbouring words keeps a little of the order: here only two pairs differ. A transformer reads the whole sequence, so it can learn that what follows &quot;but&quot; usually decides. <b>Right:</b> a fair comparison. A transformer trained once on a large public review set and then fine-tuned on our own labels is compared with a bag of words given the same data, on test reviews neither has seen. Only then can a gain be credited to the model rather than to the extra data, and only then is it worth weighing against the cost."/>
+
+Three ideas carry this lesson:
+
+1. **Count words first.** A bag of words with logistic regression is quick, cheap and hard to beat by much. It is the baseline every text model must clear.
+2. **Know what word counts cannot see.** Negation, contrast and sarcasm depend on order. Slicing the test set by them shows where a model that reads order can earn its keep.
+3. **Compare like with like.** A pretrained model brings extra data with it. Give the simple model the same data, measure the difference with an interval, and count what each costs to train and to run.
+
+## <span class="sec-tag">The theory</span>How a text project runs
+
+### Framing
+
+The shop, Riverbend Outfitters, wants to sort its product reviews into happy and unhappy ones: to see which products draw complaints, and to pass unhappy reviews to a person who can reply. One example is one review, a few sentences about one product. The prediction is whether the customer was pleased.
+
+Nobody has labelled the reviews by hand, but each one comes with stars. That makes stars the labels, with two compromises:
+
+- **Three stars are left out.** A three-star review is neither clearly happy nor clearly unhappy, and forcing it into one class adds noise to both. The model will still meet three-star reviews in use; what it says about them is worth looking at later, but it is not measured here.
+- **Stars are noisy labels.** People click the wrong star, rate the delivery instead of the product, or write a glowing review and give two stars. No model can be right about those, so accuracy has a ceiling below 100%. Lesson X2 found wrong labels with cross-validated predictions; the same tool works on text.
+
+### Turning text into numbers
+
+A model needs numbers, so text is first cut into **tokens**, here words and punctuation marks, and each review becomes a list of tokens. Two ways of turning that list into numbers run through this lesson.
+
+The **bag of words** gives every word in the vocabulary one column and counts how often the review uses it. Two refinements help:
+
+- **TF-IDF** (lesson L9) divides each count by how common the word is across all reviews, so "the" and "is" count for little and rarer, telling words count for more.
+- **n-grams** add columns for runs of words. With pairs (bigrams), "not sturdy" becomes a column of its own, so a model can learn that it is negative even though "sturdy" alone is positive.
+
+A linear model on these columns, logistic regression or naive Bayes, learns one weight per word or pair. It trains in a fraction of a second, its weights can be read directly, and with a few thousand labels it is often within a few points of far larger models.
+
+### What word counts cannot see
+
+The weights add up independently of where the words stand, so anything that depends on order is lost or only partly caught:
+
+- **Negation**: "not comfortable" is caught by the pair, but "never felt good all day" or "not comfortable at all" spread the negation further than one neighbour.
+- **Contrast**: in "it leaked but the tent is sturdy", the part after "but" carries the verdict; in "the tent is sturdy although it leaked", the part before "although" does. The pairs barely tell the two orders apart.
+- **Sarcasm**: "great, it broke on the first trip" contains a strongly positive word in a negative review.
+- **Words it has never seen**: a word that was not in the training reviews has no column, so it counts for nothing.
+
+### A transformer as a classifier
+
+Lesson D12 built a transformer that predicts the next word. To classify instead, keep the same body and replace the last layer:
+
+1. Each token becomes an embedding vector, plus a position embedding so the order is kept.
+2. The transformer blocks let every token gather information from the others through attention and mix it with an MLP, giving one hidden vector per token.
+3. **Pooling** turns the hidden vectors into one vector per review. Here it is their average over the review's words. (The model of D12 is causal: each token sees only the words before it, so later tokens have seen more of the review. Models built for classification, such as BERT, let every token see both sides.)
+4. A small **head**, one weight matrix and a bias, turns that vector into two scores, one per class, and softmax turns them into probabilities. The loss is the cross-entropy of lesson D4.
+
+Backpropagation runs through all of it, as in D12; the only new part is that the gradient enters at the pooled vector rather than at every token's next-word prediction.
+
+### Pretraining and fine-tuning
+
+A transformer has many more weights than a bag of words and learns order only from examples, so a thousand labelled reviews are not enough to train one from nothing; cell 5 shows how far short it falls. The remedy is the one from D13 and X2: start from a model trained on a large, related dataset, then **fine-tune** it on your own labels with small steps.
+
+Here the large dataset is a public set of reviews from another shop, Trailhead, with stars. (Large language models are pretrained on unlabelled text instead, which is cheaper to collect in bulk; the idea of reusing what a model learned elsewhere is the same.) Two differences between Trailhead and Riverbend matter, and they are typical of **domain shift**:
+
+- Trailhead does not sell three of Riverbend's ten kinds of product, so words like "torch", "bottle" and "drippy" never appeared in its reviews.
+- Riverbend's customers use local slang that Trailhead's never do: "cracking" and "chuffed" when pleased, "naff" and "gutted" when not.
+
+The tokenizer knows every word, but a word the model never saw in training still has the small random embedding it started with: it carries no meaning yet. Fine-tuning must teach those words from our own reviews, and with the small steps that protect everything else they would move very slowly. So the new words' embeddings get steps 30 times larger than the rest of the model. Giving different parts of a network different learning rates is a standard trick of fine-tuning (it is called **discriminative learning rates** in the ULMFiT method).
+
+### Comparing two models honestly
+
+Most claims that one model beats another skip at least one of these steps:
+
+- **The same data.** The fine-tuned transformer has seen 26,000 Trailhead reviews; a bag of words trained on our 1,200 has not. Train the bag of words on Trailhead and our reviews together, or the comparison credits the model for the data.
+- **The same test set**, held out from both, and never used to choose settings.
+- **Slices.** Overall accuracy averages over easy and hard reviews. Accuracy on the reviews with negation, contrast, slang or new products shows where each model is strong, and the slices can be found with simple word patterns, without any extra labels.
+- **An interval on the difference.** Both models are scored on the same reviews, so resample the test reviews and recompute the *difference* each time: a **paired bootstrap**. It is much tighter than comparing two separate intervals, because a review that is hard for one model tends to be hard for the other. Counting the reviews that only one model gets right shows the same thing in plain numbers (McNemar's test is built on exactly these two counts).
+- **The cost.** Number of weights, training time (including the offline training on the public set), time to score a thousand reviews, and the size of the saved model. A model that is two points better and fifty times slower may or may not be worth it; that depends on how many reviews arrive and what a mistake costs.
+
+## <span class="sec-tag">The code</span>The project, step by step
+
+The data is made up. Riverbend Outfitters, Trailhead and every review are invented, written by `tools/data/reviews.py` in the site's source from a small grammar: each review has one to three short clauses praising or criticising one product, with negation, contrast, a summing-up sentence, a little sarcasm and some local slang, and stars that follow the clauses with noise. 40 of Riverbend's 2,012 reviews have their stars typed wrong on purpose. The Trailhead file stands for a large public review set: 30,000 reviews of seven kinds of product, packed into one compressed text file so the page can load it. The transformer was trained on Trailhead once, ahead of time, by `tools/data/train_review_transformer.py`, which took about five minutes on one processor; the page downloads its weights. Cell 5 fine-tunes it in your browser, which takes up to a minute.
+
+<Run title="1. Load the reviews and look at them">
+
+```python
+import numpy as np, pandas as pd
+from pyodide.http import open_url
+
+df = pd.read_csv(open_url("../../data/outfitters-reviews.csv"))   # MADE-UP reviews of an invented shop
+print(df.shape[0], "reviews;", "stars:", df.stars.value_counts().sort_index().to_dict())
+print("exact duplicate texts:", df.text.duplicated().sum())
+
+df = df.drop_duplicates("text")                  # a review posted twice would be counted twice
+df = df[df.stars != 3].reset_index(drop=True)    # 3 stars: neither clearly positive nor negative
+df["positive"] = (df.stars >= 4).astype(int)
+n_words = df.text.str.split().str.len()
+print(f"{len(df)} reviews kept, {df.positive.mean():.1%} positive; words per review: median {n_words.median():.0f}, longest {n_words.max()}")
+print("products:", df["product"].value_counts().to_dict())
+print()
+for _, r in df.sample(8, random_state=3).iterrows():
+    print(f"{r.stars} stars | {r.text}")
+```
+
+</Run>
+
+`open_url` reads the file that sits next to the page, and `pd.read_csv` turns it into a table with one row per review: its id, the product, the text and the stars. The shop's 2,012 reviews lean to the ends of the scale, as real reviews do: people write when they are pleased or annoyed.
+
+Three cleaning steps come before any model:
+
+- `drop_duplicates("text")` keeps one copy of each text. 32 texts appear more than once: some reviews were posted twice, and some very short reviews ("it ripped.") happen to match. Keeping one copy also stops an identical review from landing in both the training and the test set.
+- The 148 three-star reviews go, as the theory explains.
+- `positive` is 1 for four or five stars and 0 for one or two. The classes are close to balanced, 54.0% positive, so accuracy is a fair first measure.
+
+Read the samples before modelling. Most are clear, but some are not: "the water bottle is fairly priced. really fantastic water bottle. really dreadful water bottle!" has four stars, and the reviewer seems to have changed their mind halfway. Text written by people is messy, and a few labels will be wrong.
+
+<Run title="2. Split, and three bag-of-words baselines">
+
+```python
+from sklearn.model_selection import train_test_split, GridSearchCV
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+
+y = df.positive.values
+tr, te = train_test_split(np.arange(len(df)), test_size=0.35, stratify=y, random_state=0)
+X_tr, X_te = df.text.values[tr], df.text.values[te]
+print(f"train {len(tr)}, test {len(te)}")
+
+acc = {"always say positive": (y[te] == 1).mean()}
+nb = make_pipeline(CountVectorizer(), MultinomialNB()).fit(X_tr, y[tr])
+acc["naive Bayes, words"] = nb.score(X_te, y[te])
+for name, ngrams in [("logistic regression, words", (1, 1)), ("logistic regression, words and pairs", (1, 2))]:
+    search = GridSearchCV(make_pipeline(TfidfVectorizer(ngram_range=ngrams, min_df=2), LogisticRegression(max_iter=3000)),
+                          {"logisticregression__C": [1, 10, 100]}, cv=5).fit(X_tr, y[tr])
+    acc[name] = search.score(X_te, y[te])
+    print(f"{name}: C = {search.best_params_['logisticregression__C']} chosen by 5-fold cross-validation")
+bow = search.best_estimator_                       # the words-and-pairs model
+for k, v in acc.items(): print(f"  {k:38s} {v:.3f}")
+
+vec, lr = bow.named_steps["tfidfvectorizer"], bow.named_steps["logisticregression"]
+names, w = vec.get_feature_names_out(), lr.coef_[0]
+order = np.argsort(w)
+print("\nmost negative:", ", ".join(names[order[:10]]))
+print("most positive:", ", ".join(names[order[::-1][:10]]))
+print("features:", len(names))
+```
+
+</Run>
+
+`train_test_split` with `stratify=y` keeps the same share of positive reviews in both parts: 1,192 to train on and 642 to test on. The test reviews are not looked at again until a model is finished.
+
+The baselines, from weakest to strongest:
+
+- Always answering "positive" is right 54.0% of the time: the floor.
+- Naive Bayes on word counts (lesson L9) reaches 77.4%.
+- Logistic regression on TF-IDF words reaches 78.2%, and with pairs of words added, 84.4%. The pairs are worth six points here because so much of the meaning sits in pairs like "not buy" and "would not".
+
+`make_pipeline` chains the vectorizer and the model, so `GridSearchCV` fits the vectorizer inside each fold of the cross-validation: the vocabulary and the IDF weights of a fold never see that fold's held-out reviews. `min_df=2` drops words and pairs used in only one training review, which are more likely noise than signal. The search picks `C = 10`, a moderate amount of regularisation (lesson L4).
+
+The largest weights are easy to read, which is one of the strengths of a linear model. The strongest negative features include "gutted", "naff", "would not" and "not buy", and the strongest positive ones "recommended", "would buy", "chuffed" and "cracking": the model has learned the local slang from our own reviews. A few entries, such as "arrived on" and "not too", are pairs that happen to fall in mostly positive reviews; with 1,192 reviews some weights are partly luck.
+
+<Run title="3. Where word counts fail">
+
+```python
+import re
+
+slices = {"negation (not, never)":      r"\bnot\b|\bnever\b",
+          "contrast (but, though)":     r"\bbut\b|\balthough\b|\bthough\b",
+          "summing up (overall...)":    r"\boverall\b|\ball in all\b|\bin the end\b|\bon balance\b",
+          "sarcasm (great, it broke)":  r"\b(great|brilliant|lovely|perfect|wonderful), it\b"}
+masks = {k: np.array([bool(re.search(rx, t)) for t in X_te]) for k, rx in slices.items()}
+masks["none of these"] = ~np.any(list(masks.values()), axis=0)
+pred_bow = bow.predict(X_te)
+print(f"{'slice of the test set':28s} reviews  accuracy")
+for k, m in masks.items():
+    print(f"{k:28s} {m.sum():6d}   {(pred_bow[m] == y[te][m]).mean():.3f}")
+
+def p_pos(model, texts): return np.round(model.predict_proba(texts)[:, 1], 2)
+probe = ["the tent is sturdy", "the tent is not sturdy",
+         "it leaked but the tent is sturdy", "the tent is sturdy but it leaked",
+         "it leaked although the tent is sturdy", "the tent is sturdy although it leaked"]
+print("\nP(positive) from the words-and-pairs model:")
+for t, p in zip(probe, p_pos(bow, probe)): print(f"  {p:.2f}  {t}")
+
+print("\nSome test reviews it gets wrong:")
+wrong = np.where(pred_bow != y[te])[0]
+for i in wrong[:6]: print(f"  {df.stars.values[te][i]} stars, model says {'positive' if pred_bow[i] else 'negative'} | {X_te[i]}")
+```
+
+</Run>
+
+A **slice** is a subset of the test set picked out by a rule. `re.search` with a pattern finds the reviews that contain a word of negation, a word of contrast, a summing-up phrase or the sarcastic pattern "great, it ...". The `\b` marks a word boundary, so `\bnot\b` matches "not" but not "nothing". The slices overlap; "none of these" holds the reviews in no slice.
+
+The words-and-pairs model is right on 90.2% of the plain reviews and 92.1% of those with a summing-up sentence, whose strong final words it reads well. It drops to 77.2% on reviews with negation and 75.6% on reviews with contrast. That is where its errors are, and where a better model has room to help.
+
+The six probe sentences show why. "the tent is not sturdy" is handled, because "not sturdy" is a pair with its own weight. But the two contrast sentences built from the same words get almost the same score, 0.64 and 0.52, though one is positive and the other negative, and the two "although" sentences are no better: 0.67 for the negative one, 0.58 for the positive one. With the same words in a different order, the model has little to tell them apart.
+
+The wrong answers have the same flavour: "it never arrived damaged" (good news, read as bad), "the stove is never useless in wind", and reviews where "but" turns the verdict. A few, such as "the backpack is badly made though perfect backpack." with four stars, look like a wrong star rather than a wrong model.
+
+<Run title="4. A public review set and a pretrained transformer">
+
+```python
+import io, gzip, base64
+
+pub = pd.read_csv(io.BytesIO(gzip.decompress(base64.b64decode(open_url("../../data/trailhead-reviews.b64").read()))))
+pub = pub.drop_duplicates("text"); pub = pub[pub.stars != 3].reset_index(drop=True)   # same cleaning as ours
+print(f"{len(pub)} Trailhead reviews kept (a MADE-UP public set from another shop), {(pub.stars >= 4).mean():.1%} positive")
+print("reviews that appear in both sets:", len(set(pub.text) & set(df.text)))
+for prod in ["tent", "boots", "head torch", "water bottle", "rain cover"]:
+    print(f"  {prod:12s} named in {pub.text.str.contains(prod).sum():5d} Trailhead reviews, {df.text.str.contains(prod).sum():3d} of ours")
+
+exec(open_url("../../data/tinygpt.py").read())     # the GPT of D12, with hidden() and backward_hidden()
+z = np.load(io.BytesIO(base64.b64decode(open_url("../../data/trailhead-transformer.b64").read())))
+vocab = [str(w) for w in z["vocab"]]; stoi = {w: i for i, w in enumerate(vocab)}
+pre = {k: z[k].astype(np.float64) for k in z.files if k not in ("H", "L", "vocab")}
+pre["H"], pre["L"] = int(z["H"]), int(z["L"])
+n_params = sum(v.size for v in pre.values() if isinstance(v, np.ndarray))
+T = pre["pos"].shape[0]
+print(f"\ntransformer: {pre['L']} blocks, {pre['H']} heads, width {pre['tok'].shape[1]}, {n_params:,} parameters, {len(vocab)} tokens")
+
+tok = lambda s: re.findall(r"[a-z]+|[.,!]", s.lower())
+seen = {w for s in pub.text for w in tok(s)}
+print("tokens it never saw in training:", ", ".join(w for w in vocab[4:] if w not in seen))
+
+def encode(texts):                                  # <bos> words <eos>, padded with <pad> to length T
+    E = [[2] + [stoi.get(w, 1) for w in tok(s)][:T - 2] + [3] for s in texts]
+    return np.array([e + [0] * (T - len(e)) for e in E]), np.array([len(e) for e in E])
+
+def features(p, ids, lens):                         # average of the final hidden states over the words
+    t = lens.max(); hf, cf, caches = hidden(p, ids[:, :t])
+    w = ((np.arange(t) >= 1) & (np.arange(t) < lens[:, None] - 1)).astype(float); w /= w.sum(1, keepdims=True)
+    return (w[..., None] * hf).sum(1), w, cf, caches, t
+
+def p_positive(p, texts):
+    ids, lens = encode(texts); out = []
+    for c in np.array_split(np.arange(len(texts)), max(1, len(texts) // 128)):
+        out.append(softmax(features(p, ids[c], lens[c])[0] @ p["Wc"] + p["bc"])[:, 1])
+    return np.concatenate(out)
+
+p_zero = p_positive(pre, X_te); pred_zero = (p_zero > 0.5).astype(int)
+new = np.isin(df["product"].values[te], ["head torch", "water bottle", "rain cover"])
+print(f"\nused as it is, on our test set: accuracy {(pred_zero == y[te]).mean():.3f}")
+print(f"  products Trailhead also sells: {(pred_zero[~new] == y[te][~new]).mean():.3f} ({(~new).sum()} reviews)")
+print(f"  head torches, bottles, covers: {(pred_zero[new] == y[te][new]).mean():.3f} ({new.sum()} reviews)")
+```
+
+</Run>
+
+The Trailhead file is a compressed CSV written as base64 text, so it travels as plain text like the other files: `base64.b64decode` turns the text back into bytes, `gzip.decompress` unpacks them, and `io.BytesIO` lets `read_csv` read them as if from a file. After the same cleaning as ours, 26,672 reviews remain, and none of them is word for word the same as one of ours, so nothing in our test set has been seen before. The product counts show the shift: tents and boots are common in both, but head torches, water bottles and rain covers never appear at Trailhead.
+
+`exec` runs the transformer code from lesson D12, which now also has `hidden`, the network without its last layer, and `backward_hidden`, the backward pass that starts from a gradient on the hidden states. The weights were saved as 16-bit numbers to keep the download small and are turned back into 64-bit numbers here. It is a small transformer: 2 blocks, 4 attention heads, vectors of width 48 and 72,290 weights in all.
+
+The tokenizer knows 284 tokens, but the list of tokens it never saw at Trailhead is long: the words for the three new products and their faults, and every word of the local slang. Their embeddings are still the small random vectors they started with.
+
+`encode` adds `<bos>` and `<eos>` around each review and pads it with `<pad>` to a fixed length, and `features` runs the network on a batch, cut to the longest review in it, and averages the hidden vectors over each review's own words (`w` is 1 over the number of words on the words, 0 on the padding and the markers). `p_positive` applies the head and softmax.
+
+Used as it is, on our test reviews, it is right 89.9% of the time: already five points above the bag of words trained on our own reviews, without seeing a single one of our labels. Surprisingly, it does no worse on the products Trailhead does not sell (91.0%) than on those it does (89.4%): most of what those reviews say ("it broke", "really poor", "it leaked") is common to every product.
+
+<Run title="5. Fine-tune it, or train it from scratch">
+
+```python
+import time
+import matplotlib.pyplot as plt
+
+new_rows = np.array([w not in seen for w in vocab]); new_rows[:4] = False     # embeddings never trained
+
+def train(p0, texts, labels, epochs, lr, bs=32, seed=0, boost=1):
+    """Adam on the cross-entropy of the sentiment head; every weight moves, as in D13's fine-tuning.
+    boost: how many times larger the steps are for the embeddings of words the model never saw."""
+    p = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in p0.items()}
+    keys = [k for k in p if isinstance(p[k], np.ndarray)]
+    m = {k: np.zeros_like(p[k]) for k in keys}; v = {k: np.zeros_like(p[k]) for k in keys}
+    ids, lens = encode(texts); rng = np.random.default_rng(seed)
+    nb = int(np.ceil(len(texts) / bs)); steps, s, curve = epochs * nb, 0, []
+    for ep in range(epochs):
+        for b in np.array_split(rng.permutation(len(texts)), nb):
+            h, w, cf, caches, t = features(p, ids[b], lens[b]); B = len(b)
+            pr = softmax(h @ p["Wc"] + p["bc"]); curve.append(-np.log(pr[np.arange(B), labels[b]]).mean())
+            dl = pr.copy(); dl[np.arange(B), labels[b]] -= 1; dl /= B            # softmax minus one-hot
+            g = backward_hidden(p, w[..., None] * (dl @ p["Wc"].T)[:, None, :], cf, caches, ids[b, :t],
+                                {"Wc": h.T @ dl, "bc": dl.sum(0)})
+            s += 1; a = lr * 0.5 * (1 + np.cos(np.pi * s / steps))               # cosine decay
+            for k in keys:
+                m[k] = 0.9 * m[k] + 0.1 * g[k]; v[k] = 0.999 * v[k] + 0.001 * g[k] ** 2
+                step = a * (m[k] / (1 - 0.9 ** s)) / (np.sqrt(v[k] / (1 - 0.999 ** s)) + 1e-8)
+                if k == "tok": step[new_rows] *= boost
+                p[k] -= step
+    return p, np.array(curve)
+
+t0 = time.perf_counter()
+tuned, curve_tuned = train(pre, X_tr, y[tr], epochs=3, lr=3e-4, boost=30)
+t_tuned = time.perf_counter() - t0
+
+fresh = init(len(vocab), T, d=48, H=4, L=2, seed=1); del fresh["Wout"]     # same shape, random weights
+fresh["Wc"], fresh["bc"] = np.zeros((48, 2)), np.zeros(2)
+t0 = time.perf_counter()
+scratch, curve_scratch = train(fresh, X_tr, y[tr], epochs=6, lr=2e-3)
+t_scratch = time.perf_counter() - t0
+
+slang = np.array([bool(re.search(r"\b(cracking|ace|smashing|top notch|naff|dodgy|shoddy|pants|chuffed|gutted|let down)\b", t)) for t in X_te])
+prob = {"transformer, used as it is": p_zero, "transformer, fine-tuned": p_positive(tuned, X_te),
+        "transformer, from scratch": p_positive(scratch, X_te)}
+print(f"{'':30s} all   local slang  new products")
+for k, p in prob.items():
+    r = (p > 0.5) == y[te]
+    print(f"{k:30s} {r.mean():.3f}   {r[slang].mean():.3f}       {r[new].mean():.3f}")
+print(f"({slang.sum()} test reviews use local slang, {new.sum()} are about products Trailhead does not sell)")
+
+fig, ax = plt.subplots(figsize=(7, 3.2))
+smooth = lambda c: np.convolve(c, np.ones(10) / 10, mode="valid")
+ax.plot(smooth(curve_scratch), label="from scratch (6 passes)", color="#c0392b")
+ax.plot(smooth(curve_tuned), label="fine-tuned from Trailhead (3 passes)", color="#2c6fbb")
+ax.set_xlabel("training step (batches of 32 of our reviews)"); ax.set_ylabel("training loss")
+ax.legend(); ax.set_ylim(0, 0.8); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`train` is a training loop like D12's, with three changes. The loss is the cross-entropy of the two-class head, so its gradient is softmax minus one-hot, as in D4. That gradient reaches the hidden states through the pooling: each word's hidden vector receives its share `w`. Then `backward_hidden` carries it through the blocks to every weight. And the `boost` makes the steps for the embeddings of never-seen words 30 times larger than the rest, so the new words can earn a meaning in three passes over our reviews while everything else changes only a little.
+
+The same function trains a model **from scratch**: the same shape, but random weights, with a larger learning rate and twice as many passes. The results:
+
+- **Fine-tuned**: 94.1% of our test reviews right, and 94.4% of those that use local slang, against 78.7% before fine-tuning. The model has learned what "cracking" and "naff" mean from about a thousand of our reviews.
+- **Used as it is**: 89.9%, as in cell 4.
+- **From scratch**: 65.7%, far below even the bag of words. A thousand reviews are not enough to learn language and sentiment together.
+
+The training curves tell the same story. The fine-tuned model starts low, because it already knows most of the task, and its loss keeps falling. The model trained from scratch starts at about 0.69, which is ln 2, the loss of guessing 50/50, and after six passes it has only crept down to about 0.6. The red curve shows why pretraining matters most when labels are few.
+
+<Run title="6. The fair comparison: the same data for both">
+
+```python
+y_pub = (pub.stars >= 4).astype(int).values
+bow_pub = make_pipeline(TfidfVectorizer(ngram_range=(1, 2), min_df=2), LogisticRegression(C=10, max_iter=3000))
+bow_pub.fit(pub.text.values, y_pub)                                  # Trailhead only, like the transformer before tuning
+t0 = time.perf_counter()
+bow_both = make_pipeline(TfidfVectorizer(ngram_range=(1, 2), min_df=2), LogisticRegression(C=10, max_iter=3000))
+bow_both.fit(np.concatenate([pub.text.values, X_tr]), np.concatenate([y_pub, y[tr]]))   # Trailhead and ours
+t_both = time.perf_counter() - t0
+
+prob = {"bag of words, ours": bow.predict_proba(X_te)[:, 1],
+        "bag of words, Trailhead": bow_pub.predict_proba(X_te)[:, 1],
+        "bag of words, both": bow_both.predict_proba(X_te)[:, 1], **prob}
+cols = {"all": np.ones(len(te), bool), "negation": masks["negation (not, never)"],
+        "contrast": masks["contrast (but, though)"], "sarcasm": masks["sarcasm (great, it broke)"],
+        "slang": slang, "new products": new}
+table = pd.DataFrame({k: {c: ((p > 0.5) == y[te])[m].mean() for c, m in cols.items()} for k, p in prob.items()}).T
+print(table.round(3).to_string())
+print("\nreviews in each column:", {c: int(m.sum()) for c, m in cols.items()})
+
+print("\nP(positive) from the fine-tuned transformer:")
+for t, p in zip(probe, p_positive(tuned, probe)): print(f"  {p:.2f}  {t}")
+```
+
+</Run>
+
+Cell 5 compared the transformer with a bag of words that had never seen Trailhead. To give the bag of words the same data, `bow_pub` is trained on Trailhead alone and `bow_both` on Trailhead and our 1,192 training reviews together. The table shows every model on every slice of the same 642 test reviews:
+
+- **The extra data helps the bag of words too.** Trained on Trailhead alone it reaches 88.9%; on both sets, 92.5%, eight points above the same model on our reviews only. Most of the transformer's lead over our first baseline came from the data, not the architecture.
+- **The transformer is ahead on order.** On contrast it is right 93.0% of the time against 87.2%, and on negation 91.9% against 89.8%. These are the reviews word counts cannot read.
+- **The bag of words is ahead on slang**, 95.6% against 94.4%. A word with its own weight learns quickly; the transformer had to learn new embeddings in three passes.
+- On sarcasm the two differ by one review out of 42, which is noise.
+
+The probes make the difference visible. The fine-tuned transformer gives 1.00 to "it leaked but the tent is sturdy" and 0.00 to "the tent is sturdy but it leaked", and gets both "although" sentences right too, exactly the cases the bag of words scored near 0.5.
+
+<Run title="7. Is the difference real, and what does it cost?">
+
+```python
+rng = np.random.default_rng(0)
+ok_t = (prob["transformer, fine-tuned"] > 0.5) == y[te]
+ok_b = (prob["bag of words, both"] > 0.5) == y[te]
+diffs = np.array([(ok_t[i].mean() - ok_b[i].mean()) for i in rng.integers(0, len(te), (2000, len(te)))])
+lo, hi = np.percentile(diffs, [2.5, 97.5])
+print(f"fine-tuned transformer minus best bag of words: {ok_t.mean() - ok_b.mean():+.3f}, 95% interval {lo:+.3f} to {hi:+.3f}")
+print(f"test reviews only the transformer gets right: {(ok_t & ~ok_b).sum()}, only bag of words: {(~ok_t & ok_b).sum()}")
+
+def ms_per_1000(fn):
+    t0 = time.perf_counter(); fn(); return (time.perf_counter() - t0) / len(te) * 1000 * 1000
+import pickle
+n_bow = bow_both.named_steps["logisticregression"].coef_.size + 1      # one weight per word or pair, and a bias
+cost = {"bag of words, both": (n_bow, t_both, ms_per_1000(lambda: bow_both.predict_proba(X_te)), len(pickle.dumps(bow_both)) / 1024),
+        "transformer, fine-tuned": (n_params, t_tuned, ms_per_1000(lambda: p_positive(tuned, X_te)), n_params * 2 / 1024)}
+print(f"\n{'':24s} {'weights':>8s} {'training (s)':>13s} {'ms per 1000':>12s} {'file (KB)':>10s}")
+for k, (n, t, ms, kb) in cost.items(): print(f"{k:24s} {n:8,d} {t:13.1f} {ms:12.0f} {kb:10.0f}")
+
+fig, ax = plt.subplots(figsize=(8, 3.4))
+show = ["bag of words, ours", "bag of words, both", "transformer, used as it is", "transformer, fine-tuned"]
+colors = ["#bbbbbb", "#777777", "#8fb3de", "#2c6fbb"]
+xs = np.arange(len(cols))
+for j, (k, c) in enumerate(zip(show, colors)):
+    ax.bar(xs + (j - 1.5) * 0.2, table.loc[k], 0.2, label=k, color=c)
+ax.set_xticks(xs, [f"{c}\n({int(m.sum())})" for c, m in cols.items()]); ax.set_ylim(0.5, 1); ax.set_ylabel("test accuracy")
+ax.legend(fontsize=8, ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.16), frameon=False); plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`ok_t` and `ok_b` are True where each model is right. Each of the 2,000 bootstrap rounds draws 642 test reviews with replacement, the same reviews for both models, and records the difference in accuracy. The fine-tuned transformer is 1.6 points ahead, and the middle 95% of the differences runs from −0.5 to +3.7 points. The interval includes zero, so with 642 test reviews we cannot be sure the transformer is better overall. The two counts say the same thing in plain numbers: 28 reviews only the transformer gets right, 18 only the bag of words. A lead of ten reviews could easily be luck.
+
+The cost table is measured here, in your browser, so the exact figures vary from machine to machine, but the gaps do not:
+
+- The transformer has about twenty times as many weights.
+- Fine-tuning takes seconds, but only after five minutes of training on Trailhead; the bag of words learns all 27,000 reviews in well under a second.
+- Scoring reviews is much slower with the transformer. `ms_per_1000` times the prediction of all 642 test reviews and scales it to a thousand.
+- The saved models are a similar size: the bag of words stores its vocabulary of words and pairs, the transformer its weights at 2 bytes each.
+
+The chart puts the slices side by side. The pattern to remember is not the exact numbers but where each model wins: data lifts both, order is where the transformer earns its cost, and new words favour the model with one weight per word.
+
+<Run title="8. The decision and the report">
+
+```python
+gap = table.loc["transformer, fine-tuned"] - table.loc["bag of words, both"]
+verdict = ("The transformer is better overall: the whole interval is above zero." if lo > 0 else
+           "No clear overall winner at this test size: the interval includes zero.")
+REPORT = f"""Sentiment for Riverbend Outfitters reviews (made-up data), 1-2 stars negative, 4-5 positive, 3 left out.
+Test set: {len(te)} of our reviews, never used for training or choices.
+Bag of words (words and pairs) on our {len(tr):,} labelled reviews: {table.loc['bag of words, ours', 'all']:.1%}.
+Adding the {len(pub):,} public Trailhead reviews to the bag of words: {table.loc['bag of words, both', 'all']:.1%}.
+A small transformer trained on Trailhead, used as it is: {table.loc['transformer, used as it is', 'all']:.1%};
+fine-tuned on our reviews: {table.loc['transformer, fine-tuned', 'all']:.1%}
+(difference from the best bag of words {ok_t.mean() - ok_b.mean():+.1%}, 95% interval {lo:+.1%} to {hi:+.1%}).
+Per slice, transformer minus bag of words: {', '.join(f"{c} {gap[c]:+.1%}" for c in gap.index[1:])}.
+Cost: {n_params:,} weights against {n_bow:,}; slower to train and to run (table above).
+Labels are noisy: some stars are typed wrong, so no model can reach 100%.
+{verdict}"""
+print(REPORT)
+
+def sentiment(text):
+    p_t, p_b = p_positive(tuned, [text])[0], bow_both.predict_proba([text])[0, 1]
+    print(f"transformer {p_t:.2f} | bag of words {p_b:.2f} | {text}")
+sentiment("the boots are not comfortable but ace boots")
+sentiment("cracking head torch although it died after an hour")
+```
+
+</Run>
+
+The report is built from the variables, as in X1 and X2, so every number stays right if anything upstream changes, and the verdict line reads the bootstrap interval rather than being written by hand.
+
+So which model should the shop use? It depends on what the model is for:
+
+- To **count** happy and unhappy reviews per product each month, the bag of words trained on both sets is the better choice: it is within the noise of the transformer overall, simpler, fast enough to run on every review as it arrives, and its weights can be read and checked.
+- To **route** unhappy reviews to a person, the mistakes that matter are the "it leaked but..." and "never arrived damaged" kind, and the transformer is well ahead on contrast. There, its cost may be worth paying, and a larger test set would settle whether its overall lead is real.
+
+`sentiment` scores any review with both models. The two examples show the difference: "the boots are not comfortable but ace boots" is positive to the transformer (1.00) and negative to the bag of words (0.16); "cracking head torch although it died after an hour" is positive to both, but the bag of words is unsure (0.69). Try your own, using the shop's words: a word neither model has seen counts for nothing in the bag of words and is unknown to the transformer.
+## <span class="sec-tag">The code</span>The same project with a real pretrained model, in Hugging Face
+
+For your own computer (`pip install torch transformers scikit-learn pandas`). The transformer here is DistilBERT, pretrained by its authors on a large amount of English text and downloaded the first time the script runs; it reads both directions at once and uses the hidden vector of its first token, `[CLS]`, for classification. Keep your labelled reviews in `reviews.csv` with the columns `text` and `stars`. The script cleans them as in cell 1, fine-tunes DistilBERT, trains the words-and-pairs baseline on the same data, and compares the two with a paired bootstrap. To add a public review set, as in cell 6, concatenate it to the training part for both models.
+
+```python
+import numpy as np, pandas as pd, torch
+from torch.utils.data import DataLoader
+from transformers import AutoTokenizer, AutoModelForSequenceClassification
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+
+df = pd.read_csv("reviews.csv").drop_duplicates("text")
+df = df[df.stars != 3].reset_index(drop=True)
+df["label"] = (df.stars >= 4).astype(int)
+tr, te = train_test_split(df, test_size=0.3, stratify=df.label, random_state=0)
+
+bow = make_pipeline(TfidfVectorizer(ngram_range=(1, 2), min_df=2), LogisticRegression(C=10, max_iter=3000))
+bow.fit(tr.text, tr.label)
+ok_bow = bow.predict(te.text) == te.label.values
+
+name = "distilbert-base-uncased"
+tokenizer = AutoTokenizer.from_pretrained(name)
+model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2)
+device = "cuda" if torch.cuda.is_available() else "cpu"
+model.to(device)
+
+def batches(part, shuffle):
+    rows = list(zip(part.text, part.label))
+    def collate(b):
+        enc = tokenizer([t for t, _ in b], padding=True, truncation=True, max_length=128, return_tensors="pt")
+        enc["labels"] = torch.tensor([l for _, l in b])
+        return enc
+    return DataLoader(rows, batch_size=16, shuffle=shuffle, collate_fn=collate)
+
+opt = torch.optim.AdamW(model.parameters(), lr=2e-5, weight_decay=0.01)
+steps = 3 * len(batches(tr, True))
+sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1, s / (0.1 * steps)) * max(0, (steps - s) / steps))
+model.train()
+for epoch in range(3):
+    for b in batches(tr, True):
+        b = {k: v.to(device) for k, v in b.items()}
+        loss = model(**b).loss                    # cross-entropy on the [CLS] head
+        opt.zero_grad(); loss.backward(); opt.step(); sched.step()
+
+model.eval(); preds = []
+with torch.no_grad():
+    for b in batches(te, False):
+        b = {k: v.to(device) for k, v in b.items() if k != "labels"}
+        preds += model(**b).logits.argmax(-1).tolist()
+ok_bert = np.array(preds) == te.label.values
+
+rng = np.random.default_rng(0)
+diffs = [ok_bert[i].mean() - ok_bow[i].mean() for i in rng.integers(0, len(te), (2000, len(te)))]
+print(f"bag of words {ok_bow.mean():.3f}, DistilBERT {ok_bert.mean():.3f}")
+print("difference, 95% interval:", np.round(np.percentile(diffs, [2.5, 97.5]), 3))
+print("only DistilBERT right:", (ok_bert & ~ok_bow).sum(), "| only bag of words right:", (~ok_bert & ok_bow).sum())
+```
+
+DistilBERT has about 66 million weights, nearly a thousand times more than the transformer in this lesson, and three passes over a few thousand reviews take minutes on a GPU and much longer on a laptop's CPU. Keep the slices from cell 3 and the cost table from cell 7: whether the larger model is worth it is the same question, with bigger numbers on both sides.
+
+## Check yourself
+
+<div class="quiz" data-q="sentiment"></div>
+
+## Exercises
+
+The solutions reuse the variables from the lesson's cells, so run those first.
+
+<div class="ex">
+
+#### <span>Ex 1</span>Teach the bag of words about negation
+
+A common trick marks every word after "not" or "never" until the next punctuation mark or contrast word with a `NOT_` prefix, so "not sturdy at all" becomes "not NOT_sturdy NOT_at NOT_all". Train the words-and-pairs model on the marked text of both sets and compare it slice by slice with the plain one.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Mark negation for the bag of words: words after "not" or "never" get a NOT_ prefix
+def mark_negation(text):
+    out, negated = [], False
+    for t in tok(text):
+        if t in ".,!" or t in ("but", "although", "though"):
+            negated = False; out.append(t); continue
+        out.append("NOT_" + t if negated else t)
+        if t in ("not", "never"): negated = True
+    return " ".join(out)
+
+print(mark_negation("the tent is not sturdy at all. it leaked"))
+neg_bow = make_pipeline(TfidfVectorizer(ngram_range=(1, 2), min_df=2, token_pattern=r"[A-Za-z_]+", lowercase=False),
+                        LogisticRegression(C=10, max_iter=3000))
+neg_bow.fit([mark_negation(t) for t in np.concatenate([pub.text.values, X_tr])], np.concatenate([y_pub, y[tr]]))
+ok_neg = neg_bow.predict([mark_negation(t) for t in X_te]) == y[te]
+for c, m in cols.items():
+    print(f"{c:13s} plain {table.loc['bag of words, both', c]:.3f}   with NOT_ {ok_neg[m].mean():.3f}")
+```
+
+`token_pattern=r"[A-Za-z_]+"` and `lowercase=False` keep the prefix intact; the default pattern would also work, but this makes the intention plain. The marking lifts the negation slice from 89.8% to 93.1% and the whole test set from 92.5% to 93.6%, within a point of the fine-tuned transformer (94.1%). Sarcasm rises too, from 38 to 41 of the 42 reviews, though that slice is too small to read much into, and slang falls slightly. One line of knowledge about language closed most of the gap that the transformer had to learn from data. That is often the case with small, regular text, and the reason to try the simple fix before the expensive model.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>How many of our labels are needed?
+
+Fine-tune the transformer with 50, 200 and 600 of our labelled reviews, chosen at random, and train the two bags of words on the same numbers. Which approach copes best with few labels?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# How many of our own labels does each approach need?
+rng = np.random.default_rng(1)
+both_text, both_y = np.concatenate([pub.text.values, X_tr]), np.concatenate([y_pub, y[tr]])
+for n in [50, 200, 600, len(tr)]:
+    pick = rng.choice(len(tr), n, replace=False)
+    ft, _ = train(pre, X_tr[pick], y[tr][pick], epochs=3, lr=3e-4, boost=30)
+    acc_t = ((p_positive(ft, X_te) > 0.5) == y[te]).mean()
+    b_both = make_pipeline(TfidfVectorizer(ngram_range=(1, 2), min_df=2), LogisticRegression(C=10, max_iter=3000))
+    b_both.fit(np.concatenate([pub.text.values, X_tr[pick]]), np.concatenate([y_pub, y[tr][pick]]))
+    b_ours = make_pipeline(TfidfVectorizer(ngram_range=(1, 2), min_df=1), LogisticRegression(C=10, max_iter=3000))
+    b_ours.fit(X_tr[pick], y[tr][pick])
+    print(f"{n:5d} of our labels: transformer {acc_t:.3f} | bag of words, both {b_both.score(X_te, y[te]):.3f}"
+          f" | bag of words, ours only {b_ours.score(X_te, y[te]):.3f}")
+```
+
+With only 50 of our labels the fine-tuned transformer is right 91.1% of the time, the bag of words with Trailhead 89.1%, and a bag of words on our 50 reviews alone 57.5%, barely above always saying positive. With all 1,192 labels the three reach 93.8%, 92.5% and 84.6%. (93.8% rather than cell 5's 94.1%: the reviews come in a different random order, which moves a couple of test reviews.) Both models that use the public reviews start high and gain a few points from our labels; the bag of words on our data alone climbs steeply and is still far behind. Most of the value is in the related data; our own labels mainly teach the local words. With a hundred labelled reviews, start from a model or data set someone else has already built.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Frozen features, or fine-tuning with and without the boost
+
+Keep the pretrained transformer fixed and train only a new logistic-regression head on its averaged hidden vectors. Then fine-tune it without the larger steps for new words (`boost=1`). Compare both with the fine-tuned model of cell 5, overall and on the slang and new-product slices.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Freeze the transformer and train only a new head, or fine-tune without the boost
+def pooled(p, texts):
+    ids, lens = encode(texts)
+    return np.concatenate([features(p, ids[c], lens[c])[0] for c in np.array_split(np.arange(len(texts)), max(1, len(texts) // 128))])
+
+head = LogisticRegression(C=1, max_iter=3000).fit(pooled(pre, X_tr), y[tr])      # frozen body, new head
+ok_frozen = head.predict(pooled(pre, X_te)) == y[te]
+no_boost, _ = train(pre, X_tr, y[tr], epochs=3, lr=3e-4, boost=1)
+ok_noboost = (p_positive(no_boost, X_te) > 0.5) == y[te]
+ok_tuned = (prob["transformer, fine-tuned"] > 0.5) == y[te]
+print(f"{'':28s} all    slang  new products")
+for name, ok in [("frozen, new head", ok_frozen), ("fine-tuned, no boost", ok_noboost), ("fine-tuned, boost 30", ok_tuned)]:
+    print(f"{name:28s} {ok.mean():.3f}  {ok[slang].mean():.3f}  {ok[new].mean():.3f}")
+```
+
+The frozen network with a new head reaches 90.2%, much like the model used as it is: a new head cannot give meaning to words whose vectors never changed, and the slang slice stays at 80.0%. Fine-tuning without the boost does little better, 91.1% with 84.4% on slang, because at a learning rate of 0.0003 the random vectors of new words barely move in three passes. With the boost, 94.1% and 94.4%. When the new data bring new words, the network must be free to learn them, and they need room to move.
+
+</details>
+</div>
+
+## Summary
+
+- **Frame the task by its use**: count unhappy reviews per product, or route them to a person. The use decides which mistakes matter.
+- **Stars are noisy labels.** Drop the uncertain middle (3 stars), remove duplicate texts, and expect a ceiling below 100%.
+- **Start with a bag of words**: TF-IDF of words and pairs with logistic regression, tuned by cross-validation inside a pipeline. Here 84.4% from 1,192 reviews in well under a second, with weights you can read.
+- **Slice the test set** with simple patterns (negation, contrast, sarcasm, slang, new products) to see where a model fails. Word counts fail where the order of words carries the meaning.
+- **A transformer classifier** is the D12 network with a new head on the pooled hidden vectors. It needs far more data than our labels; trained from scratch on them it reached only 65.7%.
+- **Pretrain, then fine-tune**: a model trained on a large related set brings that knowledge with it. Words it never saw start with random vectors, and larger steps for them let fine-tuning teach them.
+- **Compare on the same data.** Given the public reviews too, the bag of words rose from 84.4% to 92.5%, most of the first gap. The transformer stayed 1.6 points ahead, an interval from -0.5 to +3.7, and well ahead on contrast.
+- **Count the cost**: weights, training (including the offline part), time to score and file size. Choose by the use: the simple model to count, the order-aware one where the hard cases are the ones that matter.

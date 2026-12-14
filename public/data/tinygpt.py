@@ -1,5 +1,6 @@
 """The GPT of lesson D12 (Attention and transformers): forward and backward passes in NumPy.
-Parameters live in a dict p; forward(p, idx, targets, mask) returns logits and a cache, backward(p, cache) the gradients."""
+Parameters live in a dict p; forward(p, idx, targets, mask) returns logits and a cache, backward(p, cache) the gradients.
+hidden(p, idx) and backward_hidden(p, dhf, cf, caches, idx) stop at the final hidden states, for putting a new head on top (lesson X3)."""
 import numpy as np
 
 def softmax(z, axis=-1):
@@ -24,7 +25,7 @@ def init(V, T, d=32, H=2, L=2, seed=0):
                   f"W2{l}": r.normal(0, s / np.sqrt(2 * L), (4 * d, d)), f"c2{l}": np.zeros(d)})
     return p
 
-def forward(p, idx, targets=None, mask=None):
+def hidden(p, idx):                             # the transformer without its output layer: final hidden states
     B, T = idx.shape; H, L = p["H"], p["L"]; d = p["tok"].shape[1]; dh = d // H
     x = p["tok"][idx] + p["pos"][:T]; caches = []; future = np.triu(np.ones((T, T), bool), 1)
     for l in range(L):
@@ -37,7 +38,11 @@ def forward(p, idx, targets=None, mask=None):
         a = h2 @ p[f"W1{l}"] + p[f"c1{l}"]; z = np.maximum(a, 0)
         x = x + z @ p[f"W2{l}"] + p[f"c2{l}"]                                    # residual connection
         caches.append((h, c1, q, k, v, P, O, h2, c2, a, z))
-    hf, cf = ln_fwd(x, p["gf"], p["bf"]); logits = hf @ p["Wout"]
+    hf, cf = ln_fwd(x, p["gf"], p["bf"])
+    return hf, cf, caches
+
+def forward(p, idx, targets=None, mask=None):
+    B, T = idx.shape; hf, cf, caches = hidden(p, idx); logits = hf @ p["Wout"]
     if targets is None: return logits, caches
     m = np.ones((B, T)) if mask is None else mask                               # which positions count in the loss
     lp = logits - logits.max(-1, keepdims=True); lp = lp - np.log(np.exp(lp).sum(-1, keepdims=True))
@@ -50,7 +55,11 @@ def backward(p, cache):
     dlog = np.exp(lp); np.put_along_axis(dlog, targets[..., None], np.take_along_axis(dlog, targets[..., None], -1) - 1, -1)
     dlog *= (m / m.sum())[..., None]                                             # softmax minus one-hot, as in D4
     g["Wout"] = hf.reshape(-1, d).T @ dlog.reshape(-1, dlog.shape[-1])
-    dx, g["gf"], g["bf"] = ln_bwd(dlog @ p["Wout"].T, cf)
+    return backward_hidden(p, dlog @ p["Wout"].T, cf, caches, idx, g)
+
+def backward_hidden(p, dhf, cf, caches, idx, g=None):   # gradients of everything below the hidden states, given dLoss/dhf
+    B, T = idx.shape; H, L = p["H"], p["L"]; d = p["tok"].shape[1]; dh = d // H; g = {} if g is None else g
+    dx, g["gf"], g["bf"] = ln_bwd(dhf, cf)
     for l in reversed(range(L)):
         h, c1, q, k, v, P, O, h2, c2, a, z = caches[l]
         g[f"c2{l}"] = dx.reshape(-1, d).sum(0); g[f"W2{l}"] = z.reshape(-1, 4 * d).T @ dx.reshape(-1, d)
