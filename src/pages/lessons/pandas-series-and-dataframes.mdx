@@ -1,0 +1,547 @@
+---
+layout: ../../layouts/Lesson.astro
+title: pandas Series and DataFrames
+module: t5
+meta: About 60 minutes · Series and the index; DataFrames; selecting with loc and iloc; missing values and dtypes; sorting and summaries; groupby, pivot tables and crosstabs; reading files · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'NumPy arrays hold numbers by position. Real data has names: a column called price, a row for each customer, a date on every reading, and values that are missing. pandas adds those names to NumPy. A Series is an array with a label for each value, and a DataFrame is a table of Series that share their labels, so you can select, filter, combine and summarise data by what it means rather than where it sits. This lesson covers the two objects, how to select from them, how pandas handles missing values and types, and the split-apply-combine pattern behind every group summary. The project loads a real dataset, 178 wines measured in a laboratory, and answers five questions about it.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Arrays with labels
+
+<Fig name="t5-dataframe" wide caption="<b>Left:</b> a DataFrame is a set of columns, each with one dtype, sharing an index of row labels. Selecting one column gives a Series, its values plus the same index. <code>loc</code> selects by labels and <code>iloc</code> by positions. <b>Middle:</b> arithmetic between two Series matches values by label, whatever their order, and a label found in only one of them gives <code>NaN</code>. <b>Right:</b> <code>groupby</code> splits the rows into groups by a key, applies a summary to each group and combines the results into a new table, one row per group."/>
+
+Three ideas carry this lesson:
+
+1. **The index is part of the data.** Every Series and DataFrame carries labels for its rows. Selection, arithmetic and joins all match on those labels, which prevents a whole class of bugs where values from different rows are silently combined.
+2. **Select with `loc` by label and `iloc` by position.** `df.loc[rows, columns]` takes labels, lists of labels, boolean masks or label slices (which include their end); `df.iloc` takes integer positions, like NumPy. Use `loc` to change values too.
+3. **Split, apply, combine.** `df.groupby(key)` followed by a summary answers most "for each" questions: the total per branch, the mean per class, the share of each item within its group.
+
+## <span class="sec-tag">The theory</span>Series, DataFrames and what they can do
+
+### Why pandas
+
+A NumPy array is ideal for a block of numbers of one type. A real table is different. Its columns have different types (a name, a price, a date, a yes-or-no flag), its rows stand for things with identities (customers, days, wines), and some values are missing. You could keep each column in its own array and the row names in a list, and remember to keep them all in step. pandas does that bookkeeping for you, and adds the operations data analysis needs: reading files, handling missing values, grouping, reshaping and joining. Almost every machine learning project in Python starts with a pandas DataFrame, and scikit-learn accepts one directly.
+
+### The Series
+
+A **Series** is a one-dimensional array of values together with an **index**, one label per value. The values live in a NumPy array (`s.values` or `s.to_numpy()`), so everything from lessons T2 and T3 applies: arithmetic, comparisons and ufuncs work on every value at once. The index adds three things.
+
+- **Lookup by label.** `s["Dhaka"]` finds a value by name. `s.iloc[0]` finds it by position. Use `iloc` whenever you mean a position: with an index of integers, `s[0]` is ambiguous, and pandas reads it as a label.
+- **Alignment.** When two Series are combined, pandas matches values by label, not by position. A label present in only one of them gives `NaN` in the result. This is usually what you want, because values about Dhaka should only meet other values about Dhaka, and the `NaN`s show at once when labels fail to match.
+- **A name for the result.** Summaries keep labels: `value_counts()` returns a Series indexed by the values counted, and `describe()` returns one indexed by statistic.
+
+### The DataFrame
+
+A **DataFrame** is a table: a dictionary of Series, one per column, all sharing one row index. Each column has a single dtype, but different columns can have different ones. The main attributes are `df.shape` (rows, columns), `df.columns`, `df.index` and `df.dtypes`. `df.head()` shows the first rows and `df.info()` lists every column with its type and count of non-missing values.
+
+Square brackets on a DataFrame select **columns**: `df["price"]` gives a Series, `df[["price", "qty"]]` gives a DataFrame. The one exception is a boolean mask, which selects rows: `df[df["price"] > 100]`. Assigning to a new name creates a column, computed for every row at once: `df["revenue"] = df["price"] * df["qty"]`. `set_index("city")` makes a column the row labels and `reset_index()` turns them back into a column.
+
+### Selecting: loc and iloc
+
+Every selection names rows and columns, in that order:
+
+| Form | Selects by | Example | Notes |
+|---|---|---|---|
+| `df.loc[r, c]` | labels | `df.loc["Khulna", "age"]` | slices include the end label: `df.loc["a":"c"]` |
+| `df.iloc[r, c]` | positions | `df.iloc[0:2, [0, 1]]` | slices exclude the end, as in Python |
+| `df.loc[mask, c]` | a boolean Series | `df.loc[df["age"] > 100, "city"]` | the standard way to filter and to change values |
+| `df.at[r, c]`, `df.iat[i, j]` | one value | `df.at["Sylhet", "age"]` | faster for a single cell |
+| `df.query("...")` | an expression | `df.query("coastal and age < 200")` | column names used as variables |
+
+Conditions are combined with `&` (and), `|` (or) and `~` (not), each condition in parentheses, because Python's `and` and `or` cannot work element by element. Helpful tests include `isin([...])`, `between(a, b)` and, for text, `str.contains(...)`.
+
+<Callout kind="warn" title="Change values with one .loc, not two steps">
+`df[df["age"] > 100]["population"] = 0` looks reasonable but may change nothing: the first step can return a copy, and the second step changes the copy. pandas warns about this with a `SettingWithCopyWarning`, and in pandas 3 such chained assignment never changes the original. Name the rows and the column in one step instead: `df.loc[df["age"] > 100, "population"] = 0`. When you do want an independent piece of a table to change freely, take it with `.copy()`.
+</Callout>
+
+### Missing values and dtypes
+
+pandas marks a missing value as `NaN` in float columns, `NaT` in date columns and `None` or `pd.NA` elsewhere; `isna()` finds all of them. Summaries skip missing values by default: `mean()` averages the values that are present, and `count()` counts them. You then choose what to do: `dropna()` removes rows or columns with missing values, and `fillna(value)` replaces them, for example with the column mean. Choosing well is a modelling decision, which lesson L7 returns to.
+
+Each column's **dtype** decides what it can do and how much memory it takes:
+
+| dtype | Holds | Notes |
+|---|---|---|
+| `int64`, `float64` | numbers | a missing value turns an integer column into `float64` |
+| `Int64`, `Float64` (capitalised) | numbers with `pd.NA` | nullable: whole numbers stay whole |
+| `bool` | `True` and `False` | `boolean` is the nullable version |
+| `object` | any Python objects, usually text | flexible but slow and memory-hungry |
+| `string` | text only | a dedicated text type, and the default for text in pandas 3 |
+| `category` | a few repeated values | stored as small integer codes; can be ordered |
+| `datetime64[ns]` | dates and times | with the `.dt` accessor for parts of dates |
+
+`astype` converts a column, and `pd.to_numeric(s, errors="coerce")` converts text to numbers, turning anything unreadable into `NaN` instead of failing. A column of numbers that comes in as `object` is a warning sign: some values contain something that is not a number, such as a comma or a word.
+
+### Sorting, summaries and window calculations
+
+`sort_values(["a", "b"], ascending=[True, False])` sorts by several columns; `nlargest(k, col)` takes the top rows directly; `rank()` gives each value's position, with a choice of how to treat ties. Reductions work along columns by default: `df.mean()` gives one mean per column, `df.mean(axis=1)` one per row. `idxmax()` returns the *label* of the largest value. Operations that look along a column keep the shape: `cumsum()` for running totals, `diff()` and `pct_change()` for changes, `shift()` to compare with the previous row, and `rolling(k).mean()` for moving averages, where the first `k - 1` values are `NaN` because their windows are incomplete. `corr()` gives correlations between columns.
+
+### Grouping: split, apply, combine
+
+Most questions about data contain the words "for each": total revenue for each branch, average alcohol for each cultivar. `groupby` answers them in three steps. It **splits** the rows into groups by the values of one or more key columns, **applies** a calculation to each group and **combines** the results.
+
+| Method | Returns | Example |
+|---|---|---|
+| `.sum()`, `.mean()`, `.size()` | one row per group | `df.groupby("branch")["revenue"].sum()` |
+| `.agg(name=(column, function))` | several named summaries per group | `.agg(cups=("cups", "sum"), orders=("cups", "size"))` |
+| `.transform(function)` | one value per *original* row | each order's share of its branch's revenue |
+| `.filter(function)` | the rows of the groups that pass | keep only branches with more than 10 orders |
+
+Two shortcuts cover the common two-way summaries. `pivot_table(index=..., columns=..., values=..., aggfunc=...)` spreads one key across the rows and another across the columns, with `margins=True` adding totals. `pd.crosstab(a, b)` counts combinations, and `normalize="index"` turns each row into shares. When the key is a categorical column, pass `observed=True` so that only the categories present appear.
+
+### Reading and writing files
+
+`pd.read_csv` reads a comma-separated file from a path, a web address or any file-like object, and its arguments fix most problems at load time: `parse_dates` for date columns, `dtype` to set column types, `na_values` for codes such as `-999` that mean "missing", `index_col` to use a column as the index, and `usecols` to load only some columns. The same family reads Excel (`read_excel`), JSON (`read_json`), SQL queries (`read_sql`) and Parquet (`read_parquet`), a fast column-based format for large data. The matching `to_csv`, `to_parquet` and similar methods write a DataFrame back out; `index=False` leaves out the row labels when they are just 0, 1, 2 and so on.
+
+Text columns have a `.str` accessor with vectorised string methods, such as `str.lower()`, `str.strip()`, `str.contains()` and `str.replace()`, and date columns a `.dt` accessor, with `dt.year`, `dt.month` and `dt.day_name()`. Lesson T6 uses both to clean a messy file.
+
+<Callout kind="core" title="Under the hood: blocks, indexes and Arrow">
+A DataFrame stores its data column by column. Internally a **BlockManager** keeps the columns of the same dtype together in 2-D NumPy arrays, called blocks, so a table of ten float columns and two text columns is two blocks. That is why operations on a single column or on all numeric columns are fast, and why adding columns one by one in a loop is slow: each addition may reorganise the blocks. Build the columns first and create the DataFrame once.
+
+The **index** is more than a list of names. It is backed by a hash table, so looking up a label takes about the same time however long the index is, and alignment is a fast join on labels. Sorted indexes also allow the label slices that `loc` supports.
+
+Text has historically been stored as an `object` array of pointers to separate Python strings, which is slow and uses a lot of memory. Newer versions of pandas can store data in **Apache Arrow** format instead, a column layout shared with other tools such as Polars, DuckDB and Spark, and pandas 3 gives text its own string type by default, stored in Arrow format when the pyarrow package is installed. A `category` column stores each distinct value once and keeps a small integer code per row, which is why it saves so much memory on columns with few distinct values.
+</Callout>
+
+<Callout kind="tip" title="Look before you analyse">
+Every time you load data, run the same four checks: `df.shape`, `df.dtypes`, `df.isna().sum()` and `df.head()`, and add `df.duplicated().sum()` and `value_counts()` on text columns. They take seconds and catch most problems with a file, such as numbers read as text, unexpected missing values and inconsistent spellings, before they turn into wrong answers.
+</Callout>
+
+## <span class="sec-tag">The code</span>From one column to five answers
+
+The first cells build Series and DataFrames by hand, small enough to check every number. The figures for cities are made up for practice, not official data. Then come selecting, missing values, sorting, grouping and reading files, including a first look at the café sales file from lesson T1. The project uses a real dataset that ships with scikit-learn, chemical measurements of 178 Italian wines from three cultivars.
+
+<Run title="1. The Series">
+
+```python
+import pandas as pd
+import numpy as np
+
+# A Series is a column of values with a label for each one (made-up rainfall figures)
+rain = pd.Series([350.0, 280.0, 120.0, 410.0], index=["Dhaka", "Sylhet", "Rajshahi", "Chattogram"], name="rain_mm")
+print(rain)
+print("\nvalues (a NumPy array):", rain.values, "| index:", list(rain.index), "| dtype:", rain.dtype)
+
+print("\nby label, rain['Sylhet']:      ", rain["Sylhet"])
+print("by position, rain.iloc[0]:     ", rain.iloc[0])
+print("several labels:", rain[["Dhaka", "Rajshahi"]].tolist())
+print("a mask, rain > 300:", rain[rain > 300].index.tolist())
+print("arithmetic on every value, in cm:", (rain / 10).tolist())
+
+# Arithmetic lines up labels, not positions
+june = pd.Series({"Sylhet": 820.0, "Dhaka": 330.0, "Khulna": 290.0})
+print("\nrain + june, aligned by city:")
+print(rain + june)
+
+colours = pd.Series(["red", "blue", "red", "green", "red", "blue"])
+print("\nvalue_counts:")
+print(colours.value_counts())
+print("\nsummary of rain:")
+print(rain.describe().round(1))
+```
+
+</Run>
+
+A Series pairs values with labels. Printed, it shows the index on the left, the values on the right, and its name and dtype underneath. The values themselves are a NumPy array, so arithmetic such as dividing by 10 works on all of them at once.
+
+Square brackets with a label find a value by name, and `iloc` by position. A list of labels picks several values, and a boolean mask keeps the values where it is `True`; the result is still a Series, so the city names come along with the values.
+
+The sum `rain + june` shows alignment. The two Series list their cities in different orders and do not even contain the same cities, but pandas matched Dhaka with Dhaka and Sylhet with Sylhet before adding. Chattogram and Rajshahi appear only in `rain`, and Khulna only in `june`, so their totals are `NaN`: pandas cannot add a value to one that is not there, and it says so instead of guessing. The result's index is the union of the two, sorted.
+
+`value_counts` counts each distinct value, most common first, and returns a Series indexed by the values. `describe` gives the standard summary: the count of non-missing values, the mean, the standard deviation, the minimum, the quartiles and the maximum.
+
+<Run title="2. The DataFrame">
+
+```python
+# A DataFrame is a table: columns are Series that share one index
+cities = pd.DataFrame({
+    "city":       ["Dhaka", "Chattogram", "Khulna", "Rajshahi", "Sylhet", "Barishal"],
+    "division":   ["Dhaka", "Chattogram", "Khulna", "Rajshahi", "Sylhet", "Barishal"],
+    "population": [10.3, 3.2, 0.7, 0.6, 0.5, 0.4],          # millions; made-up practice figures
+    "coastal":    [False, True, True, False, False, True],
+    "founded":    [1608, 1340, 1884, 1876, 1878, 1876],     # made up too, not historical dates
+})
+print(cities)
+print("\nshape:", cities.shape, "| columns:", list(cities.columns))
+print(cities.dtypes)
+
+print("\none column is a Series:", type(cities["population"]).__name__,
+      "| a list of columns is a DataFrame:", type(cities[["city", "population"]]).__name__)
+
+cities["age"] = 2024 - cities["founded"]                    # a new column, computed for every row
+cities = cities.drop(columns="division").set_index("city")   # the names become the row labels
+print("\nafter adding 'age' and setting the index:")
+print(cities.head(3))
+```
+
+</Run>
+
+A dictionary of equal-length lists becomes a DataFrame, one column per key. pandas gives the rows the default index 0 to 5 and infers a dtype for each column: text becomes `object`, decimals `float64`, `True`/`False` `bool` and whole numbers `int64`. The numbers are made-up practice figures, not official statistics.
+
+Selecting one column with a string gives a Series; selecting with a list of strings gives a DataFrame, even a list of one. That difference decides which methods are available, so it is worth checking with `type` when a result is surprising.
+
+`cities["age"] = 2024 - cities["founded"]` computes a new column for every row in one line. The last step chains two methods: `drop` removes a column we no longer need, and `set_index("city")` moves the city names out of the data and into the row labels. From now on a row can be found by its city name.
+
+<Run title="3. Selecting with loc and iloc">
+
+```python
+print(cities.loc["Khulna"])                                       # one row by label: a Series
+print("\nloc, labels and an inclusive slice:")
+print(cities.loc["Chattogram":"Rajshahi", ["population", "age"]])
+print("\niloc, positions and an exclusive slice:")
+print(cities.iloc[0:2, [0, 1]])
+print("\none value: loc['Sylhet', 'founded'] =", cities.loc["Sylhet", "founded"], "| iat[0, 0] =", cities.iat[0, 0])
+
+big_coastal = cities[(cities["population"] > 1) & cities["coastal"]]
+print("\ncoastal cities over a million:", big_coastal.index.tolist())
+print("founded in the 1800s (between):", cities.index[cities["founded"].between(1800, 1899)].tolist())
+print("query, the same filter as text:", cities.query("coastal and age < 200").index.tolist())
+print("isin:", cities[cities.index.isin(["Dhaka", "Sylhet", "Comilla"])].index.tolist())
+
+# To change values, select rows and column together with .loc
+cities.loc[cities["coastal"], "population"] *= 1.02
+print("\ncoastal populations after 2% growth:", cities.loc[cities["coastal"], "population"].round(3).tolist())
+```
+
+</Run>
+
+`loc` with one label returns that row as a Series, with the column names as its index. Its dtype is `object` because the row mixes a float, a bool and integers, and a Series has one dtype: another reason to keep work column-wise where possible.
+
+The two slices show the main difference between the selectors. `loc["Chattogram":"Rajshahi"]` uses labels and *includes* Rajshahi, the end label, because with labels there is no natural "one past the end". `iloc[0:2]` uses positions and, like all Python slicing, *excludes* position 2. Both take a second argument for the columns.
+
+Filters combine conditions with `&`, each condition in parentheses; here the `coastal` column is already boolean, so it needs no comparison. `between` includes both ends, `query` writes the same kind of filter as a string in which column names are variables, and `isin` tests membership, quietly ignoring Comilla, which is not in the table.
+
+The last lines change values safely: one `.loc` call names the rows (a mask) and the column, and `*=` multiplies just those cells. Only the three coastal populations change.
+
+<Run title="4. Missing values and dtypes">
+
+```python
+readings = pd.DataFrame({
+    "station": ["A", "B", "C", "D", "E"],
+    "temp_c":  [31.5, np.nan, 29.0, 33.1, np.nan],
+    "count":   [12, 7, None, 4, 9],
+    "level":   ["low", "high", "low", "medium", "low"],
+})
+print(readings)
+print("\ndtypes:", dict(readings.dtypes.astype(str)))
+print("missing per column:", readings.isna().sum().to_dict())
+
+print("\nmean ignores NaN:", readings["temp_c"].mean(), "| count of non-missing:", readings["temp_c"].count())
+print("fill with the mean:", readings["temp_c"].fillna(readings["temp_c"].mean()).round(2).tolist())
+print("drop rows with any NaN:", readings.dropna().station.tolist())
+
+counts = readings["count"].astype("Int64")             # nullable integers keep whole numbers
+print("\n'count' as float64:", readings["count"].tolist(), "-> as Int64:", counts.tolist())
+
+levels = readings["level"].astype(pd.CategoricalDtype(["low", "medium", "high"], ordered=True))
+print("category codes:", levels.cat.codes.tolist(), "| sorted by meaning:", levels.sort_values().tolist())
+print("levels above 'low':", readings.loc[levels > "low", "station"].tolist())
+
+messy = pd.Series(["12", "7.5", "n/a", "3,200", ""])
+print("\npd.to_numeric(errors='coerce'):", pd.to_numeric(messy, errors="coerce").tolist())
+big = pd.Series(["low", "medium", "high"] * 10_000)
+print("as category the column uses less memory:", big.astype("category").memory_usage(deep=True) < big.memory_usage(deep=True))
+```
+
+</Run>
+
+The table has gaps. `NaN` marks a missing number, and the `None` in the `count` column becomes `NaN` too. Because `NaN` is a floating-point value, a column of whole numbers with one gap is stored as `float64`. `isna().sum()` counts the gaps in each column: `True` counts as 1.
+
+Summaries skip missing values, so the mean temperature, 31.2, is the mean of the three readings present, and `count` says how many there were. `fillna` replaces the gaps with that mean; `dropna` keeps only complete rows, which here leaves just two of five stations. Neither is right in general: filling hides that a value was missing, and dropping throws away the rest of the row.
+
+`astype("Int64")`, with a capital I, converts to a nullable integer type, which keeps whole numbers whole and shows the gap as `<NA>`. Converting `level` to an ordered category gives the text values a meaning: the codes follow the order low, medium, high, sorting uses that order instead of the alphabet, and comparisons such as `> "low"` work.
+
+`pd.to_numeric` with `errors="coerce"` converts what it can and turns the rest into `NaN`: "n/a" and the empty string, but also "3,200", which a person would read as a number. That is why converting blindly can lose data, and why lesson T6 cleans such values first. Finally, the same text stored as a category takes far less memory, because each of the three words is stored once.
+
+<Run title="5. Sorting, ranking and summaries">
+
+```python
+cities = cities.reset_index()
+print(cities.sort_values(["coastal", "population"], ascending=[True, False])[["city", "coastal", "population"]])
+print("\ntwo largest by population:", cities.nlargest(2, "population")["city"].tolist())
+print("rank of each by age (1 = oldest):", cities.set_index("city")["age"].rank(ascending=False, method="min").astype(int).to_dict())
+
+print("\ncolumn means:", cities[["population", "age"]].mean().round(2).to_dict())
+print("oldest city:", cities.loc[cities["age"].idxmax(), "city"])
+
+sales = pd.Series([100, 120, 90, 150, 165], index=["Jan", "Feb", "Mar", "Apr", "May"])
+summary = pd.DataFrame({"sales": sales, "running total": sales.cumsum(),
+                        "change %": (sales.pct_change() * 100).round(1),
+                        "3-month mean": sales.rolling(3).mean().round(1)})
+print("\n", summary, sep="")
+print("\ncorrelation of population and age:", round(cities["population"].corr(cities["age"]), 3))
+```
+
+</Run>
+
+`sort_values` with two columns sorts by the first, then by the second within ties: inland cities first (`False` sorts before `True`), each group from largest to smallest population. The original row numbers stay attached to the rows, which shows how far each one moved. `nlargest` gets the top rows without sorting the whole table.
+
+`rank` gives each city its position by age. Rajshahi and Barishal share the same year, and `method="min"` gives tied values the lower rank, 3, so the next rank is 5; the default would give both 3.5. `mean` reduces each column to one number, and `idxmax` returns the row label of the largest value rather than the value itself, which `loc` then uses to fetch the city's name.
+
+The small sales table shows calculations that look along a column. `cumsum` gives a running total; `pct_change` compares each month with the one before, so January has no change; `rolling(3).mean()` averages each three-month window, so the first two months are `NaN` because their windows are incomplete. Putting several Series with the same index into a dictionary makes them the columns of one table, aligned by month. The last line is a correlation between two columns; with six made-up cities it means little.
+
+<Run title="6. groupby, pivot tables and crosstabs">
+
+```python
+orders = pd.DataFrame({
+    "branch":  ["North", "South", "North", "East", "South", "North", "East", "South"],
+    "item":    ["tea", "coffee", "coffee", "tea", "tea", "tea", "coffee", "coffee"],
+    "cups":    [30, 45, 25, 20, 35, 40, 15, 50],
+    "price":   [40, 120, 120, 40, 40, 40, 120, 120],
+})
+orders["revenue"] = orders["cups"] * orders["price"]
+
+print("total revenue per branch:")
+print(orders.groupby("branch")["revenue"].sum())
+print("\nseveral summaries at once:")
+print(orders.groupby("branch").agg(orders=("cups", "size"), cups=("cups", "sum"), mean_cups=("cups", "mean"), revenue=("revenue", "sum")))
+
+orders["share_of_branch"] = (orders["revenue"] / orders.groupby("branch")["revenue"].transform("sum")).round(3)
+print("\ntransform keeps one value per row:")
+print(orders[["branch", "item", "revenue", "share_of_branch"]])
+
+print("\npivot table of cups, branch by item:")
+print(orders.pivot_table(index="branch", columns="item", values="cups", aggfunc="sum", fill_value=0, margins=True))
+print("\ncrosstab, share of each branch's orders by item:")
+print(pd.crosstab(orders["branch"], orders["item"], normalize="index").round(2))
+```
+
+</Run>
+
+Each order has a branch, an item, a number of cups and a price, and revenue is added as a column. `groupby("branch")["revenue"].sum()` is the whole split-apply-combine pattern in one line: the eight rows are split into three branches, each group's revenue is summed, and the three totals come back as a Series indexed by branch, sorted by name.
+
+`agg` computes several summaries in one pass and names them: the number of orders, total cups, mean cups and total revenue per branch. Each summary is written as a pair, the column and the function.
+
+`transform("sum")` is different. It computes each branch's total but returns it once per *original* row, in the original order, so it can be used directly in arithmetic with the rows. Dividing each order's revenue by its branch total gives its share, and the shares within each branch add up to 1.
+
+`pivot_table` spreads one key down the rows and another across the columns: branches by items, with the sum of cups in each cell, 0 where a combination never happened, and totals in the `All` row and column. `crosstab` counts combinations, and `normalize="index"` divides each row by its total, so every row shows how that branch's orders split between tea and coffee.
+
+<Run title="7. Reading and writing files">
+
+```python
+import io
+from pyodide.http import open_url
+
+text = """date,city,temp_c,status
+2024-06-01,Dhaka,31.2,ok
+2024-06-02,Dhaka,-999,ok
+2024-06-03,Dhaka,32.8,missing
+2024-06-01,Sylhet,29.4,ok
+"""
+df = pd.read_csv(io.StringIO(text), parse_dates=["date"], na_values={"temp_c": [-999]}, dtype={"city": "category"})
+print(df)
+print("dtypes:", dict(df.dtypes.astype(str)))
+print("day names:", df["date"].dt.day_name().tolist(), "| upper-case cities:", df["city"].str.upper().tolist())
+
+out = df.to_csv(index=False)
+print("\nback to CSV text, first line:", out.splitlines()[0])
+
+# The café sales file from lesson T1
+cafe = pd.read_csv(open_url("../../data/cafe-sales.csv"))
+print("\ncafé sales:", cafe.shape, "|", dict(cafe.dtypes.astype(str)))
+print("rows with a missing value:", int(cafe.isna().any(axis=1).sum()), "| exact duplicate rows:", int(cafe.duplicated().sum()))
+print("branch spellings:", cafe["branch"].value_counts().to_dict())
+print("revenue is text, because some values look like:", cafe.loc[cafe["revenue_tk"].str.contains(",", na=False), "revenue_tk"].head(2).tolist())
+```
+
+</Run>
+
+`read_csv` can read from any file-like object, so `io.StringIO` lets us try it on a small piece of text. Three arguments fix the data as it loads: `parse_dates` makes the dates real dates, `na_values` says that `-999` is this file's code for a missing temperature, and `dtype` makes the city a category. The result has the right types at once, and the `.dt` and `.str` accessors work on whole columns. `to_csv` turns a table back into text; given a file name, it writes the file.
+
+The café sales file from lesson T1 shows what real files look like. It loads without error, but the checks from the tip above find problems at once. The dates are plain text, since no `parse_dates` was given, revenue is text because some values contain thousands separators, twelve rows have a missing value, six rows are exact duplicates, and the branch names are spelled six ways for two branches. None of this stops pandas from computing nonsense: a mean revenue cannot even be calculated on text, and a count per branch would show six branches. Lesson T6 cleans this file properly.
+
+<Run title="8. Project: five questions about real wines">
+
+```python
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_wine
+
+bunch = load_wine(as_frame=True)
+wine = bunch.frame.rename(columns={"target": "cultivar", "od280/od315_of_diluted_wines": "od280"})
+wine["cultivar"] = wine["cultivar"].map({0: "A", 1: "B", 2: "C"}).astype("category")
+print("the wine data:", wine.shape, "| measurements:", wine.shape[1] - 1, "| missing values:", int(wine.isna().sum().sum()))
+
+# Q1: how many wines of each cultivar?
+print("\nQ1 wines per cultivar:", wine["cultivar"].value_counts().sort_index().to_dict())
+
+# Q2: which cultivar is strongest, and by how much?
+alcohol = wine.groupby("cultivar", observed=True)["alcohol"].agg(["mean", "std", "min", "max"]).round(2)
+print("\nQ2 alcohol (% by volume) per cultivar:")
+print(alcohol)
+
+# Q3: which measurement best separates the cultivars?
+features = wine.columns.drop("cultivar")
+group_means = wine.groupby("cultivar", observed=True)[features].transform("mean")
+between = ((group_means - wine[features].mean()) ** 2).sum()
+within = ((wine[features] - group_means) ** 2).sum()
+separation = (between / within).sort_values(ascending=False)
+print("\nQ3 between-group / within-group spread, top 4:")
+print(separation.head(4).round(2))
+
+# Q4: which two measurements move together most?
+corr = wine[features].corr()
+pairs = corr.where(np.triu(np.ones(corr.shape, dtype=bool), k=1)).stack()
+top = pairs.abs().sort_values(ascending=False).head(3)
+print("\nQ4 strongest correlations:")
+for (a, b), r in top.items():
+    print(f"  {a} and {b}: {corr.loc[a, b]:+.2f}")
+
+# Q5: do deeply coloured wines come mostly from one cultivar?
+wine["colour_band"] = pd.qcut(wine["color_intensity"], 3, labels=["light", "medium", "deep"])
+print("\nQ5 cultivar share within each colour band:")
+print(pd.crosstab(wine["colour_band"], wine["cultivar"], normalize="index").round(2))
+
+fig, axes = plt.subplots(1, 3, figsize=(15, 4.2))
+groups = [g["alcohol"].values for _, g in wine.groupby("cultivar", observed=True)]
+axes[0].boxplot(groups)
+axes[0].set_xticks([1, 2, 3], ["A", "B", "C"])
+axes[0].set_title("alcohol by cultivar"); axes[0].set_ylabel("% by volume")
+best1, best2 = separation.index[:2]
+for name, g in wine.groupby("cultivar", observed=True):
+    axes[1].scatter(g[best1], g[best2], s=18, alpha=0.75, label=name)
+axes[1].set_xlabel(best1); axes[1].set_ylabel(best2); axes[1].legend(title="cultivar")
+axes[1].set_title("the two best separating measurements")
+im = axes[2].imshow(corr, cmap="RdBu_r", vmin=-1, vmax=1)
+axes[2].set_xticks(range(len(features))); axes[2].set_xticklabels(features, rotation=90, fontsize=7)
+axes[2].set_yticks(range(len(features))); axes[2].set_yticklabels(features, fontsize=7)
+axes[2].set_title("correlations"); fig.colorbar(im, ax=axes[2], shrink=0.8)
+fig.tight_layout()
+plt.show()
+```
+
+</Run>
+
+The wine data is a real dataset: chemical analyses of 178 wines grown in one region of Italy from three cultivars, or grape varieties, published by the UCI Machine Learning Repository and bundled with scikit-learn. `load_wine(as_frame=True)` returns it as a DataFrame with 13 measurements and a `target` column, which we rename to `cultivar` and relabel A, B and C. There are no missing values.
+
+**Q1.** `value_counts` gives 59, 71 and 48 wines: unequal, but each class is well represented.
+
+**Q2.** Grouping by cultivar and aggregating alcohol shows that cultivar A is strongest, at 13.74% on average, about 1.5 percentage points more than B, with C in between. The standard deviations, about half a point, are much smaller than the gap between A and B, so the difference is not just noise; the ranges still overlap, so alcohol alone cannot identify a wine.
+
+**Q3.** For each measurement, the cell compares how far the cultivar means lie from the overall mean (the spread between groups) with how much wines vary within their own cultivar. A large ratio means the measurement separates the cultivars well. `transform("mean")` puts each wine's cultivar mean on its own row, which makes both sums one line each. Flavanoids, proline and the od280 ratio come out on top, and the scatter plot of the top two shows three clear clusters. This ratio is the idea behind the F-test and behind linear discriminant analysis.
+
+**Q4.** `corr` gives a 13 × 13 table of correlations. Keeping only the part above the diagonal with `where` and `np.triu`, so each pair appears once, then `stack` turns it into a Series indexed by pairs, ready to sort. Total phenols and flavanoids are the most strongly correlated, at +0.86, which makes chemical sense: flavanoids are a kind of phenol. The heatmap shows the whole pattern.
+
+**Q5.** `pd.qcut` splits colour intensity into three bands with equal numbers of wines, and a normalised crosstab shows the cultivar mix in each band. 95% of the light wines are cultivar B, while deeply coloured wines are split between A and C. Colour alone would recognise B well but not tell A from C, which is why classifiers combine measurements; lessons L4 and L10 build classifiers on this kind of data.
+## Check yourself
+
+<div class="quiz" data-q="pandasBasics"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Combine two months of rainfall
+
+You have made-up rainfall totals for May in four cities and for June in three, and the two lists only partly overlap. Add them with `+` and with `.add(..., fill_value=0)`, list the cities found in only one month, and build a report with one row for each of six cities, including one with no readings at all, and a total column that stays missing when both months are missing.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import pandas as pd
+
+
+rain = pd.Series({"Dhaka": 350.0, "Sylhet": 280.0, "Rajshahi": 120.0, "Chattogram": 410.0})
+june = pd.Series({"Sylhet": 820.0, "Dhaka": 330.0, "Khulna": 290.0})
+
+print("plain +:          ", (rain + june).to_dict())
+print("add, fill_value=0:", rain.add(june, fill_value=0).to_dict())
+
+only_rain = rain.index.difference(june.index)
+only_june = june.index.difference(rain.index)
+print("only in rain:", list(only_rain), "| only in june:", list(only_june))
+
+cities = ["Dhaka", "Chattogram", "Khulna", "Rajshahi", "Sylhet", "Barishal"]
+report = pd.DataFrame({"may": rain, "june": june}).reindex(cities)
+report["total"] = report.sum(axis=1, min_count=1)
+print(report)
+```
+
+Plain `+` matches the two Series by city name, so Dhaka and Sylhet add up correctly even though they are in a different order, and the three cities found in only one Series get `NaN`. That is pandas saying "I cannot add a value to nothing", and it is usually what you want, because it makes the gap visible. `add` with `fill_value=0` treats a missing city as 0 instead, which suits totals of rainfall but would be wrong for, say, an average. `index.difference` lists the labels in one index and not the other, the quickest way to see why values went missing. `reindex` puts the rows in the order you give and adds a row of `NaN` for Barishal, which neither month mentions. The `sum` of a row skips `NaN` by default, so a row of nothing but `NaN` would sum to 0; `min_count=1` says at least one real value is needed, so Barishal's total stays missing rather than claiming that no rain fell.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Find the most unusual wines for their cultivar
+
+A wine with a lot of proline is not unusual if all wines of its cultivar have a lot. Standardise four measurements *within each cultivar*, so that every value becomes "standard deviations from its own cultivar's mean", check that each group now has mean 0 and standard deviation 1, and find the three wines that sit furthest from their cultivar on any measurement.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from sklearn.datasets import load_wine
+
+wine = load_wine(as_frame=True).frame.rename(columns={"target": "cultivar"})
+wine["cultivar"] = wine["cultivar"].map({0: "A", 1: "B", 2: "C"})
+cols = ["alcohol", "flavanoids", "proline", "color_intensity"]
+
+g = wine.groupby("cultivar")[cols]
+z = (wine[cols] - g.transform("mean")) / g.transform("std")
+print("within each cultivar, z-scores have mean 0 and std 1:")
+print(z.groupby(wine["cultivar"]).agg(["mean", "std"]).round(2).iloc[:, :4] + 0.0)   # + 0.0 turns -0.0 into 0.0
+
+wine["most_unusual"] = z.abs().max(axis=1)
+odd = wine.nlargest(3, "most_unusual")
+print("\nthe three most unusual wines for their cultivar:")
+for i, row in odd.iterrows():
+    col = z.loc[i].abs().idxmax()
+    print(f"  wine {i} (cultivar {row['cultivar']}): {col} = {row[col]}, {z.loc[i, col]:+.1f} standard deviations from its cultivar")
+```
+
+`transform("mean")` returns each wine's own cultivar mean, repeated on every row in the original order, so the subtraction and division line up row by row with no loop and no merge. Grouping the result again confirms the standardisation: mean 0 and standard deviation 1 inside every cultivar. Rounding can leave a tiny negative mean printed as `-0.0`, and adding `0.0` turns it into a plain 0. `abs().max(axis=1)` gives each wine's largest distance on any of the four measurements, `nlargest` picks the three most extreme, and `idxmax` on that wine's row of z-scores names the measurement responsible. All three come from cultivar B, the largest and most varied group: wine 121 has more than four standard deviations more flavanoids than a typical B wine. Points like these are worth checking before modelling, since they may be measurement errors or simply rare wines. This within-group standardisation is the same as the one in lesson L7, but done per group.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>A classifier from group means
+
+Standardise flavanoids, proline and od280, take the mean of each cultivar as its centre, and label every wine with the cultivar whose centre is nearest. Compute all 178 × 3 distances at once with broadcasting, then report the accuracy and a crosstab of true against predicted cultivar.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.datasets import load_wine
+
+wine = load_wine(as_frame=True).frame.rename(
+    columns={"target": "cultivar", "od280/od315_of_diluted_wines": "od280"})
+wine["cultivar"] = wine["cultivar"].map({0: "A", 1: "B", 2: "C"})
+cols = ["flavanoids", "proline", "od280"]
+
+X = (wine[cols] - wine[cols].mean()) / wine[cols].std()      # put the three on one scale
+centres = X.groupby(wine["cultivar"]).mean()                    # one row per cultivar
+print("cultivar centres (standardised):")
+print(centres.round(2))
+
+d = ((X.values[:, None, :] - centres.values[None, :, :]) ** 2).sum(axis=2)   # (178, 3) squared distances
+wine["predicted"] = centres.index[d.argmin(axis=1)]
+accuracy = (wine["predicted"] == wine["cultivar"]).mean()
+print(f"\naccuracy of the nearest-centre rule: {accuracy:.3f}")
+print(pd.crosstab(wine["cultivar"], wine["predicted"], rownames=["true"], colnames=["predicted"]))
+```
+
+The three measurements were the ones that separated the cultivars best in the project, and standardising them first stops proline, which runs into the hundreds, from swamping the other two. `groupby(...).mean()` gives a 3 × 3 table of centres: cultivar A is high on all three, C is low on flavanoids and od280, and B sits low on proline. Adding axes turns `X` into shape `(178, 1, 3)` and the centres into `(1, 3, 3)`, so the difference broadcasts to `(178, 3, 3)`; summing the squares over the last axis gives each wine's squared distance to each centre, and `argmin` picks the nearest. Indexing `centres.index` with those positions turns them back into letters. The rule gets about 91% right. The crosstab shows where it fails: it never confuses A with C, but nine B wines look like C and five like A, which matches the scatter plot in the project, where the B wines are the most spread out and overlap both other cultivars. This is a real classifier, called the nearest centroid rule. It is close to the linear discriminant classifier, and the k-nearest-neighbours lesson (L8) builds on the same idea of distances to labelled points. Measuring its accuracy on the same wines it learned from flatters it; lesson L5 shows how to test it fairly.
+
+</details>
+</div>
+
+## Summary
+
+- **Series and DataFrame:** a Series is a 1-D array with an index of labels; a DataFrame is a table of columns, each a Series with one dtype, sharing one index. Arithmetic matches values by label, and labels found on only one side give `NaN`.
+- **Selecting:** `df["col"]` gives a column, `df.loc[rows, cols]` selects by label (slices include the end) and `df.iloc` by position (slices exclude the end). Filter with boolean masks combined by `&`, `|` and `~`, each condition in parentheses, or with `query`, `between` and `isin`.
+- **Changing values:** assign through `df.loc[mask, "col"] = value` in one step, never through a chained selection such as `df[mask]["col"] = value`.
+- **Missing values and dtypes:** `isna().sum()` counts gaps; `fillna` and `dropna` deal with them. A whole-number column with a gap becomes `float64` unless you use `Int64`. Use `to_numeric(errors="coerce")` for numbers stored as text, and `category` for text with few distinct values.
+- **Summaries:** `describe`, `value_counts`, `sort_values`, `nlargest`, `rank`, `corr`, and the running methods `cumsum`, `pct_change` and `rolling`.
+- **Split-apply-combine:** `groupby` with `agg` gives one row per group, `transform` one value per original row, and `filter` the groups that pass a test. `pivot_table` and `crosstab` give two-way tables.
+- **Files:** `read_csv` with `parse_dates`, `dtype`, `na_values` and `usecols` fixes most problems at load time. After loading, always check `shape`, `dtypes`, `isna().sum()`, `head()` and duplicates.

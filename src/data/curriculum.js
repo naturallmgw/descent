@@ -39,7 +39,7 @@ export const T = [
 ['t2','NumPy arrays','b','The ndarray; dtype and shape; indexing, slicing and boolean masks; views versus copies; reshaping','A grayscale image as an array: crop it, flip it, brighten it','numpy-arrays'],
 ['t3','Vectorisation and broadcasting','i','Universal functions; the broadcasting rules; reductions along an axis; why vectorised code is 100 times faster; einsum','Pairwise distances between 1,000 points with no loop','vectorisation-and-broadcasting'],
 ['t4','Linear algebra and randomness in NumPy','i','dot and the @ operator; solve, inv and lstsq; eig and svd; the random Generator, seeds and reproducibility','Solve a system of equations and simulate 10,000 dice rolls','linear-algebra-and-randomness'],
-['t5','pandas Series and DataFrames','b','Series and DataFrames; reading CSV and Excel; loc and iloc; filtering; missing data; dtypes','Load a real dataset and answer five questions about it'],
+['t5','pandas Series and DataFrames','b','Series and DataFrames; reading CSV and Excel; loc and iloc; filtering; missing data; dtypes','Load a real dataset and answer five questions about it','pandas-series-and-dataframes'],
 ['t6','Wrangling with pandas','i','groupby and aggregation; merge and join; pivot and melt; apply; dates and times; tidy data','Combine three messy tables into one analysis-ready table'],
 ['t7','Plotting with matplotlib and seaborn','b','Figures and axes; line, scatter, bar and histogram; subplots; styling; seaborn for distributions and relationships','A one-page visual summary of a dataset'],
 ['t8','Exploratory data analysis','i','An EDA checklist; distributions and outliers; correlation versus causation; target leakage warning signs','A full EDA report on a passenger-survival dataset'],
