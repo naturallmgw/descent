@@ -2,12 +2,13 @@
 layout: ../../layouts/Lesson.astro
 title: Names, objects and lists
 module: p3
-meta: About 35 minutes · Step-through memory diagram · 4 runnable cells · 5-question quiz · 3 exercises
-lede: In Python a variable is not a box that holds a value. It is a name tag tied to an object. Once you see that, lists stop surprising you, and so does half of NumPy and PyTorch later on.
+meta: About 50 minutes · Names and objects; mutable and immutable; lists, slices, sorting and copies · Step-through memory diagram · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'In Python a variable is not a box that holds a value. It is a name tied to an object. Once you see that, lists stop surprising you: why changing a "copy" changes the original, why a function can change your list but not your number, and why an undo button can quietly undo nothing. The same idea explains half of NumPy and PyTorch later on.'
 next: { href: 'lessons/strings-and-text/', label: 'Next lesson: strings and text' }
 ---
 import Run from '../../components/Run.astro';
 import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
 
 ## <span class="sec-tag">The picture</span>Names point at objects
 
@@ -15,150 +16,504 @@ Here is a bug that catches almost every new Python programmer. You keep a backup
 
 <div data-w="names" class="wg"></div>
 
+<Fig name="p3-names" wide caption="<b>Left:</b> <code>backup = scores</code> ties a second name to the same list; <code>same</code> is a different list that happens to hold an equal value. <b>Middle:</b> an int can never change, so <code>n += 1</code> builds a new object and moves only the name <code>n</code>; a list changes in place, so <code>a += [3]</code> grows the one object that <code>b</code> also names. <b>Right:</b> <code>.copy()</code> makes a new outer list whose items are the same inner lists; <code>copy.deepcopy</code> copies the inner lists too." />
+
 Two ideas carry the whole lesson:
 
-1. **Assignment never copies.** `a = b` makes the name `a` point at whatever object `b` points at. Nothing is duplicated.
-2. **Some objects can change, some cannot.** A list can be changed in place, so every name pointing at it sees the change. An int, a float, a string or a tuple can never change, so "changing" one always means building a new object.
+1. **Assignment never copies.** `a = b` makes the name `a` refer to whatever object `b` refers to. Nothing is duplicated, however large the object.
+2. **Some objects can change, some cannot.** A list can be changed in place, so every name that refers to it sees the change. An int, a float, a string or a tuple can never change, so "changing" one always means building a new object and moving a name to it.
 
-## <span class="sec-tag">The theory</span>Identity, type and value
+## <span class="sec-tag">The theory</span>Names, objects and the list
 
-Every object in Python has three things:
+### Names and binding
+
+A Python program works with **objects**: every number, string, list, function and module is an object somewhere in memory. A **name**, such as `scores`, is a label that refers to one object. Writing `scores = [70, 85]` does two things: it builds a list object, then **binds** the name `scores` to it. The name does not contain the list; it refers to it. Many names can refer to the same object, and an object can have no name at all, such as the list inside another list.
+
+Names live in **namespaces**, which are essentially dictionaries from names to objects. Each module has one for its global names, and each function call gets a fresh one for its local names. Many statements bind names, not only `=`:
+
+| Statement | What it binds |
+| --- | --- |
+| `x = value` | `x` to the object |
+| `x += value` | `x` to the result, which may be the same object (lists) or a new one (ints, strings) |
+| `for item in items:` | `item` to each element in turn |
+| `def f(a, b):` then `f(1, 2)` | `f` to the function when `def` runs; `a` and `b` to the arguments on each call |
+| `import math` | `math` to the module object |
+| `with open(p) as f:` | `f` to the opened file |
+| `a, b = b, a` | `a` and `b` together; the right side is built first, so this swaps them |
+
+**Unpacking** binds several names at once from a sequence: `x, y = point` needs exactly two items, and a starred name collects the rest, as in `first, *middle, last = items`. Cell 4 uses both.
+
+Rebinding a name never affects the object it used to refer to, or the other names that refer to that object. Changing an object through one name is seen through every name. The whole lesson comes down to telling these two apart: **does this line rebind a name, or does it change an object?**
+
+### Identity, type and value
+
+Every object has three things:
 
 | Part | What it is | How to see it |
 | --- | --- | --- |
-| Identity | Which object it is. Never changes while the object exists. | `id(x)` |
-| Type | What kind of object it is, and so what it can do. | `type(x)` |
-| Value | The data it holds. Can change only if the type is mutable. | `print(x)` |
+| Identity | Which object it is. Never changes while the object exists. | `id(x)`, `x is y` |
+| Type | What kind of object it is, and so what it can do. Never changes. | `type(x)`, `isinstance(x, list)` |
+| Value | The data it holds. Can change only if the type is mutable. | `print(x)`, `x == y` |
 
-That gives two different questions you can ask about two names:
+That gives two different questions about two names:
 
-- `a == b` asks: **do they hold equal values?**
-- `a is b` asks: **are they the very same object?** In other words, `id(a) == id(b)`.
+- `a == b` asks: **do they hold equal values?** Each type decides what equal means; two lists are equal when they have the same length and equal items in the same order.
+- `a is b` asks: **are they the very same object?** That is, `id(a) == id(b)`. In CPython, `id` is the object's memory address, and two objects that exist at the same time never share one.
 
-Run this cell. Python runs it right here in your browser; the first run takes a few seconds while Python downloads.
+Use `==` for comparing values, which is almost always what you want. Use `is` for `None`, as in `if result is None:`, because there is exactly one `None` object and `is` cannot be fooled by a class with an odd `__eq__`. Do not use `is` to compare numbers or strings: whether two equal small values happen to be the same object is an implementation detail, covered in lesson P16.
 
-<Run title="Identity versus value">
+### Mutable and immutable
+
+| Mutable: can change in place | Immutable: never change |
+| --- | --- |
+| `list`, `dict`, `set`, `bytearray`, most objects of your own classes, NumPy arrays, PyTorch tensors | `int`, `float`, `complex`, `bool`, `str`, `bytes`, `tuple`, `frozenset`, `range`, `None` |
+
+With an immutable object, aliasing is harmless: nobody can change the object, so it does not matter how many names share it. With a mutable object, every alias sees every change. That is useful when you mean it, such as passing a large dataset to a function without copying it, and a bug when you do not.
+
+The operator that most often hides the difference is `+=`. For a list, `a += [3]` calls the list's `__iadd__` method, which extends the list in place and returns the same list, so every alias sees the new item. An int, a string or a tuple has no in-place version, so Python falls back to `a = a + [3]` behaviour: it builds a new object and rebinds the name, and the other names keep the old object. Plain `a = a + [3]` always builds a new list, even for lists. Cell 2 checks `id()` before and after to show each case.
+
+Immutability is shallow. A tuple cannot have its items replaced, but if an item is a list, that list can still change, and the tuple then shows the changed list. Cell 2 also shows a famous corner case: `t[0] += [4]` on a tuple both extends the list and raises a `TypeError`, because the in-place extension succeeds before Python tries to store the result back into the tuple, which fails.
+
+<Callout kind="core">
+
+Why must dictionary keys and set members be immutable, such as strings, numbers and tuples, and not lists? A dict finds a key by its **hash**, a number computed from its value. If the value could change after the key was stored, its hash would change too and the dict could never find it again. So mutable built-in types deliberately have no hash, and `{[1, 2]: "x"}` raises `TypeError: unhashable type: 'list'`. Lesson P5 builds on this.
+
+</Callout>
+
+### Function calls share objects
+
+Passing an argument is an assignment: the parameter becomes a new name, in the function's own namespace, for the same object. Python passes neither copies of values nor references to variables; this is sometimes called **call by sharing**. Two consequences follow, and cell 3 shows both:
+
+- A function can **change** a mutable object you pass in, and you will see the change, because there is only one object.
+- A function can never **rebind** your name. Assigning to a parameter inside the function moves only the function's own name.
+
+Good functions make their choice clear. A function that changes its argument in place usually returns `None`, as `list.sort` does, so that nobody mistakes it for one that returns a new object. A function that should leave its input alone builds and returns a new object, such as `cart + [item]` instead of `cart.append(item)`.
+
+The **mutable default argument** is the best-known trap of all. Default values are evaluated once, when the `def` statement runs, and stored on the function. A default of `[]` is therefore one list, shared by every call that does not pass its own, and it keeps growing. The standard fix is a default of `None` and a new list inside the function.
+
+### Lists
+
+A **list** is an ordered, mutable sequence of references to objects. It can hold objects of any types, mixed, and the same object more than once. Inside, as lesson P16 shows, a list is an array of pointers with some spare room at the end, which is what makes the common operations fast and the uncommon ones slow.
+
+**Indexing** reads one item: `items[0]` is the first, `items[-1]` the last, and an index past either end raises `IndexError`. **Slicing** builds a new list from part of the old one: `items[start:stop:step]`, where `stop` is never included, omitted values mean "from the start", "to the end" and "every item", and a negative step walks backwards. A slice never raises for out-of-range values; it is just shorter. Because `stop` is excluded, `items[:k]` and `items[k:]` split a list into two parts with no overlap, and `len(items[a:b])` is `b - a`.
+
+Assigning to a slice changes the list in place and can change its length: `items[1:3] = ["a", "b", "c"]` replaces two items with three, `items[1:3] = []` deletes them, and `items[1:1] = [...]` inserts without replacing anything. `del items[i]` and `del items[i:j]` delete too.
+
+The methods split cleanly into two groups. Methods that **change the list** in place, such as `append`, `extend`, `insert`, `remove`, `sort`, `reverse` and `clear`, return `None`. `pop` is the exception: it changes the list and returns the item it removed. Functions and expressions that **build a new list**, such as `sorted(items)`, `reversed` wrapped in `list()`, `items + other`, `items * 3` and any slice, leave the original alone and return the new list. Writing `items = items.sort()` sets `items` to `None`, a mistake almost everyone makes once.
+
+How much each operation costs depends on that array of pointers:
+
+| Operation | Cost | Why |
+| --- | --- | --- |
+| `items[i]`, `items[i] = x`, `len(items)` | constant | jump straight to slot `i` |
+| `append(x)`, `pop()` | constant on average | write or clear the last slot; occasionally the array grows |
+| `insert(0, x)`, `pop(0)`, `remove(x)` | proportional to the length | every later pointer must shift one place |
+| `x in items`, `items.index(x)`, `items.count(x)` | proportional to the length | compare item by item from the start |
+| `items[a:b]`, `items.copy()` | proportional to the slice | copy that many pointers |
+| `sort()`, `sorted()` | about n log n comparisons | Timsort |
+
+"Proportional to the length" is written **O(n)** and "constant" **O(1)**. The difference matters as soon as lists get large: cell 5 shows adding and removing at the front of a list taking about four times longer each time the list doubles, because each of n operations costs time proportional to n. For a queue that adds at one end and removes at the other, `collections.deque` does both in constant time, and for frequent `in` tests, a `set` (lesson P5) takes constant time instead of scanning.
+
+### Sorting
+
+`sorted(iterable)` returns a new sorted list from anything iterable; `items.sort()` sorts a list in place. Both take two keyword arguments. `key` is a function applied to each item to get the value to sort by, such as `key=len` or `key=str.lower`; it is called once per item, not once per comparison. `reverse=True` sorts from largest to smallest. Items are compared with `<`, so they must be comparable: numbers with numbers, strings with strings, and strings in Unicode order, which puts every capital letter before every lower-case one. Tuples compare item by item, so sorting tuples sorts by the first item, then the second for ties, and so on.
+
+Python's sort, **Timsort**, is **stable**: items that compare equal keep their original order. Stability lets you sort by several keys in passes, sorting by the less important key first and the most important last. Often a single tuple key does the same job: `key=lambda s: (-s[1], s[0])` sorts by mark, highest first, then by name. `min` and `max` take the same `key` argument.
+
+### Copies: shallow and deep
+
+`items.copy()`, `list(items)` and `items[:]` all make a **shallow copy**: a new outer list containing references to the same items. For a list of numbers or strings that is all you need, since its items cannot change. For a list of lists, or of any mutable objects, the inner objects are still shared, so changing an inner list through the copy changes it in the original.
+
+`copy.deepcopy(obj)` copies recursively: the outer list, every inner list, and everything inside those. It keeps track of what it has already copied, so an object referred to twice in the original is copied once and referred to twice in the copy, and structures that refer back to themselves do not send it into an endless loop. A deep copy is slower and uses more memory, so the better design is often to make the inner items immutable, such as tuples instead of lists, so that a shallow copy is safe. The project in cell 8 shows both fixes.
+
+Lists of lists are easy to share by accident. `[[0] * 3] * 3` looks like a 3 by 3 grid, but the outer `* 3` repeats one reference three times, so all three rows are the same list. Exercise 3 investigates. Changing a list while looping over it is the other common accident: removing an item shifts the later ones down, so the loop skips the item after each one removed. Exercise 2 finds and fixes it.
+
+<Callout kind="tip">
+
+This matters again in machine learning. Slicing a NumPy array gives a **view** that shares memory with the original, and PyTorch tensors behave the same way, so changing a slice of your training data changes the training data itself. Cell 7 shows it. The habit you build here, asking "is this the same object?", carries straight over, and `.copy()` in NumPy or `.clone()` in PyTorch is the answer when you need a separate one.
+
+</Callout>
+
+<Callout kind="core">
+
+In CPython, every object carries a **reference count**: the number of names, containers and other references pointing at it. Binding a name adds one, rebinding or deleting it removes one, and when the count falls to zero the memory is freed at once. That is why you never free objects yourself in Python. Lesson P16 shows the counts, the shared small integers from −5 to 256, and the garbage collector that cleans up objects which refer to each other in a cycle.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>Names, lists and a to-do list with undo
+
+The cells start with how names and objects behave, work through the list toolkit and sorting, and end with a to-do list whose undo button has an aliasing bug to find. Run them in order; each cell is independent, but they build on each other's ideas. Python runs them here in your browser, and the first run takes a few seconds while it downloads.
+
+<Run title="1. Identity, type and value">
 
 ```python
 scores = [70, 85]
 backup = scores           # a second name for the same list
-same   = [70, 85]         # a different list that happens to hold the same values
+same = [70, 85]           # a different list that happens to hold equal values
 
-print(scores == backup, scores is backup)   # equal values, same object
-print(scores == same,   scores is same)     # equal values, different objects
-print(id(scores), id(backup), id(same))
-print(type(scores), type(85))
+print("scores == backup:", scores == backup, "| scores is backup:", scores is backup)
+print("scores == same:  ", scores == same, "| scores is same:  ", scores is same)
+print("id(scores) == id(backup):", id(scores) == id(backup))
+print("type(scores):", type(scores).__name__, "| type(scores[0]):", type(scores[0]).__name__)
+
+backup.append(91)         # change the object through one name...
+print("\nafter backup.append(91), scores is", scores)   # ...and every name sees it
+
+backup = [0]              # assigning moves only the name backup
+print("after backup = [0]:      scores is", scores, "and backup is", backup)
+
+result = None
+print("\nthe right way to test for None:", result is None)
 ```
 
 </Run>
 
-### Mutable and immutable types
+`scores` and `backup` are equal and are the same object: `backup = scores` gave the list a second name, and their `id`s match. `same` is equal to `scores` but is a different object, built by a separate `[70, 85]`. Every object also has a type, and the list's items have types of their own: the list holds ints.
 
-| Mutable: can change in place | Immutable: never change |
-| --- | --- |
-| `list`, `dict`, `set`, most objects you make from your own classes, NumPy arrays, PyTorch tensors | `int`, `float`, `bool`, `str`, `tuple`, `frozenset`, `None` |
+Appending through `backup` changed the one list, so `scores` shows the 91 as well. Then `backup = [0]` did something different: it built a new list and moved only the name `backup` to it. `scores` still refers to the original list, which is unaffected. That is the distinction to look for in every line: changing an object is seen through all its names, while rebinding a name affects only that name. The last line shows the one place where `is` is the right test: checking for `None`.
 
-With an immutable object, aliasing is harmless: nobody can change the object, so it does not matter how many names share it. With a mutable object, every alias sees every change. That is useful when you mean it and a bug when you do not.
+<Run title="2. Rebinding or changing in place">
 
-<Callout kind="core">
+```python
+n = 5
+m = n
+before = id(n)
+n += 1                    # an int cannot change: Python builds 6 and moves n
+print("n:", n, "| m:", m, "| n is a new object:", id(n) != before)
 
-Why does `m += 1` build a new int? For a list, `+=` calls the list's own `__iadd__` method, which extends the list in place. An int has no in-place version, so Python falls back to `m = m + 1`: it computes a new object and rebinds the name. You can see the two behaviours side by side by checking `id()` before and after.
+word = "data"
+before = id(word)
+word += "set"             # strings are immutable too
+print("word:", word, "| new object:", id(word) != before)
 
-</Callout>
+a = [1, 2]
+b = a
+before = id(a)
+a += [3]                  # a list changes in place: the same object grows
+print("\na:", a, "| b:", b, "| same object as before:", id(a) == before)
+a = a + [4]               # + builds a new list, and only a moves to it
+print("a:", a, "| b:", b, "| a is b:", a is b)
 
-### Function calls share objects too
+t = ([1, 2], "x")         # a tuple cannot change, but the list inside it can
+t[0].append(3)
+print("\nt after t[0].append(3):", t)
+try:
+    t[0] += [4]           # extends the list, then fails to store it back into the tuple
+except TypeError as err:
+    print("t[0] += [4] raised TypeError:", err)
+print("and yet the list changed:", t)
+```
 
-Passing a value to a function is an assignment as well: the parameter becomes a new name for the same object. So a function can change a list you pass in, but it can never make your name point somewhere else.
+</Run>
 
-<Run title="Functions get the same object">
+The `id` checks show which lines build new objects. `n += 1` made a new int, 6, and moved `n` to it; `m` still refers to 5, because ints cannot change. `word += "set"` likewise built a new string. `a += [3]` is different: the list's id did not change, because `+=` on a list extends the same object, so `b`, which names the same list, shows the 3 too. `a = a + [4]` built a new list and rebound only `a`, so now `a` and `b` are different objects and `b` stays at `[1, 2, 3]`.
+
+The tuple shows that immutability is shallow. A tuple's items cannot be replaced, but the list stored as its first item can still change, and `t[0].append(3)` did exactly that. The last lines are a famous puzzle. `t[0] += [4]` first extends the list in place, which succeeds, and then tries to store the result back with `t[0] = ...`, which fails because tuples do not support item assignment. So the statement raised `TypeError` and still changed the list. Avoid `+=` on items of a tuple; call `t[0].extend([4])` if that is what you mean.
+
+<Run title="3. Functions share objects">
 
 ```python
 def add_bonus(marks):
-    marks.append(5)        # changes the caller's list
-    marks = [0, 0, 0]      # only moves the local name; the caller never sees this
+    marks.append(5)       # changes the caller's list
+    marks = [0, 0, 0]     # moves only the local name; the caller never sees this
     return marks
 
 mine = [70, 85]
 result = add_bonus(mine)
-print("mine:  ", mine)      # [70, 85, 5]
-print("result:", result)    # [0, 0, 0]
+print("mine:  ", mine)
+print("result:", result)
+
+def log_bad(item, history=[]):     # the default list is made once, when def runs
+    history.append(item)
+    return history
+
+print("\nlog_bad('a'):", log_bad("a"))
+print("log_bad('b'):", log_bad("b"))     # the same list again
+print("the default is stored on the function:", log_bad.__defaults__)
+
+def log(item, history=None):
+    if history is None:            # a new list on every call that needs one
+        history = []
+    history.append(item)
+    return history
+
+print("\nlog('a'):", log("a"))
+print("log('b'):", log("b"))
+
+def with_item(cart, item):
+    return cart + [item]           # a new list; the caller's cart is left alone
+
+cart = ["milk"]
+new_cart = with_item(cart, "eggs")
+print("\ncart:", cart, "| new_cart:", new_cart)
 ```
 
 </Run>
 
-<Callout kind="warn">
+Inside `add_bonus`, the parameter `marks` is a second name for the caller's list. `marks.append(5)` changed that list, so `mine` gained the 5. `marks = [0, 0, 0]` built a new list and moved only the local name `marks`; the caller's name `mine` was never touched, and the new list reached the caller only because the function returned it.
 
-Never use a mutable object as a default argument, as in `def log(item, history=[])`. The default list is built **once**, when the function is defined, and every call shares it. Use `history=None` and create the list inside the function: `if history is None: history = []`.
+`log_bad` shows the mutable default trap. The `[]` in its signature was evaluated once, when `def` ran, and stored in `log_bad.__defaults__`. Every call without a `history` argument appends to that one list, so the second call returned `['a', 'b']` and the default itself has grown. `log` uses the standard fix: a default of `None`, checked with `is`, and a new list made inside the function on every call that needs one. `with_item` shows the other way to stay safe: build and return a new list with `+`, and the caller's `cart` is left as it was.
 
-</Callout>
-
-## <span class="sec-tag">The code</span>Working with lists
-
-A list is an ordered, mutable sequence. Indexes start at 0, negative indexes count from the end, and a **slice** `a[start:stop:step]` builds a new list from part of the old one. The `stop` index is never included.
-
-<Run title="The list toolkit">
+<Run title="4. Indexing, slicing and unpacking">
 
 ```python
-todo = ["wake", "code", "eat", "sleep"]
+week = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
-print(todo[0], todo[-1])        # first and last
-print(todo[1:3])                # items 1 and 2 (3 is not included)
-print(todo[::-1])               # a reversed copy
+print("week[0], week[-1]:", week[0], week[-1])
+print("week[1:4]:        ", week[1:4])        # items 1, 2 and 3: the stop is not included
+print("week[:5], week[5:]:", week[:5], week[5:])
+print("week[::2]:        ", week[::2])        # every second day
+print("week[::-1]:       ", week[::-1])       # a reversed copy
+print("week[5:100]:      ", week[5:100])      # a slice past the end is just shorter
+try:
+    week[100]
+except IndexError as err:
+    print("week[100]:         IndexError:", err)
 
-todo.append("repeat")           # add to the end
-todo.insert(1, "coffee")        # add at position 1
-done = todo.pop(0)              # remove and return item 0
-todo.remove("eat")              # remove the first "eat"
-print(done, todo, len(todo))
+print("\na slice is a new list:", week[:] is not week, "| equal:", week[:] == week)
 
-print("code" in todo)           # membership test
+nums = [0, 1, 2, 3, 4, 5]
+nums[1:3] = ["a", "b", "c"]     # replace two items with three
+print("\nafter nums[1:3] = ['a', 'b', 'c']:", nums)
+nums[1:4] = []                  # delete a slice
+print("after nums[1:4] = []:            ", nums)
+nums[1:1] = [10, 20]            # insert without replacing anything
+print("after nums[1:1] = [10, 20]:      ", nums)
+del nums[-1]
+print("after del nums[-1]:              ", nums)
 
-nums = [5, 2, 9, 1]
-print(sorted(nums), nums)       # sorted() returns a new list
-nums.sort()                     # .sort() changes the list and returns None
-print(nums)
+first, *middle, last = week     # unpacking
+print("\nfirst:", first, "| middle:", middle, "| last:", last)
+x, y = 1, 2
+x, y = y, x                     # swap: the right side is built first, as a tuple
+print("after the swap: x =", x, "y =", y)
 ```
 
 </Run>
 
-Notice the pattern in the last lines. Methods that change a list in place, such as `sort`, `append` and `reverse`, return `None`. Functions and slices that build a new list, such as `sorted()` and `todo[::-1]`, return the new list. Writing `nums = nums.sort()` is a classic bug: it sets `nums` to `None`.
+Index 0 is the first item and -1 the last. `week[1:4]` gave the items at positions 1, 2 and 3, because the stop position is never included, and `week[:5]` and `week[5:]` split the week into two parts with nothing lost or repeated. A step of 2 took every second day, and a step of -1 walked backwards, giving a reversed copy. A slice that runs past the end is simply shorter, while an index past the end raises `IndexError`. And a slice is always a new list: `week[:]` is equal to `week` but is not the same object, which is why it works as a shallow copy.
 
-### Copies: shallow and deep
+Slice assignment changes the list in place, and the number of items need not match. Replacing two items with three made the list longer; assigning an empty list to a slice deleted three items; and `nums[1:1]`, an empty slice at position 1, inserted two items without removing any. `del` removes by index or slice. Finally, unpacking: `first, *middle, last = week` bound three names at once, with the starred name collecting everything in between as a list. `x, y = y, x` swaps two names, because the right side is built into a tuple before either name is rebound.
 
-`a.copy()`, `list(a)` and `a[:]` all make a **shallow copy**: a new outer list whose items are the same objects as before. For a list of numbers that is all you need. For a list of lists, the inner lists are still shared.
+<Run title="5. List methods, what they return and what they cost">
 
-<Run title="Find the bug in the grade book">
+```python
+import time
+
+todo = ["wake", "code", "eat"]
+print("append returns:", todo.append("sleep"), "->", todo)
+print("extend returns:", todo.extend(["read", "rest"]), "->", todo)
+todo2 = ["wake"]
+todo2.append(["read", "rest"])          # append adds ONE item, here a whole list
+print("append of a list:", todo2)
+print("insert returns:", todo.insert(1, "coffee"), "->", todo)
+print("pop() returns: ", repr(todo.pop()), "->", todo)
+print("pop(0) returns:", repr(todo.pop(0)), "->", todo)
+print("remove returns:", todo.remove("eat"), "->", todo)
+print("index('code'): ", todo.index("code"), "| count('code'):", todo.count("code"),
+      "| 'nap' in todo:", "nap" in todo)
+
+nums = [5, 2, 9, 1]
+nums = nums.sort()               # a classic bug: sort changes the list and returns None
+print("\nafter nums = nums.sort(): nums is", nums)
+
+def best(func, repeat=5):
+    times = []
+    for _ in range(repeat):
+        start = time.perf_counter()
+        func()
+        times.append(time.perf_counter() - start)
+    return min(times) * 1000
+
+def at_end(n):
+    def run():
+        xs = []
+        for i in range(n):
+            xs.append(i)
+        while xs:
+            xs.pop()
+    return run
+
+def at_front(n):
+    def run():
+        xs = []
+        for i in range(n):
+            xs.insert(0, i)
+        while xs:
+            xs.pop(0)
+    return run
+
+print("\nadding then removing n items:")
+print(f"{'n':>8}{'at the end':>14}{'at the front':>16}")
+for n in (10_000, 20_000, 40_000):
+    print(f"{n:>8,}{best(at_end(n)):>11.1f} ms{best(at_front(n), 3):>13.1f} ms")
+```
+
+</Run>
+
+Every method that changes the list in place returned `None`, from `append` to `remove`; `pop` is the exception, returning the item it removed, from the end by default or from the position given. `append` adds exactly one item, so appending a list put the whole list inside as a single item, while `extend` added its items one by one. `index` finds the position of the first match, `count` counts matches, and `in` tests membership; all three look through the list from the start. The `nums = nums.sort()` line is the classic bug: the list was sorted, but the name `nums` now refers to the `None` that `sort` returned, and the sorted list is lost.
+
+The timing table shows why it matters where you add and remove. Adding and removing at the end took about twice as long when the list doubled in size: each operation costs the same, there are just twice as many. At the front it took about four times as long each time: there are twice as many operations, and each one shifts every other pointer in the list, which is twice as many pointers. At 40,000 items the front was more than a hundred times slower, and the gap keeps growing. When you need to add or remove at the front, use `collections.deque`, which does both in constant time.
+
+<Run title="6. Sorting">
+
+```python
+words = ["banana", "Apple", "fig", "cherry", "date"]
+
+print("sorted(words):         ", sorted(words))      # capitals sort before lower case
+print("words is unchanged:    ", words)
+print("key=str.lower:         ", sorted(words, key=str.lower))
+print("key=len:               ", sorted(words, key=len))
+print("key=len, reverse=True: ", sorted(words, key=len, reverse=True))
+
+students = [("Rafi", 74), ("Ayesha", 81), ("Nadia", 74), ("Imran", 90), ("Tanvir", 81)]
+
+by_mark = sorted(students, key=lambda s: s[1], reverse=True)
+print("\nby mark, highest first:", by_mark)
+# Sorting is stable: equal marks keep their earlier order, here the input order.
+
+by_name = sorted(students)                              # tuples compare item by item
+by_mark_then_name = sorted(by_name, key=lambda s: s[1], reverse=True)
+print("by mark, ties by name: ", by_mark_then_name)
+print("the same with one key: ", sorted(students, key=lambda s: (-s[1], s[0])))
+
+print("\ntop student:", max(students, key=lambda s: s[1]))
+print("shortest word:", min(words, key=len))
+
+students.sort(key=lambda s: s[0])                       # in place, returns None
+print("students sorted in place by name:", students)
+```
+
+</Run>
+
+`sorted` returned new lists and left `words` unchanged. The plain sort put `'Apple'` first because strings compare by Unicode code point, and every capital letter comes before every lower-case one; `key=str.lower` compared lower-case versions instead, so the order looks alphabetical, while the items themselves are unchanged. `key=len` sorted by length, and `'banana'` and `'cherry'`, both six letters long, kept their input order. With `reverse=True` the longest came first, and the two six-letter words still kept their order: `reverse` does not undo stability.
+
+Sorting the students by mark put Ayesha before Tanvir and Rafi before Nadia, which is their order in the input: Python's sort is **stable**, so equal marks keep the order they had. That makes sorting by two keys easy. Sorting by name first, then by mark, gave the ties in alphabetical order, Nadia before Rafi. A single tuple key does the same in one pass: `(-s[1], s[0])` sorts by the negated mark, so higher marks come first, and then by name. `max` and `min` take the same `key` argument, and `students.sort` sorted the list in place.
+
+<Run title="7. Copies: shallow, deep, and NumPy views">
+
+```python
+import copy
+import numpy as np
+
+grades = [["Ayesha", 81], ["Rafi", 74]]
+shallow = grades.copy()             # also list(grades) or grades[:]
+shallow[1][1] = 95                  # change Rafi's mark in the "copy"
+print("after changing the shallow copy, grades is", grades)
+print("new outer list:", shallow is not grades, "| same inner lists:", shallow[1] is grades[1])
+
+grades = [["Ayesha", 81], ["Rafi", 74]]
+deep = copy.deepcopy(grades)        # copies the inner lists too
+deep[1][1] = 95
+print("\nafter changing the deep copy, grades is   ", grades)
+print("inner lists shared:", deep[1] is grades[1])
+
+shared = [0, 0]
+pair = [shared, shared]             # two references to one inner list
+pair_copy = copy.deepcopy(pair)
+print("\ndeepcopy keeps shared structure:", pair_copy[0] is pair_copy[1],
+      "| and makes it new:", pair_copy[0] is not shared)
+
+marks = np.array([70, 85, 91, 66])
+view = marks[1:3]                   # a NumPy slice is a view, not a copy
+view[0] = 0
+print("\nNumPy: after changing the slice, marks is", marks)
+safe = marks[1:3].copy()
+safe[0] = 99
+print("after changing a .copy() of a slice, marks is", marks)
+print("the view shares memory:", np.shares_memory(marks, view), "| the copy does not:", not np.shares_memory(marks, safe))
+```
+
+</Run>
+
+`grades.copy()` made a new outer list, but its items are the same two inner lists, so changing Rafi's mark through the copy changed it in `grades` too. `copy.deepcopy` copied the inner lists as well, so the change stayed in `deep` and the inner lists are no longer shared. `deepcopy` also preserves structure: `pair` holds the same list twice, and in its deep copy both positions again hold one list, a new one.
+
+The NumPy part shows the same question in the library you will use most. Slicing a NumPy array does not copy the data; it returns a **view** onto the same memory, which is what makes slicing large arrays fast. So setting the first item of `view` changed `marks` itself. Calling `.copy()` on the slice made an independent array, and changing it left `marks` alone. `np.shares_memory` answers the question directly. This is the opposite of a Python list, where a slice is always a new list, and it is a common source of bugs when preparing training data.
+
+<Run title="8. Project: a to-do list with undo">
 
 ```python
 import copy
 
-grades = [["Ayesha", 81], ["Rafi", 74]]
+def show(todo):
+    return ", ".join(("[x] " if done else "[ ] ") + text for text, done in todo) or "(empty)"
 
-shallow = grades.copy()
-shallow[1][1] = 95               # change Rafi's mark in the "copy"
-print("original after shallow change:", grades)
+class TodoBuggy:
+    """A to-do list with undo. Each task is a list [text, done]."""
+    def __init__(self):
+        self.items = []
+        self.history = []
 
-grades = [["Ayesha", 81], ["Rafi", 74]]
-deep = copy.deepcopy(grades)     # copies the inner lists too
-deep[1][1] = 95
-print("original after deep change:   ", grades)
-print(grades[1] is shallow[1], grades[1] is deep[1])
+    def save(self):
+        self.history.append(self.items)          # bug: saves a reference, not a copy
+
+    def add(self, text):
+        self.save()
+        self.items.append([text, False])
+
+    def complete(self, text):
+        self.save()
+        for task in self.items:
+            if task[0] == text:
+                task[1] = True
+
+    def undo(self):
+        self.items = self.history.pop()
+
+def run(todo_class):
+    t = todo_class()
+    t.add("buy milk"); t.add("write report")
+    t.complete("buy milk")
+    print("   before undo:   ", show(t.items))
+    t.undo()
+    print("   after 1 undo:  ", show(t.items))
+    t.undo(); t.undo()
+    print("   after 3 undos: ", show(t.items))
+    return t
+
+print("version 1, saving a reference:")
+run(TodoBuggy)
+
+class TodoShallow(TodoBuggy):
+    def save(self):
+        self.history.append(self.items.copy())   # a new outer list, same inner lists
+
+print("\nversion 2, saving a shallow copy:")
+run(TodoShallow)
+
+class TodoDeep(TodoBuggy):
+    def save(self):
+        self.history.append(copy.deepcopy(self.items))
+
+print("\nversion 3, saving a deep copy:")
+run(TodoDeep)
+
+class TodoTuples(TodoBuggy):
+    """Each task is an immutable tuple, so a shallow copy is enough."""
+    def save(self):
+        self.history.append(self.items.copy())
+
+    def add(self, text):
+        self.save()
+        self.items.append((text, False))
+
+    def complete(self, text):
+        self.save()
+        self.items = [(t, True) if t == text else (t, d) for t, d in self.items]
+
+print("\nversion 4, immutable tasks and shallow copies:")
+t = run(TodoTuples)
 ```
 
 </Run>
 
-<Callout kind="tip">
+Each version saves the current list into `history` before every change, so that `undo` can put it back. Each task is a small list `[text, done]`, and completing a task sets its `done` item to `True`.
 
-This matters again in machine learning. Slicing a NumPy array gives a **view** that shares memory with the original, and PyTorch tensors behave the same way. If you change a slice of your training data, you may be changing the training data itself. The habit you build here, asking "is this the same object?", carries straight over.
+**Version 1 saves a reference.** `self.history.append(self.items)` stores the list object itself, not a copy. Every entry in `history` is therefore the same list as `self.items`, and every change to it is seen in every "saved" state, so undo restored the same list each time and nothing was undone. This is exactly the backup bug from the top of the lesson.
 
-</Callout>
+**Version 2 saves a shallow copy.** Undoing the two additions now works, since each saved outer list has its own length. But undoing the completion did not: the saved copy holds the same inner `[text, done]` lists, and `complete` changed one of those in place, so the saved state shows the task as done as well. This is the grade-book bug from cell 7.
 
-<Callout kind="core">
-
-In CPython, every object carries a **reference count**: the number of names and containers pointing at it. When it falls to zero, the memory is freed at once. CPython also keeps one shared object for each small integer from −5 to 256, so `a is b` can be True for two separately written `7`s but False for two `1000`s. That is an implementation detail: compare numbers with `==`, and save `is` for `None` and for real identity checks. Module P16 goes deeper.
-
-</Callout>
-
+**Versions 3 and 4 fix it in two different ways.** Version 3 saves a deep copy, so every saved state has its own inner lists. Version 4 changes the design instead: each task is an immutable tuple, and `complete` builds a new list of tuples rather than changing anything in place. Since nothing inside the list can change, a shallow copy is a safe snapshot, and it is cheaper than a deep copy because the tuples are shared rather than copied. This pattern, using immutable items and building new containers instead of changing old ones, is how many undo systems avoid aliasing bugs altogether, and it is why some libraries, such as JAX, make their arrays immutable.
 ## Check yourself
 
 <div class="quiz" data-q="names"></div>
@@ -169,7 +524,7 @@ In CPython, every object carries a **reference count**: the number of names and 
 
 #### <span>Ex 1</span>Predict, then run
 
-Without running it, write down what each `print` shows. Then paste it into a cell above and check.
+Without running it, write down what each `print` shows. Then paste it into a cell above and check. For each line, decide first whether it rebinds a name or changes an object.
 
 ```python
 a = [1, 2, 3]
@@ -177,6 +532,8 @@ b = a
 c = a[:]
 b[0] = 99
 c[1] = 42
+a += [4]
+b = b + [5]
 print(a, b, c)
 print(a is b, a is c, a == c)
 ```
@@ -184,35 +541,73 @@ print(a is b, a is c, a == c)
 <details>
 <summary>Show the answer</summary>
 
-`[99, 2, 3] [99, 2, 3] [1, 42, 3]`, then `True False False`. `b` is the same list as `a`, so `b[0] = 99` shows up in both. `c` is a slice, so it is a separate list; after `c[1] = 42` its value also differs from `a`.
+`[99, 2, 3, 4] [99, 2, 3, 4, 5] [1, 42, 3]`, then `False False False`.
+
+`b = a` makes one list with two names, so `b[0] = 99` shows up through `a`. `c = a[:]` is a separate list, so `c[1] = 42` affects only `c`. `a += [4]` extends the shared list in place, so at that moment `b` sees the 4 too. Then `b = b + [5]` builds a new list and moves only `b` to it: `b` gets the 5, `a` does not, and the two names no longer share a list, which is why `a is b` is now `False`. `a == c` is `False` because their values differ.
 
 </details>
 </div>
 
 <div class="ex">
 
-#### <span>Ex 2</span>Fix the shopping cart
+#### <span>Ex 2</span>Remove the failing marks
 
-This function should return a new cart with an item added and leave the old cart alone. It changes the old cart instead. Fix it two different ways.
+This function should remove every mark below 40, but for `[35, 20, 72, 38, 39, 90, 10]` it leaves `20` and `39` behind. Work out why by following the loop by hand, then write a version that returns a new list and three versions that change the list in place correctly.
 
 ```python
-def with_item(cart, item):
-    cart.append(item)
-    return cart
+def drop_failing_buggy(marks, pass_mark=40):
+    for m in marks:
+        if m < pass_mark:
+            marks.remove(m)
+    return marks
 ```
 
 <details>
 <summary>Show a solution</summary>
 
-```python
-def with_item(cart, item):
-    new_cart = cart.copy()
-    new_cart.append(item)
-    return new_cart
+The `for` loop walks through positions 0, 1, 2 and so on. When it removes 35 from position 0, every later item shifts down one place, so 20 moves to position 0, and the loop carries on at position 1, which is now 72: 20 is never looked at. The same happens to 39 after 38 is removed. Changing a list's length while looping over it skips the item after each removal.
 
-def with_item_v2(cart, item):
-    return cart + [item]      # + builds a new list
+```python
+def drop_failing_buggy(marks, pass_mark=40):
+    for m in marks:
+        if m < pass_mark:
+            marks.remove(m)
+    return marks
+
+marks = [35, 20, 72, 38, 39, 90, 10]
+print("buggy:", drop_failing_buggy(marks.copy()))   # 20 and 39 survive
+
+def keep_passing(marks, pass_mark=40):
+    """Return a new list; the caller's list is untouched."""
+    return [m for m in marks if m >= pass_mark]
+
+def drop_failing_copy(marks, pass_mark=40):
+    """Change the list in place, looping over a copy."""
+    for m in marks[:]:
+        if m < pass_mark:
+            marks.remove(m)
+    return marks
+
+def drop_failing_backwards(marks, pass_mark=40):
+    """Change the list in place, walking backwards by index."""
+    for i in range(len(marks) - 1, -1, -1):
+        if marks[i] < pass_mark:
+            del marks[i]
+    return marks
+
+def drop_failing_slice(marks, pass_mark=40):
+    """Change the list in place with one slice assignment."""
+    marks[:] = [m for m in marks if m >= pass_mark]
+    return marks
+
+for f in (keep_passing, drop_failing_copy, drop_failing_backwards, drop_failing_slice):
+    data = marks.copy()
+    result = f(data)
+    print(f"{f.__name__:<24}{result}  changed in place: {result is data}")
+print("original marks:", marks)
 ```
+
+The comprehension is usually the best choice: it is short, it cannot skip anything, and it leaves the caller's list alone. Looping over a copy, `marks[:]`, works because the loop walks the copy while `remove` changes the original. Walking backwards works because removing an item only shifts items that the loop has already passed. `marks[:] = ...` replaces the contents of the same list object in one step, so every other name for it sees the result.
 
 </details>
 </div>
@@ -221,26 +616,53 @@ def with_item_v2(cart, item):
 
 #### <span>Ex 3</span>Build a 3 by 3 board
 
-`board = [[0] * 3] * 3` looks like a 3 by 3 grid of zeros. Set `board[0][0] = 1` and print it. Explain what you see using names and objects, then build the board correctly.
+`board = [[0] * 3] * 3` looks like a 3 by 3 grid of zeros. Set `board[0][0] = 1` and print it. Explain what you see using names and objects. Then write `make_grid(rows, cols, fill)` that builds a grid with separate rows, and check with `is` that no two rows are the same object. What happens if `fill` is itself a mutable object, such as `[]`?
 
 <details>
-<summary>Show the answer</summary>
+<summary>Show a solution</summary>
 
-Every row changes, because `[row] * 3` repeats the **same** inner list three times: three arrows to one object. Build three separate rows instead with a comprehension, which runs `[0] * 3` once per row:
+Every row changes, because the outer `* 3` repeats one reference three times: three arrows to one inner list. The inner `[0] * 3` is fine, since its three items are the immutable int 0, and replacing one of them with 1 rebinds just that slot. A comprehension evaluates `[fill] * cols` once per row, so each row is a new list.
 
 ```python
-board = [[0] * 3 for _ in range(3)]
+board = [[0] * 3] * 3
 board[0][0] = 1
-print(board)   # [[1, 0, 0], [0, 0, 0], [0, 0, 0]]
+print("board:", board)
+print("rows are one object:", board[0] is board[1] is board[2])
+
+def make_grid(rows, cols, fill=0):
+    return [[fill] * cols for _ in range(rows)]
+
+grid = make_grid(3, 3)
+grid[0][0] = 1
+print("grid: ", grid)
+print("rows are separate:", all(grid[i] is not grid[j]
+                                for i in range(3) for j in range(3) if i != j))
+
+trap = make_grid(2, 2, fill=[])     # the fill itself is still shared
+trap[0][0].append("x")
+print("a mutable fill is shared:", trap)
+
+def make_grid_safe(rows, cols, make_fill=int):
+    return [[make_fill() for _ in range(cols)] for _ in range(rows)]
+
+safe = make_grid_safe(2, 2, make_fill=list)
+safe[0][0].append("x")
+print("with a factory:          ", safe)
 ```
+
+With `fill=[]`, the rows are separate but every cell in the grid refers to the same one list, so appending to one cell shows up in all four. The fix is to pass a function that makes a new fill for each cell, a **factory**, such as `list` or `int`, and call it once per cell. This is the same pattern as `collections.defaultdict(list)`, which you will meet in lesson P5.
 
 </details>
 </div>
 
 ## Summary
 
-- A variable is a **name bound to an object**. Assignment binds names; it never copies.
-- `==` compares values, `is` compares identity.
-- Lists, dicts, sets, arrays and tensors are **mutable**: every alias sees changes. Ints, floats, strings and tuples are **immutable**.
-- Functions receive the same object you pass in.
-- `.copy()` and slices are **shallow**; use `copy.deepcopy` for nested data.
+- A variable is a **name bound to an object**. Assignment, `for`, function calls and `import` all bind names; none of them copies anything.
+- `==` compares values and `is` compares identity. Use `is` for `None`, and `==` for numbers and strings.
+- Lists, dicts, sets, NumPy arrays and tensors are **mutable**: every name that refers to one sees every change. Ints, floats, strings and tuples are **immutable**, so "changing" one builds a new object and rebinds a name.
+- `+=` changes a list in place but builds a new int, string or tuple. `a = a + b` always builds a new object.
+- A function receives the same object you pass in: it can change it but cannot rebind your name. Never use a mutable default argument; use `None` and build the object inside.
+- Slices are new lists and never raise for out-of-range values; slice assignment can grow, shrink or insert. Methods that change a list in place return `None`.
+- `append`, `pop()` and indexing take constant time; `insert(0, x)`, `pop(0)`, `remove` and `in` take time proportional to the list's length.
+- `sorted` returns a new list and `.sort()` sorts in place; both take `key` and `reverse`, and the sort is stable.
+- `.copy()` and slices are **shallow**; use `copy.deepcopy` for nested data, or make the inner items immutable. NumPy slices are views that share memory; use `.copy()` when you need a separate array.

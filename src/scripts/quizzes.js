@@ -3,9 +3,9 @@ export const QUIZ = {
   names: [
     ['After a = [1, 2] and b = a, you run b.append(3). What is a?', ['[1, 2]', '[1, 2, 3]', 'An error', '[3]'], 1, 'b = a gives the same list a second name. append changes that one list, so both names show [1, 2, 3].'],
     ['After x = 10 and y = x, you run y += 5. What is x?', ['15', '10', '5', 'An error'], 1, 'Ints are immutable. y += 5 builds a new int, 15, and moves y to it. x still refers to 10.'],
-    ['Which of these makes a new, separate list?', ['b = a', 'b = a[:]', 'b += a', 'b is a'], 1, 'Slicing always builds a new list. a[:] is a full-length slice, so it is a shallow copy, like a.copy() or list(a).'],
+    ['nums = [3, 1, 2], then nums = nums.sort(). What is nums?', ['[1, 2, 3]', '[3, 1, 2]', 'None', 'An error'], 2, 'sort() sorts the list in place and returns None, like every list method that changes the list. The assignment then binds nums to that None. Use nums.sort() alone, or nums = sorted(nums).'],
     ['grid = [[0, 0], [0, 0]] and g2 = grid.copy(). Then g2[0][0] = 9. What is grid[0][0]?', ['0', '9', 'An error', 'None'], 1, 'copy() is shallow: g2 is a new outer list, but its items are the same inner lists. Use copy.deepcopy to copy the inner lists too.'],
-    ['When should you use is instead of ==?', ['To compare numbers', 'To compare strings', 'To check whether two names refer to the very same object, such as x is None', 'Always, it is faster'], 2, 'is compares identity, == compares value. Use is for None and for "is this the same object?". For numbers and strings use ==.'],
+    ['def add(x, seen=[]): seen.append(x); return seen. What does add(2) return after add(1) was called?', ['[2]', '[1, 2]', '[1]', 'An error'], 1, 'The default list is built once, when def runs, and every call without its own seen shares it. Use seen=None and make a new list inside the function.'],
   ],
   linreg: [
     ['What does the gradient of the loss tell you?', ['The best values of w and b', 'The direction in which the loss rises fastest', 'How many steps are left', 'The size of the dataset'], 1, 'The gradient points uphill. Gradient descent steps the opposite way, downhill.'],
