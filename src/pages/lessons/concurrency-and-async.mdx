@@ -289,6 +289,10 @@ The Python on this page runs inside a single browser thread, so threads and proc
 ```python
 import asyncio, time
 
+def tenths(seconds):
+    """Round a time down to a tenth of a second: the browser adds a few milliseconds here and there."""
+    return f"{int((seconds + 0.005) * 10) / 10:.1f} s"
+
 async def fetch(name, seconds):
     """Pretend to download something: the time is spent waiting, not computing."""
     print(f"  start {name}")
@@ -304,12 +308,12 @@ print("one after another:")
 t = time.perf_counter()
 for name, s in [("x", 0.3), ("y", 0.2), ("z", 0.1)]:
     await fetch(name, s)
-print(f"took {time.perf_counter() - t:.1f} s")
+print("took", tenths(time.perf_counter() - t))
 
 print("all at once with gather:")
 t = time.perf_counter()
 results = await asyncio.gather(fetch("x", 0.3), fetch("y", 0.2), fetch("z", 0.1))
-print(f"took {time.perf_counter() - t:.1f} s")
+print("took", tenths(time.perf_counter() - t))
 print(results)                        # in the order passed in, not the order they finished
 ```
 
@@ -317,7 +321,7 @@ print(results)                        # in the order passed in, not the order th
 
 `fetch` stands in for a download: `asyncio.sleep` waits without using the processor, just as a network request does. Calling `fetch("a", 0.1)` printed nothing and gave back a `coroutine` object, because calling a coroutine function only creates the paused computation. `await` is what runs it.
 
-Awaiting three fetches one after another took 0.3 + 0.2 + 0.1 = 0.6 s, the sum of the waits, and the order of the lines is strictly start, done, start, done. `gather` turned the three coroutines into tasks and ran them concurrently: all three started at once, the shortest finished first, and the whole thing took 0.3 s, the longest single wait. That is the whole benefit of concurrency for I/O-bound work, in one line. Notice that `gather` still returned the results in the order the coroutines were passed in, not the order they finished, so you can match each result to its input.
+Awaiting three fetches one after another took 0.3 + 0.2 + 0.1 = 0.6 s, the sum of the waits, and the order of the lines is strictly start, done, start, done. `gather` turned the three coroutines into tasks and ran them concurrently: all three started at once, the shortest finished first, and the whole thing took 0.3 s, the longest single wait. That is the whole benefit of concurrency for I/O-bound work, in one line. `tenths` rounds times down to a tenth of a second, because the browser adds a few milliseconds to every wait. Notice that `gather` still returned the results in the order the coroutines were passed in, not the order they finished, so you can match each result to its input.
 
 <Run title="2. An event loop from scratch">
 
@@ -470,21 +474,27 @@ async def longest_gap(work):
     await hb
     return max(b - a for a, b in zip(beats, beats[1:]))
 
+def compute(seconds):
+    """Keep the processor busy for a while, like a real calculation."""
+    end = time.perf_counter() + seconds
+    while time.perf_counter() < end:
+        pass
+
 async def blocking_work():
-    time.sleep(0.6)                    # 0.6 s of work that never awaits: the loop is frozen
+    compute(0.6)                       # 0.6 s of work that never awaits: the loop is frozen
 
 async def polite_work():
     for _ in range(60):
-        time.sleep(0.01)               # the same 0.6 s of work in small slices ...
+        compute(0.01)                  # the same 0.6 s of work in small slices ...
         await asyncio.sleep(0)         # ... with a pause after each one so other tasks can run
 
-print(f"blocking work: longest gap between heartbeats {await longest_gap(blocking_work):.1f} s")
-print(f"polite work:   longest gap between heartbeats {await longest_gap(polite_work):.1f} s")
+print("blocking work: longest gap between heartbeats", tenths(await longest_gap(blocking_work)))
+print("polite work:   longest gap between heartbeats", tenths(await longest_gap(polite_work)))
 ```
 
 </Run>
 
-The heartbeat task notes the time every 0.1 s, standing in for anything that must stay responsive, such as a server answering requests. Both kinds of work take 0.6 s and use `time.sleep` to stand in for computing. `blocking_work` does it in one go without ever reaching an `await`, so the event loop gets no chance to run anything else: the heartbeat stopped for the whole 0.6 s. `polite_work` does the same 0.6 s in 60 slices of 0.01 s and awaits `asyncio.sleep(0)` after each one. Sleeping for zero seconds does nothing except give the loop a turn, so the heartbeat kept its rhythm, with no gap longer than about 0.1 s.
+The heartbeat task notes the time every 0.1 s, standing in for anything that must stay responsive, such as a server answering requests. Both kinds of work keep the processor busy for 0.6 s, with a loop that does nothing but check the clock. `blocking_work` does it in one go without ever reaching an `await`, so the event loop gets no chance to run anything else: the heartbeat stopped for the whole 0.6 s. `polite_work` does the same 0.6 s in 60 slices of 0.01 s and awaits `asyncio.sleep(0)` after each one. Sleeping for zero seconds does nothing except give the loop a turn, so the heartbeat kept its rhythm, with no gap longer than about 0.1 s.
 
 In a real program the better fixes are the ones from the theory section: run blocking calls in a thread with `asyncio.to_thread`, and CPU-heavy work in a process pool, so that the loop's thread only ever waits. Neither exists in this browser page, which is why this cell slices the work by hand.
 
@@ -555,7 +565,7 @@ async with asyncio.TaskGroup() as tg:
     tg.create_task(producer(q, 12, 2, waits))
     for name in done:
         tg.create_task(consumer(q, name, done))
-print(f"12 items, 2 workers, 0.1 s each: {time.perf_counter() - t:.1f} s")
+print("12 items, 2 workers, 0.1 s each:", tenths(time.perf_counter() - t))
 print("items per worker:", {k: len(v) for k, v in done.items()})
 print("every item handled once:", sorted(done["w1"] + done["w2"]) == list(range(12)))
 print("the producer had to wait before items", waits)
@@ -608,7 +618,7 @@ limit = asyncio.Semaphore(4)
 bodies = await asyncio.gather(*(download(u, limit) for u in URLS))
 total = time.perf_counter() - T0
 ok = sum(b is not None for b in bodies)
-print(f"{ok} of {len(URLS)} files downloaded, {len(attempts)} attempts, {total:.1f} s in all")
+print(f"{ok} of {len(URLS)} files downloaded, {len(attempts)} attempts, {tenths(total)} in all")
 print(f"one at a time, the successful downloads alone would take {sum(LATENCY[u] for u in URLS if u != HANGS):.1f} s")
 for url in URLS:
     outcomes = [a[3] for a in attempts if a[0] == url]
@@ -631,7 +641,7 @@ plt.show()
 
 This is the shape of real code that fetches many files or calls an API many times, with a pretend server so that it runs anywhere. Twelve files each take between 0.15 and 0.6 s. Two fail on their first try, as real connections sometimes do, and one never answers. `download` adds the three things every such client needs. A **semaphore** with 4 permits allows at most four requests in flight at once, so the server is not flooded; a request beyond that waits at `async with limit`. A **timeout** of 0.8 s per attempt stops one stuck request from holding everything up. **Retries** with **exponential backoff** try a failed request again after 0.1 s and then 0.2 s, giving a struggling server more time on each attempt.
 
-11 of the 12 files arrived. The two flaky ones failed and then worked on their second attempt, and part-10 timed out three times, after which the client gave up and returned `None` instead of crashing everything. In the chart each bar is one attempt. Never more than four bars overlap, which is the semaphore at work, and each red bar of part-10 lasts 0.8 s before the timeout ends it. Even with the limit and the retries, everything took 3.6 s, against 4.4 s for just the successful downloads one at a time. With a limit of 4 it cannot be more than 4 times faster, and here the three slow timeouts of one file set the total.
+11 of the 12 files arrived. The two flaky ones failed and then worked on their second attempt, and part-10 timed out three times, after which the client gave up and returned `None` instead of crashing everything. In the chart each bar is one attempt. Never more than four bars overlap, which is the semaphore at work, and each red bar of part-10 lasts 0.8 s before the timeout ends it. Even with the limit and the retries, everything took less than 4 s, against 4.4 s for just the successful downloads one at a time. With a limit of 4 it cannot be more than 4 times faster, and here the three slow timeouts of one file set the total.
 
 <Run title="8. Project: splitting CPU work, and Amdahl's law">
 
