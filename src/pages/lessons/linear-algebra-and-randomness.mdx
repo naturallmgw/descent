@@ -1,0 +1,699 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Linear algebra and randomness in NumPy
+module: t4
+meta: About 60 minutes · Products and norms; matrices as transformations; solve, inv and lstsq; eigenvalues and the SVD; the random Generator, seeds and reproducibility; Monte Carlo · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Two toolkits sit under almost every model in this course. Linear algebra is how the data and the weights meet: a layer of a network is a matrix product, linear regression is a least-squares solve, and PCA is a singular value decomposition. Randomness is how models start, how data is split and shuffled, and how uncertainty is measured by simulation. This lesson shows how NumPy does both. np.linalg wraps the same fast, carefully tested routines used across science, and the random Generator gives numbers that look random but can be repeated exactly from a seed. The project solves a system of equations from a bakery and simulates 10,000 dice rolls to watch probability theory come true.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Matrices move space, seeds repeat chance
+
+<Fig name="t4-linalg" wide caption="<b>First:</b> a matrix sends the grid of the plane to a slanted grid. The first basis arrow lands on the first column and the second on the second, and the unit square becomes a parallelogram whose area is the determinant. <b>Second:</b> solving <code>A x = b</code> for two unknowns is finding where two lines cross; parallel lines, as with the grey and orange lines, mean no solution and a determinant of 0. <b>Third:</b> the singular value decomposition splits any matrix into a rotation, a stretch along the axes and another rotation, so a circle always becomes an ellipse whose axes are the singular values. <b>Fourth:</b> a random generator is a fixed rule applied to a hidden state; the seed sets the starting state, so the same seed always gives the same numbers."/>
+
+Three ideas carry this lesson:
+
+1. **A matrix is a function.** `A @ x` moves the vector `x`, and every matrix product is one transformation followed by another. Thinking of matrices as movements of space, not tables of numbers, explains the determinant, the inverse, eigenvectors and the SVD.
+2. **Solve, don't invert.** `np.linalg.solve(A, b)` finds `x` with `A @ x = b` faster and more accurately than `np.linalg.inv(A) @ b`, and `np.linalg.lstsq` finds the best fit when there are more equations than unknowns, which is exactly what fitting a model is.
+3. **Make randomness repeatable.** Create one generator with `np.random.default_rng(seed)` and pass it to everything that needs random numbers. The results then look random but come out the same on every run, which is what makes an experiment checkable.
+
+## <span class="sec-tag">The theory</span>Vectors, matrices and chance
+
+This lesson is about the NumPy tools. The maths behind them has its own lessons: M1 for vectors and matrices, M2 for systems of equations, M3 for eigenvectors and the SVD, and M7 and M8 for probability. Everything below is explained in enough detail to use the tools well, and those lessons go deeper.
+
+### Products of vectors
+
+A vector is a list of numbers, and NumPy stores it as a 1-D array. Two vectors of the same length can be combined in three common ways, and it pays to keep them apart:
+
+| Written | Name | Result for $u = (3, 4)$, $w = (1, 2)$ |
+|---|---|---|
+| `u * w` | element-wise product | the vector $(3, 8)$ |
+| `u @ w`, `np.dot(u, w)` | dot product, or inner product | the number $3 \cdot 1 + 4 \cdot 2 = 11$ |
+| `np.outer(u, w)` | outer product | the $2 \times 2$ matrix of every $u_i w_j$ |
+
+The **dot product** is the workhorse. Its algebraic definition is the sum of the element-wise products, $u \cdot w = \sum_i u_i w_i$, and it has a geometric meaning:
+
+$$
+u \cdot w = \lVert u \rVert \, \lVert w \rVert \cos \theta,
+$$
+
+where $\theta$ is the angle between the two arrows. A dot product of 0 means the vectors are **perpendicular**, or orthogonal. Dividing by the two lengths gives the **cosine similarity**, which runs from $-1$ (opposite directions) through 0 to 1 (the same direction) and is the standard way to compare word embeddings, documents and images in lesson D11. The **projection** of $w$ onto $u$, the part of $w$ that points along $u$, is $\frac{u \cdot w}{u \cdot u}\,u$.
+
+The length of a vector is a **norm**. `np.linalg.norm(v)` gives the usual length, the L2 norm $\sqrt{\sum v_i^2}$; `np.linalg.norm(v, 1)` gives the L1 norm $\sum |v_i|$, and `np.linalg.norm(v, np.inf)` the largest absolute entry. The L2 and L1 norms return as the two kinds of regularisation in lesson L3.
+
+### A matrix is a transformation
+
+A matrix with $m$ rows and $n$ columns takes a vector of length $n$ and returns one of length $m$. Its columns say everything about it: the first column is where the first basis vector $(1, 0, \dots)$ lands, the second column is where the second lands, and every other vector is a combination of those. That is why `A @ x` equals $x_1$ times the first column plus $x_2$ times the second, and so on.
+
+The `@` operator, `np.matmul`, follows one shape rule: **the inner sizes must match**. `(m, n) @ (n, p)` gives `(m, p)`. A 1-D array is treated as a column on the right and a row on the left, and that extra axis is removed from the result, so `(3, 2) @ (2,)` gives `(3,)` and `(2,) @ (2, 3)` gives `(3,)`. For more than two axes, `@` treats the leading axes as a batch and broadcasts them, as lesson T3 showed.
+
+**Multiplying matrices composes transformations.** `S @ H @ x` applies `H` first, then `S`. The order matters, and in general $SH \ne HS$: shearing and then stretching is a different movement from stretching and then shearing. A few kinds of matrix come up again and again:
+
+| Kind | What it does | Property |
+|---|---|---|
+| Identity `np.eye(n)` | nothing | $IA = AI = A$ |
+| Diagonal | stretches each axis by its own factor | only the diagonal is non-zero |
+| Rotation (orthogonal) | turns without changing lengths or angles | $Q^\top Q = I$, so $Q^{-1} = Q^\top$ |
+| Symmetric | stretches along perpendicular directions | $A = A^\top$; covariance matrices are symmetric |
+| Singular | squashes space into fewer dimensions | determinant 0, no inverse |
+
+The **determinant**, `np.linalg.det(A)`, is the factor by which the matrix scales areas (in 2-D) or volumes. A rotation or shear keeps areas, so its determinant is 1; a negative determinant means the matrix also flips space over. A determinant of 0 means some direction is squashed flat, so different inputs land on the same output and the movement cannot be undone. The **rank**, `np.linalg.matrix_rank(A)`, is the number of dimensions that survive: a $2 \times 2$ matrix whose second column is a multiple of the first has rank 1 and squashes the whole plane onto a line.
+
+### Solving systems of equations
+
+A system of linear equations, such as
+
+$$
+\begin{aligned}
+2x + y - z &= 8 \\
+-3x - y + 2z &= -11 \\
+-2x + y + 2z &= -3,
+\end{aligned}
+$$
+
+is one matrix equation, $A\mathbf{x} = \mathbf{b}$, with the coefficients in $A$, the unknowns in $\mathbf{x}$ and the right-hand sides in $\mathbf{b}$. In the transformation picture, it asks: which input does $A$ move to $\mathbf{b}$? If $A$ is square and not singular, there is exactly one answer, $\mathbf{x} = A^{-1}\mathbf{b}$.
+
+That formula is how the answer is written, not how it should be computed. `np.linalg.solve(A, b)` runs **Gaussian elimination**: it factorises $A$ into a lower and an upper triangular matrix, $A = PLU$, with row swaps $P$ chosen for accuracy, then solves the two triangular systems by substitution. Computing the inverse first does that work and more, and then the extra multiplication adds rounding error of its own. The rule:
+
+| Task | Use | Avoid |
+|---|---|---|
+| solve $A\mathbf{x} = \mathbf{b}$ | `np.linalg.solve(A, b)` | `np.linalg.inv(A) @ b` |
+| many right-hand sides | `np.linalg.solve(A, B)` with `B` of shape `(n, k)` | a loop over the columns |
+| more equations than unknowns | `np.linalg.lstsq(A, b, rcond=None)` | `solve` (it needs a square matrix) |
+| a singular or nearly singular matrix | `lstsq` or `pinv`, after asking why | `inv` |
+
+When $A$ is singular, `solve` raises `np.linalg.LinAlgError`. The more common danger is a matrix that is only *nearly* singular. The **condition number**, `np.linalg.cond(A)`, measures how much an error in $\mathbf{b}$, or a rounding error, can be magnified in $\mathbf{x}$. A rule of thumb: with a condition number of $10^k$, expect to lose about $k$ of the roughly 16 significant digits a `float64` carries. A condition number near $10^{16}$ means the answer may have no correct digits at all, and NumPy will usually not warn you.
+
+### Least squares
+
+Fitting a model usually means more equations than unknowns: 30 measurements and 3 coefficients. Such a system has no exact solution, so we ask for the $\mathbf{x}$ that makes $A\mathbf{x}$ as close as possible to $\mathbf{b}$, minimising the sum of squared residuals $\lVert A\mathbf{x} - \mathbf{b} \rVert^2$. That is **least squares**, the same problem as linear regression in lesson L2.
+
+At the best fit the residual vector is perpendicular to every column of $A$, because any remaining overlap with a column could be reduced by adjusting that coefficient. Writing that condition down gives the **normal equations**:
+
+$$
+A^\top (A\mathbf{x} - \mathbf{b}) = 0 \quad\Longrightarrow\quad A^\top A\,\mathbf{x} = A^\top \mathbf{b}.
+$$
+
+They are easy to solve but square the condition number, since $\operatorname{cond}(A^\top A) = \operatorname{cond}(A)^2$, so `np.linalg.lstsq` uses a more careful method based on the SVD below. The **pseudo-inverse** `np.linalg.pinv(A)` gives the same answer as a matrix, and also gives a sensible answer when the columns are not independent.
+
+### Eigenvalues and eigenvectors
+
+Most vectors change direction when a matrix acts on them. An **eigenvector** is one that does not: the matrix only stretches it, by a factor called its **eigenvalue**:
+
+$$
+A\mathbf{v} = \lambda \mathbf{v}.
+$$
+
+For a symmetric matrix the eigenvectors can always be chosen perpendicular to each other, and the matrix is simply a stretch along them: $A = V \Lambda V^\top$, with the eigenvectors as the columns of $V$ and the eigenvalues on the diagonal of $\Lambda$. Use `np.linalg.eigh` for symmetric matrices, which is faster, always returns real eigenvalues and sorts them in increasing order; `np.linalg.eig` handles any square matrix but may return complex numbers and gives no order.
+
+Eigenvectors explain what happens when a matrix is applied again and again, since $A^k \mathbf{v} = \lambda^k \mathbf{v}$. A **Markov chain**, in which tomorrow's state depends only on today's, is a matrix of transition probabilities applied once per day. Its long-run behaviour is the eigenvector for the eigenvalue 1, the distribution that the transitions leave unchanged; all other eigenvalues are smaller, so their parts fade away. Repeatedly multiplying until nothing changes is called **power iteration**, and it is how Google's original PageRank ranked web pages. Reinforcement learning in lesson L22 is built on the same kind of chain.
+
+### The singular value decomposition
+
+Every matrix, square or not, can be written as
+
+$$
+A = U \Sigma V^\top,
+$$
+
+where $U$ and $V$ have perpendicular unit columns and $\Sigma$ is diagonal with non-negative entries $\sigma_1 \ge \sigma_2 \ge \dots$, the **singular values**. In the transformation picture: rotate (by $V^\top$), stretch each axis by its singular value, rotate again (by $U$). The singular values summarise the matrix:
+
+| Quantity | From the SVD |
+|---|---|
+| rank | the number of non-zero singular values |
+| 2-norm, the largest stretch | $\sigma_1$ |
+| condition number | $\sigma_1 / \sigma_{\min}$ |
+| eigenvalues of $A^\top A$ | $\sigma_i^2$ |
+| best approximation of rank $k$ | keep the first $k$ terms: $U_k \Sigma_k V_k^\top$ |
+
+The last line is the Eckart–Young theorem, and it is why the SVD is everywhere: no matrix of rank $k$ is closer to $A$, and the error is exactly the size of the singular values left out. Applied to centred data, the columns of $V$ are the **principal components**, the directions of greatest variance, which is PCA (lesson L15). Applied to a table of ratings, the first few components are hidden "tastes", the idea behind recommender systems (lesson L20). `np.linalg.svd(A, full_matrices=False)` returns $U$, the singular values as a 1-D array, and $V^\top$, already transposed.
+
+<Callout kind="warn" title="Floating point: compare with allclose">
+Linear algebra results are almost never exact. `np.linalg.solve` on a simple system can return `1.9999999999999998` where you expect 2, and two correct methods can disagree in the last few digits. Compare with `np.allclose(a, b)`, never `==`, and print with `round` when the exact digits do not matter. Eigenvectors are also only defined up to sign, so two libraries, or two runs on different hardware, may return `v` and `-v`; both are right.
+</Callout>
+
+### Random numbers that can be repeated
+
+Computers cannot easily produce true randomness, so NumPy uses a **pseudo-random number generator**: a fixed rule that updates a hidden state and turns it into a number that passes every practical test of randomness. Start from the same state and you get the same sequence. The **seed** is a number that sets the starting state.
+
+Modern NumPy code creates a `Generator` object:
+
+```python
+rng = np.random.default_rng(42)   # PCG64 underneath
+rng.integers(1, 7, size=10)       # whole numbers from 1 to 6 (the upper end is excluded)
+rng.random(5)                     # uniform on [0, 1)
+rng.normal(0, 1, size=(3, 2))     # Gaussian, mean 0, standard deviation 1
+rng.choice(items, size=8, p=probs)  # sampling, with or without replacement
+rng.permutation(n), rng.shuffle(a)  # random orders
+```
+
+| Rule | Why |
+|---|---|
+| Make one generator per experiment and pass it around | every result can then be repeated from one seed |
+| Record the seed, even when you choose it at random | `np.random.SeedSequence().entropy` gives a fresh seed you can save |
+| Use `rng.spawn(n)` for parallel workers | the streams are guaranteed not to overlap, unlike seeds 1, 2, 3 |
+| Avoid `np.random.seed` and `np.random.rand` in new code | the older global functions use a different algorithm (MT19937) and hidden shared state |
+
+Each draw moves the state on, so the order of calls matters: inserting one extra `rng.random()` early in a program changes every later number. Libraries add their own generators on top. scikit-learn takes a `random_state` argument, and PyTorch has `torch.manual_seed`, which lesson D3 covers along with the extra steps needed for exactly repeatable training on a GPU.
+
+### Monte Carlo: answers by simulation
+
+When a probability is hard to work out, simulate it: run the random experiment many times and count. The **law of large numbers** says the average of $n$ independent draws approaches the true mean as $n$ grows, and the **central limit theorem** says how fast: the spread of the average, its **standard error**, is
+
+$$
+\text{SE} = \frac{\sigma}{\sqrt{n}},
+$$
+
+where $\sigma$ is the standard deviation of one draw. To halve the error you need four times as many samples; one more correct digit costs a hundred times more. For a fair die, $\sigma^2 = \tfrac{35}{12}$, so the average of 10,000 rolls is typically within about $\pm 0.017$ of 3.5. This $1/\sqrt{n}$ rule governs every simulation, from estimating $\pi$ to the stochastic gradients that train networks in lesson D4.
+
+<Callout kind="core" title="Under the hood: LAPACK, BLAS and PCG64">
+`np.linalg` is a thin layer over **LAPACK**, a Fortran library first released in 1992 and refined ever since, which itself calls **BLAS** for the matrix products. `solve` calls the LAPACK routine `gesv` (an LU factorisation with partial pivoting), `eigh` calls `syevd`, `svd` calls `gesdd`, and `lstsq` calls `gelsd`, an SVD-based method. Whichever BLAS NumPy was built with (OpenBLAS, Apple Accelerate or Intel MKL) decides the speed and the use of several processor cores, and can change the last few digits of a result, which is why answers differ slightly between computers. In the browser, Pyodide runs one thread with a portable build, so large products are slower.
+
+The `Generator` takes its raw bits from **PCG64**, a permuted congruential generator. Its state is a 128-bit number; each step multiplies it by a fixed constant and adds another, then scrambles the result with shifts and rotations to produce 64 random bits. Its period is $2^{128}$, far more numbers than could ever be used. The distributions are built on top: `integers` uses a rejection method so every face of a die is exactly equally likely, and `normal` uses the ziggurat algorithm, which turns uniform bits into Gaussian values with very few calculations. Because all of this is exact integer arithmetic, a seeded generator gives the same numbers on any computer, including the browser.
+</Callout>
+
+<Callout kind="tip" title="Name the shapes and the seed">
+Two habits save hours. Write the shapes of matrices in a comment beside each product, as in `# (30, 3) @ (3,) -> (30,)`, and give every function that uses randomness an `rng` argument instead of reaching for a global generator. Tests then become exact: same seed in, same numbers out.
+</Callout>
+
+## <span class="sec-tag">The code</span>From products to probabilities
+
+The cells move from vectors to matrices, then to the three big tools of `np.linalg` (solve, least squares, and eigenvalues with the SVD), then to random numbers. The project uses both halves: it recovers a bakery's production from its stock records, and simulates 10,000 dice rolls to check probability theory against experiment.
+
+<Run title="1. Vectors and their products">
+
+```python
+import numpy as np
+
+u = np.array([3.0, 4.0])
+v = np.array([4.0, -3.0])
+w = np.array([1.0, 2.0])
+
+# Three different products of two vectors
+print("u * w   (element by element):", u * w)
+print("u @ w   (dot product):       ", u @ w, "= np.dot(u, w) =", np.dot(u, w), "= (u * w).sum() =", (u * w).sum())
+print("np.outer(u, w) (every pair): \n", np.outer(u, w))
+
+# Lengths (norms)
+print("length of u:", np.linalg.norm(u), "= sqrt(u @ u) =", np.sqrt(u @ u))
+print("norms of w:  L1 =", np.linalg.norm(w, 1), "| L2 =", round(np.linalg.norm(w), 4), "| largest entry =", np.linalg.norm(w, np.inf))
+
+# The dot product measures the angle between two vectors
+def cosine(a, b):
+    return (a @ b) / (np.linalg.norm(a) * np.linalg.norm(b))
+
+print("cosine(u, v):", cosine(u, v), "-> u and v are perpendicular")
+print("angle between u and w:", round(np.degrees(np.arccos(cosine(u, w))), 2), "degrees")
+print("projection of w onto u:", (w @ u) / (u @ u) * u)
+
+# @ with matrices: the inner sizes must match
+A = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])     # shape (3, 2)
+print("A @ w:   (3, 2) @ (2,)   ->", (A @ w).shape, A @ w)
+print("w @ A.T: (2,) @ (2, 3)   ->", (w @ A.T).shape, w @ A.T)
+print("A.T @ A: (2, 3) @ (3, 2) ->", (A.T @ A).shape)
+try:
+    A @ np.ones(3)
+except ValueError as e:
+    print("A @ np.ones(3) fails with", type(e).__name__ + ": the inner sizes are 2 and 3")
+```
+
+</Run>
+
+The first three lines are the three products from the theory, side by side. `u * w` multiplies matching entries and returns a vector; `u @ w` multiplies matching entries and adds them up, returning the single number 11; `np.outer` multiplies every entry of `u` by every entry of `w`, returning a matrix. Mixing up the first two is a common bug, because both run without complaint.
+
+`np.linalg.norm` gives the length of `u`, 5, the hypotenuse of a 3–4–5 triangle, and with a second argument it gives the L1 norm or the largest entry instead. The cosine of the angle between `u` and `v` is exactly 0, so they are perpendicular: swapping the entries of a 2-D vector and negating one always gives a perpendicular vector. The angle between `u` and `w` is about 10 degrees, and the projection of `w` onto `u` is the part of `w` that points along `u`, a multiple of `u`.
+
+The last lines show the shape rule for `@`. A `(3, 2)` matrix times a vector of length 2 gives length 3; the same numbers come from `w @ A.T`, with the vector on the left. `A.T @ A` is `(2, 2)`, a small square matrix built from a tall one, which reappears in least squares. When the inner sizes differ, 2 against 3, NumPy refuses with a `ValueError` instead of guessing.
+
+<Run title="2. Matrices as transformations">
+
+```python
+import matplotlib.pyplot as plt
+
+theta = np.radians(30)
+R = np.array([[np.cos(theta), -np.sin(theta)],
+              [np.sin(theta),  np.cos(theta)]])          # rotate by 30 degrees
+S = np.array([[2.0, 0.0], [0.0, 0.5]])                   # stretch x, squash y
+H = np.array([[1.0, 1.0], [0.0, 1.0]])                   # shear
+
+square = np.array([[0, 1, 1, 0, 0],
+                   [0, 0, 1, 1, 0]], dtype=float)        # corners as columns
+t = np.linspace(0, 2 * np.pi, 100)
+circle = np.vstack([np.cos(t), np.sin(t)])               # 100 points as columns
+
+print("R moves (1, 0) to", (R @ [1.0, 0.0]).round(3))
+print("R keeps every length:", np.allclose(np.linalg.norm(R @ circle, axis=0), 1), "| R.T @ R is the identity:", np.allclose(R.T @ R, np.eye(2)))
+print("determinants: R =", round(np.linalg.det(R), 6), "| S =", round(np.linalg.det(S), 6), "| H =", round(np.linalg.det(H), 6))
+print("S @ H =", (S @ H).tolist(), "| H @ S =", (H @ S).tolist(), "| same:", np.allclose(S @ H, H @ S))
+
+P = np.array([[1.0, 2.0], [2.0, 4.0]])                   # second column = 2 x first
+print("P: det =", round(np.linalg.det(P), 6), "| rank =", np.linalg.matrix_rank(P), "| P @ circle lies on one line:", np.linalg.matrix_rank(P @ circle))
+
+fig, axes = plt.subplots(1, 4, figsize=(13, 3.4))
+for ax, (name, M) in zip(axes, [("R: rotate 30°", R), ("S: stretch", S), ("H: shear", H), ("S @ H: shear, then stretch", S @ H)]):
+    ax.plot(*circle, color="0.75", lw=1, ls="--")
+    ax.plot(*square, color="0.6", lw=1)
+    ax.plot(*(M @ circle), color="tab:blue", lw=1.6)
+    ax.fill(*(M @ square), color="tab:orange", alpha=0.5)
+    ax.set_title(f"{name}\ndet = {np.linalg.det(M):.2f}", fontsize=10)
+    ax.set_aspect("equal"); ax.set_xlim(-3, 3); ax.set_ylim(-2.2, 2.2); ax.grid(alpha=0.3)
+fig.tight_layout()
+plt.show()
+```
+
+</Run>
+
+Each matrix here is a movement of the plane. `R` turns everything by 30 degrees: the point `(1, 0)` moves to `(cos 30°, sin 30°)`, every point on the unit circle stays on it, and $R^\top R$ is the identity, the signature of a rotation. `S` stretches the x-axis by 2 and squashes the y-axis by half, and `H` slides each point sideways by its height, a shear.
+
+All three determinants are 1, so none of them changes areas: `S` doubles widths and halves heights, and a shear tilts the square without changing its area. Multiplying `S @ H` and `H @ S` gives different matrices, because shearing then stretching is not the same movement as stretching then shearing. The plots show this: the orange shape is the image of the unit square, the blue curve the image of the unit circle, and the last panel is the shear followed by the stretch.
+
+`P` is singular. Its second column is twice its first, so every output is a multiple of `(1, 2)`: the whole plane is squashed onto one line. Its determinant is 0, its rank is 1, and the image of the circle has rank 1 too. There is no way back, because many different inputs land on each output point.
+
+<Run title="3. Solving systems of equations">
+
+```python
+# 2x +  y -  z =   8
+# -3x - y + 2z = -11
+# -2x + y + 2z =  -3
+A = np.array([[ 2.0,  1.0, -1.0],
+              [-3.0, -1.0,  2.0],
+              [-2.0,  1.0,  2.0]])
+b = np.array([8.0, -11.0, -3.0])
+
+x = np.linalg.solve(A, b)
+print("x, y, z =", x, "| check A @ x == b:", np.allclose(A @ x, b))
+print("the same through the inverse:", np.linalg.inv(A) @ b)
+
+B = np.column_stack([b, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])   # three right-hand sides
+print("solve for three right-hand sides at once:", np.linalg.solve(A, B).shape)
+
+singular = np.array([[1.0, 2.0], [2.0, 4.0]])
+try:
+    np.linalg.solve(singular, [1.0, 2.0])
+except np.linalg.LinAlgError as e:
+    print("a singular matrix:", type(e).__name__, "-", e)
+
+# Ill-conditioned systems lose digits
+print(f"\n{'n':>3}{'condition number':>18}{'largest error in x':>21}")
+for n in (4, 8, 12):
+    i = np.arange(n)
+    Hn = 1.0 / (i[:, None] + i[None, :] + 1)             # the Hilbert matrix
+    x_true = np.ones(n)
+    x_hat = np.linalg.solve(Hn, Hn @ x_true)
+    print(f"{n:>3}{np.linalg.cond(Hn):>18.1e}{np.abs(x_hat - x_true).max():>21.1e}")
+
+# solve versus inv: same answer, more work, less accuracy
+rng = np.random.default_rng(0)
+M = rng.normal(size=(300, 300))
+y = rng.normal(size=300)
+x1 = np.linalg.solve(M, y)
+x2 = np.linalg.inv(M) @ y
+print("\nresidual |M x - y| with solve:", f"{np.linalg.norm(M @ x1 - y):.1e}", "| with inv:", f"{np.linalg.norm(M @ x2 - y):.1e}")
+```
+
+</Run>
+
+`np.linalg.solve` finds the unique solution of the three equations, $x = 2$, $y = 3$, $z = -1$, and multiplying back confirms it. The inverse gives the same answer here, but it does more work and is less accurate, as the end of the cell shows. Passing a matrix of right-hand sides, one per column, solves all of them with a single factorisation of `A`.
+
+The singular matrix from the previous cell has no inverse, and `solve` says so with `LinAlgError` rather than returning nonsense. The more dangerous case is the Hilbert matrix, a famous example with entries $1/(i + j + 1)$ that is invertible but very nearly singular. For each size, the cell builds a right-hand side whose exact solution is all ones, solves, and records the largest error. The condition number climbs from about $10^4$ to about $10^{16}$, and the error grows with it: tiny for size 4, around $10^{-7}$ for size 8, and for size 12 the answer is wrong in the first decimal place, with no warning. The rule of thumb in the theory predicts this, and the exact errors vary from one computer to another.
+
+The last two lines solve a random $300 \times 300$ system both ways. The residuals are both tiny, and the one from `solve` is normally the smaller of the two. For large matrices the inverse also takes longer, which is why `inv` rarely appears in serious code.
+
+<Run title="4. Least squares: fitting a curve">
+
+```python
+# Made-up measurements: a curve plus noise
+rng = np.random.default_rng(4)
+x = np.linspace(0, 10, 30)
+y = 1.5 + 0.8 * x - 0.05 * x**2 + rng.normal(0, 0.4, size=x.size)
+
+X = np.column_stack([np.ones_like(x), x, x**2])          # design matrix, shape (30, 3)
+print("30 equations, 3 unknowns: X has shape", X.shape)
+
+coef, rss, rank, sv = np.linalg.lstsq(X, y, rcond=None)
+print("lstsq:            ", coef.round(4), "| residual sum of squares:", rss.round(3), "| rank:", rank)
+print("normal equations: ", np.linalg.solve(X.T @ X, X.T @ y).round(4))
+print("pseudo-inverse:   ", (np.linalg.pinv(X) @ y).round(4))
+Q, Rq = np.linalg.qr(X)
+print("QR:               ", np.linalg.solve(Rq, Q.T @ y).round(4))
+print("np.polyfit (highest power first):", np.polyfit(x, y, 2).round(4))
+
+fitted = X @ coef
+resid = y - fitted
+print("residuals sum to", f"{resid.sum():.1e}", "and are perpendicular to every column:", np.allclose(X.T @ resid, 0))
+r2 = 1 - (resid @ resid) / ((y - y.mean()) @ (y - y.mean()))
+print("R squared:", round(r2, 4))
+
+line, rss_line, *_ = np.linalg.lstsq(X[:, :2], y, rcond=None)
+print("a straight line instead:", line.round(4), "| residual sum of squares:", rss_line.round(3))
+print("condition number of X:", round(np.linalg.cond(X), 1), "| of X.T @ X:", round(np.linalg.cond(X.T @ X), 1))
+```
+
+</Run>
+
+The made-up measurements follow a gentle curve, $1.5 + 0.8x - 0.05x^2$, plus noise. To fit a parabola, each measurement becomes one equation $c_0 + c_1 x + c_2 x^2 = y$, so the **design matrix** `X` has a column of ones, a column of `x` and a column of `x**2`: 30 equations, 3 unknowns.
+
+`np.linalg.lstsq` returns four things: the coefficients, the residual sum of squares, the rank of `X` and its singular values. The coefficients, about 1.42, 0.86 and −0.058, are close to the true 1.5, 0.8 and −0.05; the noise prevents an exact match. The normal equations, the pseudo-inverse and a QR factorisation all give the same numbers, and `np.polyfit` does too, listing the highest power first.
+
+The residuals are perpendicular to every column of `X`, the condition that defines the least-squares solution, and because one column is all ones they also sum to zero. $R^2$ of about 0.83 says the curve explains 83% of the variation in `y`. A straight line, using only the first two columns, leaves more than twice the residual sum of squares, so the curvature is real. The last line shows the warning from the theory in numbers: the normal equations square the condition number, from about 140 to about 20,000. Here that costs only a few digits, but with badly scaled features it can cost all of them.
+
+<Run title="5. Eigenvalues and a Markov chain">
+
+```python
+# A symmetric matrix: eigh
+C = np.array([[2.0, 1.0], [1.0, 2.0]])
+vals, vecs = np.linalg.eigh(C)
+print("eigenvalues:", vals, "| eigenvectors (columns):\n", vecs.round(4))
+for lam, vec in zip(vals, vecs.T):
+    print(f"  C @ v = {(C @ vec).round(4)}  =  {lam:.0f} * v = {(lam * vec).round(4)}")
+print("rebuilt from V diag(lambda) V.T:", np.allclose(vecs @ np.diag(vals) @ vecs.T, C))
+
+# A Markov chain: tomorrow's weather depends only on today's
+states = ["sunny", "cloudy", "rainy"]
+T = np.array([[0.7, 0.2, 0.1],
+              [0.3, 0.4, 0.3],
+              [0.2, 0.3, 0.5]])                         # each row sums to 1
+today = np.array([0.0, 0.0, 1.0])                       # it is raining
+print("\nrain today -> tomorrow:", (today @ T).round(3), "-> in two days:", (today @ T @ T).round(3))
+
+p = today.copy()
+for day in range(30):
+    p = p @ T
+print("after 30 days (power iteration):  ", p.round(4))
+print("T to the power 30, any start row: ", np.linalg.matrix_power(T, 30)[0].round(4))
+
+vals_T, vecs_T = np.linalg.eig(T.T)                     # left eigenvectors of T
+k = np.argmin(np.abs(vals_T - 1))
+pi = np.real(vecs_T[:, k]) / np.real(vecs_T[:, k]).sum()
+print("eigenvalues of T:", np.sort(np.real(vals_T)).round(4))
+print("eigenvector for eigenvalue 1:     ", pi.round(4), "| stays put:", np.allclose(pi @ T, pi))
+print("long-run share of days:", dict(zip(states, pi.round(3).tolist())))
+```
+
+</Run>
+
+`C` is symmetric, so `eigh` applies. Its eigenvalues are 1 and 3, in increasing order, and its eigenvectors are the two diagonals of the square, the columns of `vecs`. The loop checks the definition: multiplying each eigenvector by `C` gives the same vector scaled by its eigenvalue. Along the diagonal `(1, 1)` the matrix stretches by 3, along `(-1, 1)` by 1, and putting $V \Lambda V^\top$ back together gives `C` exactly. The signs of eigenvectors are arbitrary, so another computer may print `(0.7071, -0.7071)` for the first one.
+
+The weather model is a Markov chain with three states. Row $i$ of `T` holds the probabilities of tomorrow's weather given today's, so each row sums to 1, and a distribution over today's weather times `T` gives tomorrow's. Starting from a rainy day, rain stays likeliest tomorrow, but within two days the three states are nearly even.
+
+Applying `T` thirty times, by a loop or by `np.linalg.matrix_power`, settles on about 46% sunny, 28% cloudy and 26% rainy, whatever the start. That limit is the eigenvector of $T^\top$ for the eigenvalue 1, scaled so its entries sum to 1; the transpose appears because the distribution multiplies `T` from the left. The other eigenvalues, about 0.47 and 0.13, are smaller than 1, so their parts shrink by those factors every day, which is why the chain forgets its start within a week or two.
+
+<Run title="6. The singular value decomposition">
+
+```python
+# Made-up ratings: 8 people x 6 films, driven by two hidden tastes plus noise
+rng = np.random.default_rng(6)
+taste = rng.normal(size=(8, 2))
+film = rng.normal(size=(2, 6))
+ratings = 3 + taste @ film + rng.normal(0, 0.15, size=(8, 6))
+
+U, s, Vt = np.linalg.svd(ratings, full_matrices=False)
+print("shapes: U", U.shape, "| s", s.shape, "| Vt", Vt.shape)
+print("singular values:", s.round(3))
+print("rebuilt exactly:", np.allclose(U @ np.diag(s) @ Vt, ratings), "| U has orthonormal columns:", np.allclose(U.T @ U, np.eye(6)))
+
+energy = np.cumsum(s**2) / np.sum(s**2)
+print("share of the total captured by the first k:", energy.round(4))
+for k in (1, 2, 3):
+    approx = U[:, :k] * s[:k] @ Vt[:k]
+    err = np.linalg.norm(ratings - approx)
+    print(f"rank {k}: error {err:.3f}  =  sqrt of the dropped squares {np.sqrt(np.sum(s[k:]**2)):.3f}")
+
+print("s squared = eigenvalues of ratings.T @ ratings:", np.allclose(np.sort(s**2), np.linalg.eigvalsh(ratings.T @ ratings)))
+print("2-norm = largest singular value:", np.isclose(np.linalg.norm(ratings, 2), s[0]), "| condition number = s[0] / s[-1]:", np.isclose(np.linalg.cond(ratings), s[0] / s[-1]))
+
+# The same idea on centred data gives the principal directions (PCA)
+pts = rng.normal(size=(500, 2)) @ np.array([[3.0, 0.0], [0.0, 0.5]]) @ R.T
+centred = pts - pts.mean(axis=0)
+_, sp, Vp = np.linalg.svd(centred, full_matrices=False)
+print("\nmain direction of the cloud:", Vp[0].round(3), "| angle:", round(np.degrees(np.arctan2(abs(Vp[0, 1]), abs(Vp[0, 0]))), 1), "degrees",
+      "| variance along each direction:", (sp**2 / (len(pts) - 1)).round(3))
+```
+
+</Run>
+
+The ratings table is made up: 8 people and 6 films, built from two hidden "tastes" per person and two matching scores per film, plus a little noise, all shifted by 3. `np.linalg.svd` with `full_matrices=False` returns `U` with one column per singular value, the singular values as a 1-D array, and `Vt`, which is $V^\top$ already transposed. Multiplying them back rebuilds the table exactly.
+
+The singular values show the structure at once. Three are large and three are tiny, and the first three capture 99.94% of the total. Three, not two, because the constant 3 added to every rating is a pattern of its own: a matrix of all 3s has rank 1. The tiny three are the noise. Keeping $k$ terms gives the best rank-$k$ approximation, and its error equals the square root of the sum of the squares of the singular values left out, exactly as the Eckart–Young theorem says. With three terms the error falls from 10.4 to 0.5.
+
+The next lines connect the SVD to the rest of the lesson: the squared singular values are the eigenvalues of `ratings.T @ ratings`, the 2-norm is the largest singular value, and the condition number is the ratio of the largest to the smallest. The last lines run PCA on a cloud of 500 points stretched 3 to 0.5 and then turned by 30 degrees with the rotation `R` from cell 2. The first row of `Vp` points along the cloud at about 30 degrees, and the variances along the two directions, about 8.8 and 0.26, are close to $3^2$ and $0.5^2$.
+
+<Run title="7. Random numbers that repeat">
+
+```python
+rng = np.random.default_rng(42)
+print("bit generator:", type(rng.bit_generator).__name__)
+print("integers 1 to 6:   ", rng.integers(1, 7, size=10))
+print("uniform in [0, 1): ", rng.random(4).round(3))
+print("normal(170, 10):   ", rng.normal(170, 10, size=4).round(1))
+print("choice with probabilities:", rng.choice(["red", "green", "blue"], size=8, p=[0.5, 0.3, 0.2]))
+print("permutation of 0 to 9:    ", rng.permutation(10))
+deck = np.arange(10)
+rng.shuffle(deck)
+print("shuffled in place:        ", deck)
+
+# The same seed gives the same numbers
+print("\nseed 7 twice:", np.random.default_rng(7).random(3).round(4), np.random.default_rng(7).random(3).round(4))
+print("seed 8:      ", np.random.default_rng(8).random(3).round(4))
+
+# Each draw moves the generator on, so the order of calls matters
+g = np.random.default_rng(7)
+first, second = g.random(3), g.random(3)
+print("two calls on one generator differ:", not np.allclose(first, second), "| first matches a fresh seed 7:", np.allclose(first, np.random.default_rng(7).random(3)))
+
+# The older global functions use a different algorithm
+np.random.seed(7)
+print("legacy np.random.seed(7); np.random.random(3):", np.random.random(3).round(4), "(a different stream)")
+
+# Independent streams for parallel work
+children = np.random.default_rng(2024).spawn(3)
+print("three spawned streams:", [c.integers(0, 100, size=3).tolist() for c in children])
+
+# A recorded seed: no seed means fresh entropy, which you can save
+ss = np.random.SeedSequence()
+print("a fresh seed is a whole number below 2**128:", 0 <= ss.entropy < 2**128, "| save ss.entropy to repeat the run")
+
+# Monte Carlo: estimate pi from random points in a square
+pts = np.random.default_rng(0).random((1_000_000, 2))
+inside = (pts**2).sum(axis=1) <= 1
+print("\npi estimated from 1,000,000 points:", 4 * inside.mean(), "| error:", f"{abs(4 * inside.mean() - np.pi):.4f}")
+```
+
+</Run>
+
+`np.random.default_rng(42)` creates a generator backed by PCG64. Its methods cover the everyday needs: whole numbers, with the upper end excluded so `integers(1, 7)` gives 1 to 6; uniform numbers in $[0, 1)$; Gaussian numbers with a chosen mean and standard deviation; a weighted choice from a list; a random order with `permutation`, and an in-place shuffle with `shuffle`. Run the cell again and every number is the same, because the seed fixes the starting state.
+
+The next lines show the rules. Two generators seeded with 7 produce the same numbers, and seed 8 produces different ones. One generator called twice gives two different sets, because each draw moves its state on; the first set matches a fresh generator with seed 7. The older global function, after `np.random.seed(7)`, gives yet another stream, because it uses a different algorithm, so seeds cannot be carried between the two systems.
+
+`spawn` splits one generator into independent children, one per parallel worker, with no risk of overlapping streams. A generator made without a seed draws fresh randomness from the operating system, and its `SeedSequence` records that seed as a 128-bit number that can be saved to repeat the run. Finally, a Monte Carlo estimate of $\pi$: the fraction of random points in the unit square that fall inside the quarter circle is close to $\pi/4$, and a million points give about three correct decimal places, as the $1/\sqrt{n}$ rule predicts.
+
+<Run title="8. Project: a bakery's books and 10,000 dice">
+
+```python
+import matplotlib.pyplot as plt
+
+# Part 1: a system of equations. A bakery's recipes, kg of each ingredient per batch:
+#                 bread  cake  cookies
+recipe = np.array([[5.0,  2.0,  1.5],    # flour
+                   [0.5,  1.5,  1.0],    # sugar
+                   [0.5,  1.0,  1.2]])   # butter
+used = np.array([45.5, 14.0, 13.0])      # kg used today (made-up stock records)
+
+batches = np.linalg.solve(recipe, used)
+print("batches of bread, cake, cookies:", batches.round(6), "| check:", np.allclose(recipe @ batches, used))
+print("condition number of the recipe matrix:", round(np.linalg.cond(recipe), 1))
+
+miscount = used + np.array([0.0, 0.5, 0.0])                 # half a kilo of sugar miscounted
+print("if the sugar count is 0.5 kg too high:", np.linalg.solve(recipe, miscount).round(2))
+
+# Part 2: 10,000 dice rolls
+rng = np.random.default_rng(2024)
+rolls = rng.integers(1, 7, size=10_000)
+counts = np.bincount(rolls, minlength=7)[1:]
+expected = len(rolls) / 6
+chi2 = ((counts - expected) ** 2 / expected).sum()
+print("\ncounts of 1 to 6:", counts, "| expected", round(expected, 1), "each")
+print("chi-square statistic:", round(chi2, 2), "(a fair die stays under 11.07 in 95% of experiments)")
+print(f"mean: {rolls.mean()} (exact 3.5) | variance: {rolls.var():.3f} (exact {35 / 12:.3f})")
+
+running = np.cumsum(rolls) / np.arange(1, len(rolls) + 1)
+print("running mean after 10, 100, 1,000, 10,000 rolls:", running[[9, 99, 999, 9999]].round(3))
+
+faces = np.arange(1, 7)
+exact = np.bincount(np.add.outer(faces, faces).ravel(), minlength=13)[2:] / 36
+two = rng.integers(1, 7, size=(10_000, 2)).sum(axis=1)
+simulated = np.bincount(two, minlength=13)[2:] / len(two)
+print("two dice, P(sum = 7): simulated", simulated[5], "| exact", round(exact[5], 4), "| largest gap over all sums:", round(np.abs(simulated - exact).max(), 4))
+
+four = rng.integers(1, 7, size=(10_000, 4))
+print("at least one six in 4 rolls:        simulated", (four == 6).any(axis=1).mean(), "| exact", round(1 - (5 / 6) ** 4, 4))
+pairs = rng.integers(1, 7, size=(10_000, 24, 2))
+print("a double six in 24 rolls of 2 dice: simulated", (pairs == 6).all(axis=2).any(axis=1).mean(), "| exact", round(1 - (35 / 36) ** 24, 4))
+
+print(f"\n{'rolls per experiment':>21}{'spread of the mean':>20}{'theory':>9}")
+for n in (10, 100, 1000, 10_000):
+    means = rng.integers(1, 7, size=(200, n)).mean(axis=1)
+    print(f"{n:>21,}{means.std():>20.4f}{np.sqrt(35 / 12 / n):>9.4f}")
+
+fig, axes = plt.subplots(1, 3, figsize=(14, 3.8))
+axes[0].bar(faces, counts, color="tab:blue")
+axes[0].axhline(expected, color="tab:red", ls="--", label="expected")
+axes[0].set_ylim(1400, 1800); axes[0].set_title("10,000 rolls of one die"); axes[0].set_xlabel("face"); axes[0].legend()
+sums = np.arange(2, 13)
+axes[1].bar(sums, simulated, color="tab:orange", label="simulated")
+axes[1].plot(sums, exact, "ko-", ms=4, label="exact")
+axes[1].set_title("sum of two dice"); axes[1].set_xlabel("sum"); axes[1].legend()
+n = np.arange(1, len(rolls) + 1)
+band = 2 * np.sqrt(35 / 12 / n)
+axes[2].fill_between(n, 3.5 - band, 3.5 + band, color="0.85", label="3.5 ± 2 standard errors")
+axes[2].plot(n, running, color="tab:purple", lw=1.2, label="running mean")
+axes[2].axhline(3.5, color="k", lw=0.8)
+axes[2].set_xscale("log"); axes[2].set_ylim(2, 5); axes[2].set_title("the mean settles towards 3.5"); axes[2].set_xlabel("number of rolls"); axes[2].legend()
+fig.tight_layout()
+plt.show()
+```
+
+</Run>
+
+**The bakery.** Each column of `recipe` is one product, the kilograms of flour, sugar and butter in one batch, and `used` is the day's stock record. `recipe @ batches = used` is three equations in three unknowns, and `solve` recovers 6 batches of bread, 4 of cake and 5 of cookies. The condition number, about 17, is small, so the answer is trustworthy. It also says how sensitive the answer is: if the sugar count is off by just 0.5 kg, the solution changes to about 5.87, 4.77 and 4.42 batches, which are not whole numbers, a clear sign that a stock record is wrong. Checking a solution for impossible values is often the cheapest error check there is.
+
+**The dice.** 10,000 rolls from a seeded generator come out close to 1,667 per face; the bar chart's axis starts at 1,400 to make the small differences visible. The chi-square statistic adds up the squared gaps between counts and expectations, scaled by the expectations, and a fair die gives a value under 11.07 in 95% of experiments, so these rolls are entirely consistent with fairness. The mean and variance are close to the exact $3.5$ and $35/12$, and the running mean wanders early on and then settles, the law of large numbers in action.
+
+The exact distribution of the sum of two dice comes from `np.add.outer`, a $6 \times 6$ table of all 36 equally likely sums, and `bincount`: 7 is the most likely sum at $6/36$. The simulated frequencies match it to within a few thousandths. The next two lines are the Chevalier de Méré's famous seventeenth-century puzzle. Getting at least one six in four rolls happens slightly more than half the time, $1 - (5/6)^4 \approx 0.518$, while a double six in 24 rolls of two dice happens slightly less than half the time, $1 - (35/36)^{24} \approx 0.491$. De Méré noticed the difference at the gambling table, and the simulations, each a single line of array code, reproduce it. Note how the shapes `(10_000, 4)` and `(10_000, 24, 2)` hold all the experiments at once, and `any` and `all` reduce them along the right axes.
+
+The last table repeats an experiment of $n$ rolls 200 times and measures how much the mean varies. Each tenfold increase in rolls shrinks the spread by about $\sqrt{10} \approx 3.2$, matching $\sqrt{35/12}/\sqrt{n}$, and the grey band in the third plot is that same rule: the running mean spends almost all of its time inside two standard errors of 3.5.
+## Check yourself
+
+<div class="quiz" data-q="linalgRandom"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Scale your features before fitting a polynomial
+
+Fit a degree-9 polynomial by least squares to 40 made-up measurements with `x` running from 0 to 100. Then rescale `x` to run from −1 to 1 and fit again. For each version, print the condition number of the design matrix, the rank that `lstsq` used, and the residual sum of squares. Explain the difference.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(3)
+x = np.linspace(0, 100, 40)                      # badly scaled: x**9 reaches 10**18
+y = np.sin(x / 15) + rng.normal(0, 0.05, size=x.size)
+
+def design(x, degree):
+    return np.column_stack([x**p for p in range(degree + 1)])   # columns 1, x, x**2, ...
+
+print(f"{'x scaling':<12}{'cond(X)':>10}{'rank used':>11}{'RSS':>9}")
+for label, xs in [("0 to 100", x), ("-1 to 1", (x - 50) / 50)]:
+    X = design(xs, 9)
+    coef, _, rank, sv = np.linalg.lstsq(X, y, rcond=None)
+    print(f"{label:<12}{np.linalg.cond(X):>10.1e}{rank:>11}{np.sum((X @ coef - y) ** 2):>9.3f}")
+    print(f"{'':<12}largest singular value / smallest: {sv[0]:.1e} / {sv[-1]:.1e}")
+```
+
+With `x` from 0 to 100, the columns of the design matrix run from 1 to $100^9 = 10^{18}$. Their sizes differ so wildly that the condition number reaches about $10^{19}$, beyond what a `float64` can resolve. `lstsq` detects this: it treats every singular value smaller than a tiny fraction of the largest as zero, and here only 6 of the 10 survive, so it effectively fits a lower-degree polynomial and leaves a residual sum of squares nearly 20 times larger. Rescaled to $[-1, 1]$, every column lies between −1 and 1, the condition number drops to about 1,200, all 10 directions are used, and the fit reaches the noise level. Nothing about the data changed, only its units. This is why models are fitted on standardised features (lesson L7), and why `np.polyfit` and `numpy.polynomial` rescale `x` internally. Solving the normal equations instead would be worse still, since they square a condition number that is already too large.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>PageRank on a five-page website
+
+A random surfer on a small website follows a random link on the current page 85% of the time, and otherwise jumps to any page at random. Build the transition matrix from a table of links, find the long-run share of time spent on each page by power iteration, and check it against the eigenvector for the eigenvalue 1.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+
+# links[i, j] = 1 if page i links to page j
+pages = ["home", "about", "blog", "shop", "faq"]
+links = np.array([[0, 1, 1, 1, 0],
+                  [1, 0, 0, 0, 0],
+                  [1, 0, 0, 1, 1],
+                  [1, 0, 0, 0, 1],
+                  [1, 0, 1, 0, 0]], dtype=float)
+
+n = len(pages)
+P = links / links.sum(axis=1, keepdims=True)     # follow a random link: rows sum to 1
+d = 0.85                                         # the probability of following a link
+G = d * P + (1 - d) / n                          # otherwise jump to any page
+
+r = np.full(n, 1 / n)
+for step in range(100):
+    new = r @ G
+    if np.abs(new - r).sum() < 1e-12:
+        break
+    r = new
+print("power iteration converged after", step, "steps")
+
+vals, vecs = np.linalg.eig(G.T)
+k = np.argmin(np.abs(vals - 1))
+r_eig = np.real(vecs[:, k]) / np.real(vecs[:, k]).sum()
+print("same as the eigenvector:", np.allclose(r, r_eig))
+for i in np.argsort(-r):
+    print(f"  {pages[i]:<6}{r[i]:.3f}")
+```
+
+Dividing each row of `links` by its number of links, with `keepdims` so the `(5, 1)` totals broadcast across the rows, gives the probabilities of following each link. The surfer's step is a mixture: with probability 0.85 follow `P`, otherwise jump uniformly, which adds $0.15/5$ to every entry. Every row of `G` still sums to 1, so it is a Markov chain, and the random jumps make every page reachable from every other, which guarantees a single long-run distribution. Power iteration reaches it in a few dozen steps, and it matches the eigenvector of $G^\top$ for the eigenvalue 1. The home page ranks first because every other page links to it; the about page ranks last because only the home page links to it, and that link is shared with two others. This is the original PageRank idea: a page is important if important pages link to it.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>The birthday problem, simulated
+
+How likely is it that at least two people in a group of 23 share a birthday? Simulate 100,000 groups in one array, with birthdays as whole numbers from 0 to 364, and detect shared birthdays without a loop over people. Compare with the exact answer $1 - \prod_{k=0}^{n-1} \frac{365 - k}{365}$, give the simulation's margin of error, and find the smallest group with a better-than-even chance.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(23)
+trials = 100_000
+
+def shared_birthday(people, trials, rng):
+    days = np.sort(rng.integers(0, 365, size=(trials, people)), axis=1)
+    return (np.diff(days, axis=1) == 0).any(axis=1)    # equal neighbours after sorting
+
+def exact(people):
+    return 1 - np.prod((365 - np.arange(people)) / 365)
+
+hits = shared_birthday(23, trials, rng)
+p = hits.mean()
+se = np.sqrt(p * (1 - p) / trials)
+print(f"23 people: simulated {p:.4f} ± {2 * se:.4f} | exact {exact(23):.4f}")
+
+sizes = np.arange(2, 61)
+probs = np.array([exact(k) for k in sizes])
+print("smallest group with a better-than-even chance:", sizes[np.argmax(probs > 0.5)])
+for k in (10, 30, 50, 60):
+    print(f"{k} people: exact {exact(k):.3f} | simulated {shared_birthday(k, 20_000, rng).mean():.3f}")
+```
+
+The whole simulation is one `(100000, 23)` array of birthdays. Sorting each row puts equal birthdays next to each other, so a shared birthday is a zero in `np.diff` along the row, and `any(axis=1)` gives one answer per group. About 51% of groups contain a shared birthday, matching the exact 0.5073 within the margin of two standard errors, $2\sqrt{p(1-p)/n} \approx 0.003$. The exact formula multiplies the chances that each new person misses all earlier birthdays, and 23 is the smallest group where a match is more likely than not. The answer surprises most people because there are $23 \times 22 / 2 = 253$ pairs to compare, not 23. The same counting explains why random identifiers need many bits: with $2^{64}$ possible values, a collision becomes likely after only about $2^{32}$ of them.
+
+</details>
+</div>
+
+## Summary
+
+- **Products:** `*` multiplies element by element, `@` and `np.dot` give the dot product or the matrix product, and `np.outer` gives every pair. The dot product measures angles; cosine similarity is the dot product of unit vectors. `np.linalg.norm` gives lengths.
+- **A matrix is a transformation.** Its columns are where the basis vectors land, `(m, n) @ (n, p)` gives `(m, p)`, products compose movements and the order matters. The determinant scales areas, and a determinant of 0 or a rank below full means space is squashed and there is no inverse.
+- **Solve, don't invert.** `np.linalg.solve` for square systems, `np.linalg.lstsq(A, b, rcond=None)` for least squares, `pinv` for awkward cases. Check `np.linalg.cond`: a condition number of $10^k$ costs about $k$ digits. Scale features before fitting.
+- **Eigenvectors** are the directions a matrix only stretches. Use `eigh` for symmetric matrices. The long-run state of a Markov chain is the eigenvector for the eigenvalue 1, which power iteration also finds.
+- **The SVD** $A = U \Sigma V^\top$ works for any matrix: rotate, stretch, rotate. The singular values give the rank, the norm and the condition number, and keeping the largest $k$ gives the best rank-$k$ approximation, the basis of PCA and recommender systems.
+- **Randomness:** make one `np.random.default_rng(seed)` and pass it everywhere; record the seed; use `spawn` for parallel work; avoid the old global `np.random` functions in new code.
+- **Monte Carlo** answers probability questions by simulating many experiments at once in an array. The error shrinks like $1/\sqrt{n}$, so each extra digit costs a hundred times more samples.
