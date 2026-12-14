@@ -1,0 +1,749 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Vectorisation and broadcasting
+module: t3
+meta: About 55 minutes · Universal functions; the broadcasting rules; reductions along an axis; replacing loops; einsum; memory and its limits · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Fast numerical Python is written without loops. Instead of visiting each number in turn, you write one expression for a whole array and let NumPy run the loop in compiled code, often a hundred times faster. Two ideas make this possible. Universal functions apply an operation element by element, and broadcasting lets arrays of different shapes combine, so that a row of column means can be subtracted from a whole table in one line. This lesson covers both, the reductions that summarise along an axis, the standard tricks for turning a loop into array code, and einsum, a compact language for any product or sum of arrays. The project computes all half a million distances between 1,000 points with no loop at all, the core of nearest-neighbour methods and clustering.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Stretching shapes to fit
+
+<Fig name="t3-broadcast" wide caption="<b>Left:</b> broadcasting a <code>(3, 4)</code> array with a row of shape <code>(4,)</code>. The shapes are lined up from the right; the row is treated as <code>(1, 4)</code> and repeated down the three rows, so each column gets its own number added. <b>Middle:</b> a column <code>(3, 1)</code> plus a row <code>(1, 4)</code>. Both are stretched, to <code>(3, 4)</code>, giving every pairwise sum, an <i>outer</i> sum. <b>Right:</b> the rule that decides. Compare the lengths from the last axis backwards: each pair must be equal or contain a 1. <code>(3, 4)</code> and <code>(3,)</code> fail, because 4 and 3 differ, even though a person could guess what was meant. Nothing is copied when an array is stretched: NumPy reads the same values again using a stride of 0." />
+
+Three ideas carry this lesson:
+
+1. **Write the operation, not the loop.** One expression on whole arrays runs its loop in C, typically 10 to 300 times faster than Python, and is usually shorter and clearer too.
+2. **Broadcasting lines shapes up from the right.** Lengths must match or be 1, and a length of 1 is stretched for free. Adding an axis of length 1 with `None` turns most "for each pair" problems into one line.
+3. **Reductions remove the axis you name.** `axis=0` summarises down the rows, `axis=1` across the columns, and `keepdims=True` keeps a length-1 axis so the result broadcasts back against the original.
+
+## <span class="sec-tag">The theory</span>Arrays as single operations
+
+### Why loops are slow and array code is fast
+
+Running `total += v * v` for each number in a Python list costs far more than the multiplication. For every element the interpreter fetches the next object, checks its type, looks up how to multiply two floats, allocates a new float object for the result, looks up how to add, allocates another object and drops the old ones. The arithmetic itself, a few nanoseconds of processor time, is buried under tens of nanoseconds of bookkeeping.
+
+An array expression pays the bookkeeping once. `np.dot(a, a)` checks the types of the two arrays, picks a compiled loop written for 64-bit floats and runs it straight through memory. That loop can use the processor's **SIMD** instructions, which multiply four or eight numbers in one step, and for matrix products NumPy calls a **BLAS** library, tuned for each processor and often using several cores. The gain depends on the work per element: a sum of squares can be hundreds of times faster, while a long formula with several temporary arrays might be ten times faster. Either way, the rule for speed in NumPy is simple: **move the loop out of Python**.
+
+Loops are still fine when the data is small, when each step is expensive anyway (training a model, reading a file), or when each step depends on the last in a way no array operation expresses, such as a simulation that updates its state day by day. For that last case, compilers such as **Numba** turn a Python loop over arrays into machine code.
+
+### Universal functions
+
+A **universal function**, or ufunc, is an operation applied element by element: `np.add`, `np.multiply`, `np.sqrt`, `np.exp`, `np.log`, `np.maximum`, `np.greater` and about sixty more. The arithmetic operators are ufuncs in disguise: `a + b` calls `np.add(a, b)`, `a > b` calls `np.greater(a, b)`. The `math` module's functions, by contrast, accept one number at a time.
+
+| Kind | Examples |
+|---|---|
+| Arithmetic | `add`, `subtract`, `multiply`, `divide`, `floor_divide`, `power`, `mod` |
+| Powers, exponentials, logarithms | `sqrt`, `square`, `exp`, `log`, `log1p`, `expm1` |
+| Trigonometry | `sin`, `cos`, `arctan2`, `hypot` |
+| Comparison | `greater`, `equal`, `maximum`, `minimum`, `isnan`, `isfinite` |
+| Rounding | `floor`, `ceil`, `round`, `trunc`, `abs`, `sign` |
+| Logic | `logical_and`, `logical_or`, `bitwise_and` |
+
+Every ufunc accepts a few extra arguments. `out=` writes the result into an array you already have instead of creating a new one, which saves memory. `where=` computes only where a mask is true, leaving the other places of `out` as they were, which is how you divide safely when some denominators are zero.
+
+Binary ufuncs also have four **methods** that apply them along an axis:
+
+| Method | What it does | Example | Same as |
+|---|---|---|---|
+| `reduce` | combine all elements into one | `np.add.reduce(x)` | `x.sum()` |
+| `accumulate` | keep every partial result | `np.maximum.accumulate(x)` | a running maximum |
+| `outer` | apply to every pair from two arrays | `np.multiply.outer(a, b)` | `a[:, None] * b` |
+| `at` | apply in place at given positions, repeats included | `np.add.at(c, idx, 1)` | counting |
+
+The last one matters because ordinary fancy-index assignment is **buffered**: `c[idx] += 1` with a repeated index adds only once, since all the values are read, then incremented, then written back. `np.add.at` and `np.bincount` count every occurrence.
+
+### Broadcasting
+
+Arithmetic between arrays of the same shape pairs up elements. **Broadcasting** extends that to arrays of different shapes, by a rule that stretches some axes. Line the two shapes up on the right, then compare the lengths pair by pair:
+
+1. If one shape has fewer axes, it is padded with 1s on the **left**. So `(4,)` against `(3, 4)` is treated as `(1, 4)`.
+2. Two lengths are compatible if they are **equal**, or if **one of them is 1**.
+3. A length of 1 is **stretched** to match the other. The result has the larger length on each axis.
+
+If any pair is incompatible, NumPy raises an error rather than guessing.
+
+| Shape A | Shape B | Result | What it does |
+|---|---|---|---|
+| `(3, 4)` | `()` (a number) | `(3, 4)` | one value for every element |
+| `(3, 4)` | `(4,)` | `(3, 4)` | one value per column, repeated down the rows |
+| `(3, 4)` | `(3, 1)` | `(3, 4)` | one value per row, repeated across the columns |
+| `(3, 1)` | `(1, 4)` | `(3, 4)` | every pair: an outer sum or product |
+| `(N, H, W, 3)` | `(3,)` | `(N, H, W, 3)` | one value per colour channel |
+| `(8, 1, 6, 1)` | `(7, 1, 5)` | `(8, 7, 6, 5)` | stretching on several axes at once |
+| `(3, 4)` | `(3,)` | error | 4 and 3 differ |
+
+The third and fourth rows are where `None`, or `np.newaxis`, earns its keep. A 1-D array of three numbers has shape `(3,)`, which broadcasts as a row. To use it as a column, make it `(3, 1)` with `v[:, None]`. With one array as a column and the other as a row, every combination appears in one operation:
+
+$$
+D_{ij} = a_i + b_j \quad\Longleftrightarrow\quad \texttt{D = a[:, None] + b[None, :]}
+$$
+
+That pattern, an extra axis on each side so that broadcasting forms all pairs, solves a large family of problems: pairwise distances, comparing every prediction with every threshold, one-hot encoding, every pair of words in a sentence.
+
+Broadcasting copies nothing. A stretched axis is read with a **stride of 0**, so the same memory is visited again and again; `np.broadcast_to` shows this directly, an array that looks like 32 MB and uses 32 bytes. Only the result of the operation needs new memory, and that can still be large, as the section on memory shows.
+
+<Callout kind="warn">
+
+Broadcasting never complains when shapes happen to be compatible, even if you meant something else. The classic case: predictions of shape `(n, 1)` from a model, and targets of shape `(n,)`. `y_pred - y` broadcasts to `(n, n)`, every prediction minus every target, and `np.mean((y_pred - y) ** 2)` returns a number that looks reasonable and is wrong. Flatten with `y_pred.ravel()`, or check `assert y_pred.shape == y.shape` before computing a loss.
+
+</Callout>
+
+### Reductions along an axis
+
+A **reduction** summarises many values into fewer: `sum`, `mean`, `std`, `var`, `min`, `max`, `argmin`, `argmax`, `median`, `percentile`, `any`, `all`. With no `axis` it reduces the whole array to one number. With `axis=k` it reduces along axis `k`, and that axis disappears from the shape: a `(6, 3)` table of marks gives a `(3,)` result with `axis=0`, one per subject, and a `(6,)` result with `axis=1`, one per student. A tuple of axes reduces several at once, as in `imgs.mean(axis=(0, 1, 2))` for one mean per colour channel over a batch of images.
+
+Reductions and broadcasting work as a pair. Standardising each column, the most common step before training many models, is
+
+$$
+z_{ij} = \frac{x_{ij} - \mu_j}{\sigma_j}, \qquad \mu_j = \frac{1}{n}\sum_i x_{ij}
+$$
+
+and in NumPy `(X - X.mean(axis=0)) / X.std(axis=0)`: the means have shape `(3,)`, which broadcasts as a row against `(6, 3)`. To do the same per row, the means have shape `(6,)`, which would line up against the last axis, 3, and fail. `keepdims=True` keeps the reduced axis with length 1, giving `(6, 1)`, which broadcasts correctly. Whenever a reduction's result is going straight back into an expression with the original array, `keepdims=True` is the safe habit.
+
+`np.std` divides by $n$ by default, giving the population standard deviation. pandas divides by $n - 1$, the sample version. `np.std(x, ddof=1)` matches pandas. For large datasets the difference is tiny, but it explains why two libraries can print slightly different numbers.
+
+### Turning loops into array code
+
+Most loops over numbers follow a handful of patterns, and each has an array form.
+
+| Loop that… | Array version |
+|---|---|
+| does `if` / `else` on each element | `np.where(cond, a, b)`, or `np.select` for several cases |
+| keeps a running total, product or maximum | `np.cumsum`, `np.cumprod`, `np.maximum.accumulate` |
+| compares each element with the one before | `np.diff(x)`, or `x[1:] - x[:-1]` |
+| averages a sliding window | differences of `cumsum`, or `sliding_window_view(...).mean(axis=1)` |
+| puts values into bins | `np.digitize`, `np.searchsorted` |
+| counts or sums by group | `np.bincount(groups, weights=values)` |
+| finds the top k | `np.argsort`, or `np.argpartition` for speed |
+| visits every pair | broadcast with `[:, None]` and `[None, :]` |
+| loops over a batch of matrices | `@` or `np.einsum`, which broadcast over leading axes |
+
+`np.vectorize` looks like a way to vectorise any function, but it is a convenience only: it still calls your Python function once per element, so it runs at the speed of a loop. Real speed comes from expressing the calculation with ufuncs.
+
+### einsum: products and sums by naming axes
+
+Many array operations are a product of elements followed by a sum over some index. Matrix multiplication is the standard example:
+
+$$
+C_{ik} = \sum_j A_{ij} B_{jk}
+$$
+
+`np.einsum` writes exactly this with letters: `np.einsum("ij,jk->ik", A, B)`. Each input gets one letter per axis; letters on the right of `->` are kept in the output; a letter that appears in the inputs but not the output is **summed over**. That one rule, called Einstein summation, covers a surprising range:
+
+| Expression | Meaning | Same as |
+|---|---|---|
+| `"i,i->"` | dot product | `a @ b` |
+| `"ij,jk->ik"` | matrix product | `A @ B` |
+| `"ij->ji"` | transpose | `A.T` |
+| `"ij->j"` | column sums | `A.sum(axis=0)` |
+| `"ii->"` | trace | `np.trace(A)` |
+| `"i,j->ij"` | outer product | `np.outer(a, b)` |
+| `"bij,bjk->bik"` | a batch of matrix products | `P @ Q` |
+| `"nd,nd->n"` | dot product of each row with its partner | `(X * W).sum(axis=1)` |
+| `"bhqd,bhkd->bhqk"` | attention scores in a transformer | `Q @ K.transpose(0, 1, 3, 2)` |
+
+The `@` operator also broadcasts: on arrays with more than two axes, it multiplies the last two axes as matrices and broadcasts the rest, so `(2, 3) @ (5, 3, 4)` gives `(5, 2, 4)`. PyTorch has the same `einsum` and `@`, which is why attention code in lesson D12 reads the way it does.
+
+### Memory, temporaries and limits
+
+Vectorised code trades memory for speed. Each operation in `a * b + c` creates a full temporary array, and broadcasting can create enormous ones: subtracting every point from every other point for 2,000 points in 3-D builds a `(2000, 2000, 3)` array of 96 MB before reducing it. Three tools keep memory in check.
+
+- **Chunking:** process the rows a block at a time, so the largest temporary is `(chunk, n)` instead of `(n, n)`.
+- **In-place operations and `out=`:** `a *= 2` and `np.sqrt(a, out=a)` reuse the existing array.
+- **Smaller types:** `float32` halves the memory and is accurate enough for most machine learning.
+
+For the pairwise-distance problem, algebra helps too. Expanding the square,
+
+$$
+\lVert p - q \rVert^2 = \lVert p \rVert^2 + \lVert q \rVert^2 - 2\, p \cdot q
+$$
+
+so all squared distances come from the squared lengths of the points and one matrix product, `P @ P.T`, which BLAS computes very fast and which needs only an `(n, n)` result. The price is precision: when two points are very close, the formula subtracts two large, nearly equal numbers, and rounding can leave a tiny negative or a small error that the square root magnifies. Clipping at zero fixes the negatives; libraries such as scikit-learn use this formula with the same safeguard.
+
+<Callout kind="core">
+
+When you call a ufunc, NumPy first **resolves types**: from the input dtypes and the promotion rules it chooses one of the ufunc's compiled inner loops, for example the one for two `float64` inputs. It then works out the broadcast shape and the strides of each operand, with 0 for stretched axes, and calls that inner loop on long one-dimensional runs of memory, using an **iterator** that walks the outer axes. If an input has the wrong type or awkward strides, the iterator copies small chunks into a buffer first. The inner loops are compiled with SIMD instructions for each processor family (AVX2 and AVX-512 on Intel and AMD, NEON on ARM), chosen at run time. Matrix products go to BLAS instead, usually OpenBLAS or Apple's Accelerate, which split the work into blocks that fit the processor's caches and run them on several threads. In this browser version there is a single thread, so large matrix products run more slowly here than on your computer.
+
+</Callout>
+
+<Callout kind="tip">
+
+When a broadcasting expression gets confusing, write the shapes next to each step as comments, as the code below does: `(n, 1, 2) - (1, n, 2) -> (n, n, 2)`. Checking the shapes on paper before running catches most mistakes, and `np.broadcast_shapes(a.shape, b.shape)` checks them for you.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>From element-wise to all pairs
+
+The cells go from single operations to whole patterns: ufuncs and their methods, the broadcasting rule, reductions on a small table of marks, the standard ways to replace loops, timings, einsum and memory. The last cell brings them together on a classic problem, the distance between every pair of 1,000 points.
+
+<Run title="1. Universal functions and their methods">
+
+```python
+import numpy as np
+
+x = np.array([1.0, 4.0, 9.0, 16.0])
+y = np.array([2.0, 2.0, 3.0, 4.0])
+
+# Universal functions ("ufuncs") work element by element, in compiled code
+print("np.sqrt(x)    =", np.sqrt(x))
+print("np.add(x, y)  =", np.add(x, y), " (the same as x + y)")
+print("x ** 0.5 == np.sqrt(x):", np.array_equal(x ** 0.5, np.sqrt(x)))
+print("np.maximum(x, 5) =", np.maximum(x, 5), "| np.exp([0, 1]) =", np.exp([0, 1]).round(4))
+
+import math
+try:
+    math.sqrt(x)
+except TypeError as e:
+    print("math.sqrt(x) fails:", e)
+
+# Every binary ufunc also has methods that walk along an axis
+print("\nnp.add.reduce(x)     =", np.add.reduce(x), " (the same as x.sum())")
+print("np.add.accumulate(x) =", np.add.accumulate(x), " (the same as np.cumsum(x))")
+print("np.multiply.accumulate([1, 2, 3, 4, 5]) =", np.multiply.accumulate(np.arange(1, 6, dtype=np.int64)), " (factorials)")
+print("np.maximum.accumulate([3, 1, 4, 1, 5, 9, 2]) =", np.maximum.accumulate(np.array([3, 1, 4, 1, 5, 9, 2], dtype=np.int64)), " (running maximum)")
+print("np.multiply.outer([1, 2, 3], [10, 20]) =\n", np.multiply.outer(np.array([1, 2, 3], dtype=np.int64), np.array([10, 20], dtype=np.int64)))
+
+# out= writes the result into an existing array instead of making a new one
+buf = np.empty(4)
+np.multiply(x, 2, out=buf)
+print("\nwritten into buf:", buf)
+# where= only computes where a condition holds; elsewhere out keeps its old value
+safe = np.full(4, np.nan)
+np.divide(x, y - 2, out=safe, where=(y - 2) != 0)
+print("x / (y - 2), skipping division by zero:", safe)
+
+# np.add.at adds repeatedly at repeated positions; plain indexing would add only once
+counts = np.zeros(5, dtype=np.int64)
+idx = np.array([0, 2, 2, 2, 4], dtype=np.int64)
+counts[idx] += 1
+print("\ncounts[idx] += 1  ->", counts, " (position 2 counted once)")
+counts[:] = 0
+np.add.at(counts, idx, 1)
+print("np.add.at(counts, idx, 1) ->", counts)
+print("np.bincount(idx) ->", np.bincount(idx))
+```
+
+</Run>
+
+`np.sqrt`, `np.add`, `np.maximum` and `np.exp` each take whole arrays and return a whole array, element by element; `x + y` is simply the operator form of `np.add(x, y)`. The `math` module's `sqrt` only accepts a single number, so it fails on an array. Use `math` for single values and NumPy for arrays.
+
+The ufunc methods walk along the array. `reduce` folds everything into one value, so `np.add.reduce` is a sum; `accumulate` keeps every partial result, giving a running sum, running products (factorials) and a running maximum, the best value seen so far, in one call each. `outer` applies the operation to every pair from two arrays, here a 3 × 2 multiplication table.
+
+`out=` puts the result into `buf`, an array made beforehand with `np.empty`, so no new array is created. `where=` computes only where the denominator is not zero; the other places keep what `out` already held, here `NaN`, so the two divisions by zero are skipped instead of producing infinities and a warning.
+
+The last lines show a trap. `counts[idx] += 1` with the index 2 appearing three times increments position 2 only once, because NumPy reads all the selected values, adds 1, then writes them back, and the three writes to position 2 all write the same value. `np.add.at` really does add once for each occurrence, and `np.bincount` gives the same counts directly. Counting how often each label, word or category occurs is usually written with `bincount`.
+
+<Run title="2. The broadcasting rule">
+
+```python
+# Broadcasting: arrays of different shapes combine when their shapes are compatible
+m = np.arange(12, dtype=np.int64).reshape(3, 4)
+row = np.array([100, 200, 300, 400], dtype=np.int64)
+col = np.array([[1000], [2000], [3000]], dtype=np.int64)
+
+print("m       shape", m.shape, "\n", m)
+print("m + 5   (a scalar stretches to every element):\n", m + 5)
+print("m + row (shape (4,) is treated as (1, 4), copied down the rows):\n", m + row)
+print("m + col (shape (3, 1), copied across the columns):\n", m + col)
+print("col + row: (3, 1) and (4,) give (3, 4), an outer sum:\n", col + row)
+
+# The rule: line the shapes up from the right; each pair of lengths must be equal, or one of them 1
+for a, b in [((3, 4), (4,)), ((3, 1), (1, 4)), ((8, 1, 6, 1), (7, 1, 5)), ((5, 3, 2), (3, 1)), ((3, 4), (3,)), ((2, 3), (3, 2))]:
+    try:
+        print(f"{str(a):>13} with {str(b):<10} -> {np.broadcast_shapes(a, b)}")
+    except ValueError:
+        print(f"{str(a):>13} with {str(b):<10} -> incompatible")
+
+try:
+    m + np.array([1, 2, 3])
+except ValueError as e:
+    print("\nm + [1, 2, 3]:", e)
+print("fix: make it a column with [:, None] ->\n", m + np.array([1, 2, 3], dtype=np.int64)[:, None])
+
+# No copies are made: a broadcast array repeats the same memory with a stride of 0
+big = np.broadcast_to(row, (1_000_000, 4))
+print(f"\nbroadcast_to(row, {big.shape}): strides {big.strides}, "
+      f"real memory {row.nbytes} bytes, looks like {big.size * 8:,} bytes")
+```
+
+</Run>
+
+Adding a number to `m` adds it to every element. Adding `row`, shape `(4,)`, adds one number to each column: lined up against `(3, 4)` from the right, `(4,)` matches the last axis, is treated as `(1, 4)`, and the single row is repeated down all three rows. `col`, shape `(3, 1)`, does the same in the other direction, adding one number to each row. And `col + row`, a column plus a row, gives a `(3, 4)` result containing every sum of one from each: an outer sum, the pattern behind every "all pairs" calculation.
+
+`np.broadcast_shapes` applies the rule without doing any arithmetic. The third line shows it on four axes: `(8, 1, 6, 1)` with `(7, 1, 5)`, padded to `(1, 7, 1, 5)`, stretches every 1 and gives `(8, 7, 6, 5)`. The failures are the interesting ones. `(3, 4)` with `(3,)` fails because, from the right, 4 and 3 differ, even though the array has 3 rows and a person might guess that the three values belong to them. NumPy never guesses; the fix is to say so with `[:, None]`, making the values a column of shape `(3, 1)`.
+
+`np.broadcast_to` makes the stretching visible. It returns an array that looks like a million copies of `row`, yet its first stride is 0: moving to the next row moves zero bytes, so every row reads the same 32 bytes. That is why broadcasting costs no memory of its own, only the memory of the result.
+
+<Run title="3. Reductions along an axis">
+
+```python
+rng = np.random.default_rng(7)
+# 6 students, 3 subjects: marks out of 100
+marks = rng.integers(35, 100, size=(6, 3)).astype(np.float64)
+print("marks (rows: students, columns: maths, physics, chemistry):\n", marks)
+
+print("\nsum of everything:", marks.sum())
+print("mean per subject (axis=0):", marks.mean(axis=0).round(1))
+print("mean per student (axis=1):", marks.mean(axis=1).round(1))
+print("best student per subject:", marks.argmax(axis=0), "| best mark per subject:", marks.max(axis=0))
+print("shapes: axis=0 ->", marks.mean(axis=0).shape, "| axis=1 ->", marks.mean(axis=1).shape,
+      "| keepdims ->", marks.mean(axis=1, keepdims=True).shape)
+
+# Standardise each subject: subtract its mean and divide by its spread. (6, 3) with (3,) broadcasts.
+z = (marks - marks.mean(axis=0)) / marks.std(axis=0)
+print("\nz-scores per subject:\n", z.round(2))
+print("each column now has mean", z.mean(axis=0).round(12) + 0, "and std", z.std(axis=0).round(12))
+
+# Centring each student instead needs keepdims, so (6, 1) lines up with (6, 3)
+centred = marks - marks.mean(axis=1, keepdims=True)
+print("\nmarks relative to each student's own average:\n", centred.round(1))
+try:
+    marks - marks.mean(axis=1)
+except ValueError as e:
+    print("without keepdims:", e)
+
+# Shares of a total: divide each row by its sum
+share = marks / marks.sum(axis=1, keepdims=True)
+print("\nshare of each student's total, rows sum to", share.sum(axis=1).round(12))
+
+# Reductions over several axes at once, as on a batch of images (N, H, W, C)
+imgs = rng.random((10, 32, 32, 3))
+print("per-channel mean over the batch:", imgs.mean(axis=(0, 1, 2)).round(3), "| per-image mean:", imgs.mean(axis=(1, 2, 3)).shape)
+```
+
+</Run>
+
+`marks` is a small made-up table, six students by three subjects. With no axis, `sum` adds everything. `axis=0` reduces down the rows and leaves one value per column, so the means per subject; `axis=1` leaves one value per row, so the means per student. `argmax(axis=0)` gives, for each subject, the row of the best mark: student 0 leads in maths and physics, student 3 in chemistry. The shapes printed at the end show the rule: the axis you name disappears, and `keepdims=True` keeps it with length 1.
+
+Standardising each subject uses a reduction and broadcasting together. The means and standard deviations have shape `(3,)`, which broadcast as a row against the `(6, 3)` table, so each column is shifted and scaled by its own numbers. Afterwards every column has mean 0 and standard deviation 1, and a z-score says how far a mark is from the subject's average in units of its spread: student 3's maths mark of 54 is 2.19 standard deviations below the maths average, the most unusual mark in the table along with student 2's 38 in chemistry.
+
+Centring each student on their own average needs the means as a column. Without `keepdims`, the six means have shape `(6,)`, which lines up against the 3 columns and fails, as the error shows. With `keepdims`, they are `(6, 1)` and broadcast across each row. The same pattern divides each row by its total to get shares, which then sum to 1 per row. The last line reduces a batch of ten random 32 × 32 colour images over three axes at once, giving one mean per channel, which is how image datasets are normalised before training.
+
+<Run title="4. Replacing loops: the standard patterns">
+
+```python
+rng = np.random.default_rng(1)
+sales = rng.integers(80, 260, size=14).astype(np.float64)
+print("daily cups:", sales.astype(np.int64))
+
+# Piecewise rules without if: np.where and np.select
+bonus = np.where(sales > 200, 500, 0)
+print("bonus where sales > 200:", bonus)
+level = np.select([sales < 120, sales < 200], ["low", "normal"], default="busy")
+print("level:", level)
+
+# Running totals, differences and running records
+print("running total:", np.cumsum(sales).astype(np.int64))
+print("change from the day before:", np.diff(sales).astype(np.int64))
+print("best so far:", np.maximum.accumulate(sales).astype(np.int64))
+print("days that set a new record:", np.flatnonzero(sales == np.maximum.accumulate(sales)))
+
+# A moving average with cumsum: the sum of a window is a difference of two running totals
+c = np.cumsum(np.insert(sales, 0, 0))
+k = 7
+ma = (c[k:] - c[:-k]) / k
+print(f"{k}-day moving average:", ma.round(1))
+
+# Binning: which band does each value fall in? Then group statistics with bincount
+edges = np.array([120, 160, 200, 240])
+band = np.digitize(sales, edges)                 # 0 = below 120, ..., 4 = 240 and over
+print("band of each day:", band)
+print("days per band:", np.bincount(band, minlength=5))
+print("mean cups per band:", (np.bincount(band, weights=sales, minlength=5) / np.maximum(np.bincount(band, minlength=5), 1)).round(1))
+
+# Weekday totals: day i is weekday i % 7, then group with bincount
+weekday = np.arange(len(sales)) % 7
+print("total per weekday:", np.bincount(weekday, weights=sales).astype(np.int64))
+
+# Sorting-based tools
+print("\nrank of each day (0 = quietest):", sales.argsort().argsort())
+print("top 3 days:", np.argsort(sales)[::-1][:3], "| median:", np.median(sales), "| 90th percentile:", np.percentile(sales, 90))
+print("unique bands and counts:", np.unique(band, return_counts=True))
+```
+
+</Run>
+
+Each line here replaces a small loop. `np.where` gives a bonus on busy days, and `np.select` takes a list of conditions and a list of results and picks the first condition that holds, like an if, elif, else chain. `cumsum` gives the running total, `diff` the change from one day to the next, and `np.maximum.accumulate` the best day so far; comparing the sales with that running best finds the days that set a new record, here only the first four, since day 3 was never beaten.
+
+The moving average uses a trick worth remembering. The sum of a window of 7 days is the running total at its end minus the running total just before its start, so with a 0 put in front of the cumulative sums, all eight 7-day sums come from one subtraction of two shifted arrays. It costs the same however wide the window is.
+
+`np.digitize` puts each value into a band between the edges, from 0 for under 120 to 4 for 240 and over, and `np.bincount` then counts the days in each band. With `weights=sales` it adds up the sales in each band instead of counting them, and dividing one by the other gives the mean per band, a group-by with no loop and no pandas. The same idea totals the sales by weekday, using `i % 7` as the group number.
+
+The sorting tools finish the list. `argsort` gives the order that would sort the array; applying `argsort` twice gives each day's rank. Reversing `argsort` finds the busiest days, and `median`, `percentile` and `unique` summarise the rest.
+
+<Run title="5. How much faster?">
+
+```python
+import time
+
+def best(f, k=5):
+    t = []
+    for _ in range(k):
+        t0 = time.perf_counter(); f(); t.append(time.perf_counter() - t0)
+    return min(t)
+
+rng = np.random.default_rng(0)
+n = 200_000
+a = rng.random(n)
+b = rng.random(n)
+la, lb = a.tolist(), b.tolist()
+
+tasks = {
+    "sum of squares": (lambda: sum(v * v for v in la), lambda: np.dot(a, a)),
+    "distance from (0.5, 0.5)": (lambda: [((u - 0.5) ** 2 + (v - 0.5) ** 2) ** 0.5 for u, v in zip(la, lb)],
+                                 lambda: np.sqrt((a - 0.5) ** 2 + (b - 0.5) ** 2)),
+    "count where a > b": (lambda: sum(1 for u, v in zip(la, lb) if u > v), lambda: np.count_nonzero(a > b)),
+    "clip to [0.2, 0.8]": (lambda: [min(max(v, 0.2), 0.8) for v in la], lambda: np.clip(a, 0.2, 0.8)),
+}
+print(f"{'task on 200,000 numbers':<26}{'Python loop':>13}{'NumPy':>11}{'speed-up':>10}")
+for name, (slow, fast) in tasks.items():
+    ts, tf = best(slow, 3), best(fast)
+    print(f"{name:<26}{ts * 1000:>10.1f} ms{tf * 1000:>8.2f} ms{ts / tf:>9.0f}x")
+
+# Same answers?
+print("\nsame sum of squares:", np.isclose(sum(v * v for v in la), np.dot(a, a)))
+
+# np.vectorize looks vectorised but still calls Python once per element
+def band(v):
+    return 2 if v > 0.8 else (1 if v > 0.2 else 0)
+vband = np.vectorize(band)
+t_vec = best(lambda: vband(a), 3)
+t_real = best(lambda: (a > 0.2).astype(np.int64) + (a > 0.8))
+print(f"np.vectorize: {t_vec * 1000:.1f} ms | comparisons added together: {t_real * 1000:.2f} ms | "
+      f"same: {np.array_equal(vband(a), (a > 0.2).astype(np.int64) + (a > 0.8))}")
+```
+
+</Run>
+
+Each task is written twice, as a Python loop over lists and as one NumPy expression, and timed on 200,000 numbers, taking the best of several runs. The speed-ups vary a lot, and the reason is worth understanding. The sum of squares is a single call to `np.dot`, which runs as one tight compiled loop with no temporary arrays, so it is hundreds of times faster. The distance calculation is about ten times faster: written as array code it creates several temporary arrays, one for each subtraction, power, sum and square root, and each is a full pass through memory. Counting and clipping sit in between. The exact numbers depend on the computer and are different again in the browser, where loops and NumPy are both slower, but the order of the results rarely changes.
+
+`np.vectorize` turns `band`, an ordinary Python function with an `if`, into something that accepts arrays, and gives the right answer. It is no faster than a loop, though, because it still calls `band` once per element. The genuinely vectorised version builds the same three bands from two comparisons, which become 0s and 1s when added, and is many times faster. Rewriting the logic with ufuncs, not wrapping the Python function, is what gives the speed.
+
+<Run title="6. einsum and batched products">
+
+```python
+rng = np.random.default_rng(2)
+A = rng.integers(0, 5, size=(2, 3)).astype(np.float64)
+B = rng.integers(0, 5, size=(3, 4)).astype(np.float64)
+v = np.array([1.0, 2.0, 3.0])
+
+# einsum names each axis with a letter; letters missing from the output are summed over
+print("dot product      'i,i->'     :", np.einsum("i,i->", v, v), "=", v @ v)
+print("matrix product   'ij,jk->ik' :\n", np.einsum("ij,jk->ik", A, B), "\nequal to A @ B:", np.array_equal(np.einsum("ij,jk->ik", A, B), A @ B))
+print("transpose        'ij->ji'    :", np.einsum("ij->ji", A).shape)
+print("column sums      'ij->j'     :", np.einsum("ij->j", A), "=", A.sum(axis=0))
+print("outer product    'i,j->ij'   :\n", np.einsum("i,j->ij", v, v))
+S = rng.integers(0, 9, size=(3, 3)).astype(np.float64)
+print("trace            'ii->'      :", np.einsum("ii->", S), "=", np.trace(S))
+print("diagonal         'ii->i'     :", np.einsum("ii->i", S))
+
+# Batches: 5 pairs of matrices multiplied in one call. @ broadcasts over the leading axes.
+P = rng.random((5, 2, 3))
+Q = rng.random((5, 3, 4))
+print("\nbatch matmul shapes:", (P @ Q).shape, "| einsum 'bij,bjk->bik' agrees:",
+      np.allclose(P @ Q, np.einsum("bij,bjk->bik", P, Q)))
+print("one matrix times a batch, (2, 3) @ (5, 3, 4) ->", (A @ Q).shape)
+
+# Row-by-row dot products of two tables, without forming the whole product matrix
+X = rng.random((1000, 16))
+W = rng.random((1000, 16))
+rowdots = np.einsum("nd,nd->n", X, W)
+print("\nrow-wise dot products:", rowdots.shape, "| equal to (X * W).sum(axis=1):", np.allclose(rowdots, (X * W).sum(axis=1)))
+print("equal to the diagonal of X @ W.T:", np.allclose(rowdots, np.diag(X @ W.T)), "(but that builds a 1000 x 1000 matrix)")
+```
+
+</Run>
+
+Each `einsum` line spells out an operation by naming the axes. In `"ij,jk->ik"`, `j` appears in both inputs but not in the output, so it is summed over: exactly the definition of a matrix product, which matches `A @ B`. Leaving an index out of the output sums it, as in `"ij->j"` for column sums; repeating a letter within one input, `"ii"`, walks the diagonal, giving the trace when summed and the diagonal when kept.
+
+Batches are where `einsum` and `@` shine. `P` holds five 2 × 3 matrices and `Q` five 3 × 4 matrices; `P @ Q` multiplies them in pairs, giving five 2 × 4 results, because `@` treats the last two axes as matrices and broadcasts the rest. Broadcasting also lets a single `(2, 3)` matrix multiply all five matrices of `Q` at once. Neural networks are written almost entirely in these batched products.
+
+The last example shows `einsum` saving work. To get the dot product of each row of `X` with the matching row of `W`, one could compute `X @ W.T`, a 1,000 × 1,000 matrix of every row with every row, and keep only its diagonal: a million dot products to use a thousand. `"nd,nd->n"` computes just the thousand needed, as does `(X * W).sum(axis=1)`.
+
+<Run title="7. Memory: temporaries, chunks and in-place work">
+
+```python
+# Broadcasting can create huge temporary arrays without warning
+n, d = 2000, 3
+pts = np.random.default_rng(3).random((n, d))
+diff_shape = (n, n, d)
+print(f"pts[:, None, :] - pts[None, :, :] would make an array of shape {diff_shape}: "
+      f"{np.prod(diff_shape) * 8 / 1e6:.0f} MB of float64")
+
+# Working in chunks keeps memory bounded
+def nearest_chunked(pts, chunk=250):
+    out = np.empty(len(pts), dtype=np.int64)
+    sq = (pts ** 2).sum(axis=1)
+    for s in range(0, len(pts), chunk):
+        block = pts[s:s + chunk]
+        d2 = (block ** 2).sum(axis=1)[:, None] + sq[None, :] - 2 * block @ pts.T   # (chunk, n)
+        d2[np.arange(len(block)), np.arange(s, s + len(block))] = np.inf            # ignore each point itself
+        out[s:s + chunk] = d2.argmin(axis=1)
+    return out
+
+nn = nearest_chunked(pts)
+print("nearest neighbour of the first 5 points:", nn[:5], "| largest temporary:", f"{250 * n * 8 / 1e6:.0f} MB")
+
+# In-place operations and out= avoid new arrays; float32 halves the memory
+a = np.random.default_rng(4).random(1_000_000)
+before = id(a)
+a *= 2
+a += 1
+np.sqrt(a, out=a)
+print("\nin place, same array:", id(a) == before, "| float64:", a.nbytes // 1_000_000, "MB | float32:", a.astype(np.float32).nbytes // 1_000_000, "MB")
+
+# Temporaries: a*b + c makes one array for a*b and another for the sum
+x = np.ones(5); y = np.full(5, 2.0); z = np.full(5, 3.0)
+tmp = np.multiply(x, y)
+np.add(tmp, z, out=tmp)
+print("x*y + z with one buffer:", tmp)
+```
+
+</Run>
+
+The broadcasting approach to pairwise differences, subtracting a `(1, n, 3)` array from an `(n, 1, 3)` array, would create a `(2000, 2000, 3)` temporary of 96 MB before any reduction, and memory grows with the square of the number of points: 20,000 points would need nearly 10 GB.
+
+`nearest_chunked` finds each point's nearest neighbour without ever building the full matrix. It takes 250 rows at a time and computes their squared distances to all 2,000 points with the matrix-product formula from the theory, giving a `(250, 2000)` block of 4 MB. Setting each point's distance to itself to infinity stops it from choosing itself, and `argmin(axis=1)` picks the nearest in each row. The memory used now depends on the chunk size, not on the square of `n`, at the cost of a short Python loop over a few chunks.
+
+The in-place lines double, shift and square-root a million numbers without creating any new array: `*=`, `+=` and `out=a` all write back into the same memory, as the unchanged `id` confirms. Converting to `float32` halves the memory. The last lines compute `x * y + z` with a single buffer instead of two temporaries, the same idea at a smaller scale. Libraries such as **numexpr** go further, evaluating a whole expression in small blocks that stay in the processor's cache.
+
+<Run title="8. Project: every distance between 1,000 points">
+
+```python
+import math
+import time
+import matplotlib.pyplot as plt
+
+# 1,000 made-up points in 2-D from three clusters
+rng = np.random.default_rng(10)
+centres = np.array([[0.0, 0.0], [5.0, 1.0], [2.0, 4.5]])
+labels = np.repeat(np.arange(3), [400, 350, 250])
+pts = centres[labels] + rng.normal(0, 1.0, size=(1000, 2))
+print("points:", pts.shape, "| per cluster:", np.bincount(labels))
+
+def dist_loop(P):
+    n = len(P)
+    D = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(n):
+            D[i][j] = math.sqrt((P[i][0] - P[j][0]) ** 2 + (P[i][1] - P[j][1]) ** 2)
+    return np.array(D)
+
+def dist_broadcast(P):
+    diff = P[:, None, :] - P[None, :, :]          # (n, 1, 2) - (1, n, 2) -> (n, n, 2)
+    return np.sqrt((diff ** 2).sum(axis=-1))
+
+def dist_matmul(P):
+    sq = (P ** 2).sum(axis=1)                     # |p|^2 for every point, shape (n,)
+    d2 = sq[:, None] + sq[None, :] - 2 * P @ P.T  # |p - q|^2 = |p|^2 + |q|^2 - 2 p.q
+    return np.sqrt(np.maximum(d2, 0))             # rounding can make tiny negatives
+
+sub = pts[:300].tolist()
+t0 = time.perf_counter(); D_loop = dist_loop(sub); t_loop = time.perf_counter() - t0
+print(f"\nloop on 300 points: {t_loop * 1000:.0f} ms, so about {t_loop * (1000 / 300) ** 2:.1f} s for 1,000")
+t0 = time.perf_counter(); D_b = dist_broadcast(pts); t_b = time.perf_counter() - t0
+t0 = time.perf_counter(); D_m = dist_matmul(pts); t_m = time.perf_counter() - t0
+print(f"broadcasting on 1,000 points: {t_b * 1000:.1f} ms | matrix-product trick: {t_m * 1000:.1f} ms")
+print("all agree:", np.allclose(D_loop, D_b[:300, :300]), np.allclose(D_b, D_m, atol=1e-6),
+      "| largest difference:", f"{np.abs(D_b - D_m).max():.1e}", "at", tuple(int(i) for i in np.unravel_index(np.abs(D_b - D_m).argmax(), D_b.shape)))
+print("D is", D_b.shape, "symmetric:", np.allclose(D_b, D_b.T), "| zero diagonal:", np.allclose(np.diag(D_b), 0))
+
+# Use it: nearest neighbour of every point, and whether it is in the same cluster
+D = D_b.copy()
+np.fill_diagonal(D, np.inf)
+nn = D.argmin(axis=1)
+print(f"\nmean nearest-neighbour distance: {D.min(axis=1).mean():.3f}")
+print(f"nearest neighbour in the same cluster: {(labels[nn] == labels).mean():.1%}")
+
+# 5-nearest-neighbour vote, all at once: argpartition finds the 5 smallest in each row
+k = 5
+knn = np.argpartition(D, k, axis=1)[:, :k]          # (1000, 5) indices
+votes = np.apply_along_axis(np.bincount, 1, labels[knn], minlength=3)
+pred = votes.argmax(axis=1)
+print(f"5-nearest-neighbour vote agrees with the true cluster: {(pred == labels).mean():.1%}")
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.6))
+ax = axes[0]
+ax.scatter(pts[:, 0], pts[:, 1], c=labels, cmap="viridis", s=6, alpha=0.45)
+for i in range(0, 1000, 25):
+    j = nn[i]
+    ax.plot([pts[i, 0], pts[j, 0]], [pts[i, 1], pts[j, 1]], color="crimson", lw=1.8)
+ax.set_title("1,000 points; red: a line to the nearest neighbour\n(every 25th point)")
+ax.set_aspect("equal")
+im = axes[1].imshow(D_b, cmap="magma")
+axes[1].set_title("distance matrix, 1,000 x 1,000\n(points sorted by cluster)")
+fig.colorbar(im, ax=axes[1], shrink=0.8)
+fig.tight_layout()
+```
+
+</Run>
+
+The data is 1,000 made-up points in three clusters around three centres, sorted by cluster. The three distance functions compute the same 1,000 × 1,000 matrix in three ways.
+
+`dist_loop` is the direct approach, two nested Python loops over pairs. It runs on only 300 points, 90,000 pairs, because the work grows with the square of the number of points: scaling its time to 1,000 points means multiplying by about 11. `dist_broadcast` turns the points into `(n, 1, 2)` and `(1, n, 2)`, subtracts to get all differences at once, squares, sums over the last axis and takes the square root: the pairwise loop with the loop removed. `dist_matmul` uses $\lVert p - q \rVert^2 = \lVert p \rVert^2 + \lVert q \rVert^2 - 2\,p \cdot q$, so all the work is one matrix product plus broadcasting, with no `(n, n, 2)` temporary; it is usually the fastest of the three. All three agree. The largest difference between the last two is about $10^{-7}$, and it sits on the diagonal, where a point is compared with itself: the exact distance is 0, the formula leaves a rounding error of about $10^{-14}$ in the squared distance, and the square root magnifies it. That is the precision cost described in the theory, harmless here.
+
+With the matrix in hand, several methods are a line each. Filling the diagonal with infinity and taking `argmin` along each row gives every point's nearest neighbour, and for 98.5% of points it lies in the same cluster. `np.argpartition` finds the 5 nearest neighbours of every point without fully sorting each row, and a vote among their clusters agrees with the true cluster for 99% of points: a complete k-nearest-neighbour classifier, the method lesson L8 covers in depth.
+
+The plot shows the points with a line from every 25th point to its nearest neighbour, and the distance matrix as an image. Because the points are sorted by cluster, the matrix shows three dark squares on the diagonal, small distances within each cluster, and lighter blocks elsewhere. The lightest blocks pair the clusters around (0, 0) and (5, 1), the two centres farthest apart.
+## Check yourself
+
+<div class="quiz" data-q="broadcasting"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>The loss that was quietly wrong
+
+A model returns its predictions as a column of shape `(n, 1)`, and the targets `y` have shape `(n,)`. Compute the mean squared error as `np.mean((y_pred - y) ** 2)` and compare it with the error after `y_pred.ravel()`. Work out what the first number actually measures, and write an `mse` function that refuses mismatched shapes.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+rng = np.random.default_rng(5)
+n = 200
+x = rng.uniform(0, 10, size=n)
+y = 3 * x + 2 + rng.normal(0, 1, size=n)          # targets, shape (n,)
+
+# A "model" that returns a column, as many libraries do: shape (n, 1)
+y_pred = (3 * x + 2)[:, None]
+print("shapes:", y.shape, y_pred.shape, "->", (y_pred - y).shape)
+
+wrong = np.mean((y_pred - y) ** 2)
+right = np.mean((y_pred.ravel() - y) ** 2)
+print(f"MSE as written: {wrong:.2f} | MSE after ravel(): {right:.2f}")
+
+# Why the wrong number looks plausible: it is the average over every prediction-target pair
+print(f"mean of all {n * n:,} squared pair differences: {np.mean((y_pred[:, 0][:, None] - y[None, :]) ** 2):.2f}")
+a, b = y_pred[:, 0], y
+print(f"var(predictions) + var(targets) + (difference of means)^2 = {a.var() + b.var() + (a.mean() - b.mean()) ** 2:.2f}")
+
+# A guard that catches it
+def mse(y_true, y_pred):
+    y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
+    if y_true.shape != y_pred.shape:
+        raise ValueError(f"shapes differ: {y_true.shape} and {y_pred.shape}")
+    return np.mean((y_true - y_pred) ** 2)
+
+try:
+    mse(y, y_pred)
+except ValueError as e:
+    print("mse(y, y_pred):", e)
+print(f"mse(y, y_pred.ravel()) = {mse(y, y_pred.ravel()):.2f}")
+```
+
+`y_pred - y` broadcasts `(200, 1)` against `(200,)` to `(200, 200)`: every prediction minus every target, 40,000 differences, not 200. Their mean square is 145.80, while the real error is 0.94, over 150 times smaller. The wrong number is not random. Averaging $(a_i - b_j)^2$ over all pairs gives exactly $\operatorname{var}(a) + \operatorname{var}(b) + (\bar a - \bar b)^2$, as the fourth line confirms, so it measures how spread out the values are, not how good the predictions are. A model could be perfect and still score about twice the variance of the targets. Nothing raised an error, which is what makes the bug dangerous: a training loop using this loss would still run, just badly. The `mse` function turns the silent bug into an immediate error, and scikit-learn's metrics and PyTorch's loss functions do similar checks; PyTorch prints a warning when the target and input sizes of `MSELoss` differ.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>A numerically stable softmax
+
+The softmax turns a row of scores into probabilities: $p_i = e^{z_i} / \sum_j e^{z_j}$. Write it for a whole `(n, k)` array of scores at once, one row per example, using reductions with `keepdims`. Test it on scores that include a row of very large values, compare it with the direct formula, and make it work for that row.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def softmax_naive(z):
+    e = np.exp(z)
+    return e / e.sum(axis=1, keepdims=True)
+
+def softmax(z):
+    z = z - z.max(axis=1, keepdims=True)          # shift each row so its largest value is 0
+    e = np.exp(z)
+    return e / e.sum(axis=1, keepdims=True)
+
+logits = np.array([[2.0, 1.0, 0.1],
+                   [0.0, 0.0, 0.0],
+                   [1000.0, 999.0, 998.0],         # large scores, as an untrained network can produce
+                   [-5.0, 10.0, 3.0]])
+
+np.set_printoptions(suppress=True)            # plain decimals instead of 6.59e-01
+with np.errstate(over="ignore", invalid="ignore"):
+    print("naive:\n", softmax_naive(logits).round(4))
+p = softmax(logits)
+print("stable:\n", p.round(4))
+print("rows sum to 1:", np.allclose(p.sum(axis=1), 1), "| shape kept:", p.shape)
+print("rows without huge scores match the naive answer:", np.allclose(p[[0, 1, 3]], softmax_naive(logits[[0, 1, 3]])))
+print("predicted class per row:", p.argmax(axis=1))
+
+# Same result for a shift of every score in a row: softmax only depends on differences
+print("shift invariance:", np.allclose(softmax(logits[:1]), softmax(logits[:1] + 123.0)))
+np.set_printoptions(suppress=False)
+```
+
+Both versions use `e.sum(axis=1, keepdims=True)`, so the `(4, 1)` sums divide each row of `(4, 3)` by its own total. The naive version returns `nan` for the row of scores near 1,000: $e^{1000}$ is far beyond the largest `float64`, about $1.8 \times 10^{308}$, so each term overflows to infinity and infinity divided by infinity is undefined. The fix uses a property of the softmax: adding the same number to every score in a row does not change the result, because the factor $e^c$ cancels between the top and the bottom. Subtracting each row's maximum makes the largest score 0, so no exponential exceeds 1 and nothing can overflow; the shift test confirms the result is unchanged. Rows 0, 1 and 3 agree with the naive version, row 1 shows that equal scores give equal probabilities, and the predicted class is the column with the largest probability. Every deep learning library computes the softmax this way, and lesson L4 uses it for classification with more than two classes.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>One-hot labels and a confusion matrix, without loops
+
+Make 10,000 made-up labels in 4 classes and the predictions of a classifier that is right about 75% of the time and otherwise guesses. Turn the labels into one-hot rows by broadcasting a comparison. Then build the 4 × 4 confusion matrix, rows for the true class and columns for the predicted one, three ways: a Python loop, `np.bincount`, and a matrix product of one-hot arrays. Check they agree and time them.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import time
+rng = np.random.default_rng(8)
+k, n = 4, 10_000
+y_true = rng.integers(0, k, size=n)
+noise = rng.random(n) < 0.25                     # a classifier that is right 75% of the time, plus luck
+y_pred = np.where(noise, rng.integers(0, k, size=n), y_true)
+
+# One-hot encoding by broadcasting: compare each label with every class number
+onehot = (y_true[:, None] == np.arange(k)[None, :]).astype(np.int64)    # (n, 1) == (1, k) -> (n, k)
+print("first three labels:", y_true[:3], "\none-hot:\n", onehot[:3])
+print("every row has exactly one 1:", np.all(onehot.sum(axis=1) == 1))
+
+# A confusion matrix: rows are true classes, columns predicted
+def confusion_loop(t, p, k):
+    cm = [[0] * k for _ in range(k)]
+    for a, b in zip(t.tolist(), p.tolist()):
+        cm[a][b] += 1
+    return np.array(cm)
+
+def confusion_bincount(t, p, k):
+    return np.bincount(t * k + p, minlength=k * k).reshape(k, k)     # pair (a, b) -> one number a*k + b
+
+def confusion_onehot(t, p, k):
+    T = (t[:, None] == np.arange(k)).astype(np.int64)
+    P = (p[:, None] == np.arange(k)).astype(np.int64)
+    return T.T @ P                                                     # (k, n) @ (n, k)
+
+cms = []
+for f in (confusion_loop, confusion_bincount, confusion_onehot):
+    t0 = time.perf_counter(); cm = f(y_true, y_pred, k); dt = time.perf_counter() - t0
+    cms.append(cm)
+    print(f"{f.__name__:<20}{dt * 1000:7.2f} ms")
+print("all three agree:", all(np.array_equal(cms[0], c) for c in cms[1:]))
+cm = cms[1]
+print("confusion matrix:\n", cm)
+print(f"accuracy {np.trace(cm) / cm.sum():.3f} | recall per class {(np.diag(cm) / cm.sum(axis=1)).round(3)}")
+```
+
+Comparing `y_true[:, None]`, shape `(n, 1)`, with `np.arange(k)`, shape `(k,)`, broadcasts to `(n, k)`: each row is `True` only in the column of its label, which becomes a one-hot row after `astype`. For the confusion matrix, `bincount` works by giving each pair of classes its own number, `true × k + predicted`, from 0 to 15, counting the numbers and reshaping the 16 counts into 4 × 4. It is the fastest of the three by a wide margin. The one-hot version is neat: `T.T @ P` sums, over all examples, the product of "the true class is $a$" and "the predicted class is $b$", which is exactly the count for cell $(a, b)$. But it builds two `(n, k)` arrays and a matrix product, so here it is about as slow as the loop; with many classes it gets slower still. All three agree. The diagonal holds the correct predictions, so the trace over the total is the accuracy, 0.822, close to the 0.81 expected from being right 75% of the time and guessing right a quarter of the rest. Lesson L5 builds precision, recall and the other metrics from this matrix.
+
+</details>
+</div>
+
+## Summary
+
+- **Vectorised** code moves the loop from Python into compiled code: one expression on whole arrays, typically 10 to 300 times faster. Keep loops for small data, expensive steps or steps that depend on the previous one.
+- **Universal functions** apply an operation element by element; operators like `+` and `>` are ufuncs. They take `out=` and `where=`, and have the methods `reduce`, `accumulate`, `outer` and `at`. Use `np.add.at` or `np.bincount` when indices repeat.
+- **Broadcasting:** line the shapes up on the right; each pair of lengths must be equal or contain a 1, and a 1 is stretched with a stride of 0, copying nothing. `a[:, None]` and `b[None, :]` give every pair.
+- **Reductions** remove the axis you name; `keepdims=True` keeps it with length 1 so the result broadcasts back. Standardise columns with `(X - X.mean(axis=0)) / X.std(axis=0)`.
+- Common loops have array forms: `where` and `select`, `cumsum` and `accumulate`, `diff`, `digitize`, `bincount`, `argsort` and `argpartition`. `np.vectorize` is not faster than a loop.
+- **einsum** names axes with letters and sums over the ones left out of the output; `@` multiplies the last two axes and broadcasts the rest, for batches of matrices.
+- Watch **memory**: broadcasting can build huge temporaries. Work in chunks, use in-place operations and `out=`, and prefer formulas such as $\lVert p \rVert^2 + \lVert q \rVert^2 - 2 p \cdot q$ that avoid them. Check shapes, because a wrong but compatible shape gives a wrong answer silently.
