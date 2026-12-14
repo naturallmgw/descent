@@ -4,7 +4,7 @@ title: Inside CPython
 module: p16
 meta: About 80 minutes · Tokens, syntax trees and bytecode; the evaluation loop; objects, reference counts and the garbage collector; why loops are slow and NumPy is fast · 8 runnable cells · 5-question quiz · 3 exercises
 lede: 'Every lesson so far has used Python. This one opens it up. When you run a script, a program called CPython reads the text, turns it into a list of small instructions called bytecode, and runs them one at a time on a stack, creating and freeing objects as it goes. Knowing this answers questions that otherwise stay mysterious: why a loop in Python is fifty times slower than the same work in NumPy, why x is y can be true for 256 and false for 257, when memory is freed, and what the GIL actually locks. You will read real bytecode, write a working interpreter for it in Python, watch CPython rewrite its own instructions as a program runs, and use what you learn to make a slow k-means step seventy times faster.'
-next: { href: '#map', label: 'Back to the course map' }
+next: { href: 'lessons/jupyter-and-the-data-workflow/', label: 'Next lesson: Jupyter and the data workflow' }
 ---
 import Run from '../../components/Run.astro';
 import Callout from '../../components/Callout.astro';

@@ -1,0 +1,480 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"  viewBox="0 0 1282.447555 451.487109" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-14T06:11:01.848961</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.9.4, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 451.487109 
+L 1282.447555 451.487109 
+L 1282.447555 0 
+L 0 0 
+L 0 451.487109 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 26.36306 102.415239 
+L 219.77627 102.415239 
+Q 226.461058 102.415239 226.461058 96.068608 
+L 226.461058 68.989648 
+Q 226.461058 62.643017 219.77627 62.643017 
+L 26.36306 62.643017 
+Q 19.678272 62.643017 19.678272 68.989648 
+L 19.678272 96.068608 
+Q 19.678272 102.415239 26.36306 102.415239 
+z
+" clip-path="url(#pa33ac0ba17)" style="fill: #8b5cf6; opacity: 0.15; stroke: #8b5cf6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 26.36306 172.228183 
+L 219.77627 172.228183 
+Q 226.461058 172.228183 226.461058 165.881552 
+L 226.461058 121.878242 
+Q 226.461058 115.531611 219.77627 115.531611 
+L 26.36306 115.531611 
+Q 19.678272 115.531611 19.678272 121.878242 
+L 19.678272 165.881552 
+Q 19.678272 172.228183 26.36306 172.228183 
+z
+" clip-path="url(#pa33ac0ba17)" style="fill: #3b82f6; opacity: 0.15; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 26.36306 206.076883 
+L 219.77627 206.076883 
+Q 226.461058 206.076883 226.461058 199.730252 
+L 226.461058 185.344554 
+Q 226.461058 178.997923 219.77627 178.997923 
+L 26.36306 178.997923 
+Q 19.678272 178.997923 19.678272 185.344554 
+L 19.678272 199.730252 
+Q 19.678272 206.076883 26.36306 206.076883 
+z
+" clip-path="url(#pa33ac0ba17)" style="fill: #3b82f6; opacity: 0.06; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 26.36306 278.005371 
+L 219.77627 278.005371 
+Q 226.461058 278.005371 226.461058 271.658739 
+L 226.461058 227.655429 
+Q 226.461058 221.308798 219.77627 221.308798 
+L 26.36306 221.308798 
+Q 19.678272 221.308798 19.678272 227.655429 
+L 19.678272 271.658739 
+Q 19.678272 278.005371 26.36306 278.005371 
+z
+" clip-path="url(#pa33ac0ba17)" style="fill: #3b82f6; opacity: 0.15; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 26.36306 311.854071 
+L 219.77627 311.854071 
+Q 226.461058 311.854071 226.461058 305.507439 
+L 226.461058 291.121742 
+Q 226.461058 284.775111 219.77627 284.775111 
+L 26.36306 284.775111 
+Q 19.678272 284.775111 19.678272 291.121742 
+L 19.678272 305.507439 
+Q 19.678272 311.854071 26.36306 311.854071 
+z
+" clip-path="url(#pa33ac0ba17)" style="fill: #3b82f6; opacity: 0.06; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 300.439383 318.200702 
+L 427.004709 318.200702 
+Q 435.91776 318.200702 435.91776 309.738527 
+L 435.91776 75.336279 
+Q 435.91776 66.874104 427.004709 66.874104 
+L 300.439383 66.874104 
+Q 291.526332 66.874104 291.526332 75.336279 
+L 291.526332 309.738527 
+Q 291.526332 318.200702 300.439383 318.200702 
+z
+" clip-path="url(#pa33ac0ba17)" style="fill: #14b8a6; opacity: 0.12; stroke: #14b8a6; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 231.800294 135.417722 
+Q 258.993768 135.417722 284.510191 135.417722 
+" clip-path="url(#pa33ac0ba17)" style="fill: none; stroke: #3b82f6; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 279.310191 132.817722 
+L 284.510191 135.417722 
+L 279.310191 138.017722 
+z
+" clip-path="url(#pa33ac0ba17)" style="fill: #3b82f6; stroke: #3b82f6; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 286.187096 192.537403 
+Q 258.993622 192.537403 233.477199 192.537403 
+" clip-path="url(#pa33ac0ba17)" style="fill: none; stroke: #14b8a6; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 238.677199 195.137403 
+L 233.477199 192.537403 
+L 238.677199 189.937403 
+z
+" clip-path="url(#pa33ac0ba17)" style="fill: #14b8a6; stroke: #14b8a6; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="fill: #94a3b8; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="123.069665" y="42.701691" transform="rotate(-0 123.069665 42.701691)">the notebook file (.ipynb, JSON)</text>
+   </g>
+   <g id="text_2">
+    <text style="fill: currentColor; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="123.069665" y="85.012566" transform="rotate(-0 123.069665 85.012566)"># Café sales</text>
+   </g>
+   <g id="text_3">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace" transform="translate(29.482628 141.46178)">In [1]:  prices = [120, 135]</text>
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace" transform="translate(29.482628 151.034108)">         len(prices)</text>
+   </g>
+   <g id="text_4">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="29.482628" y="194.90545" transform="rotate(-0 29.482628 194.90545)">Out[1]: 2</text>
+   </g>
+   <g id="text_5">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace" transform="translate(29.482628 247.120764)">In [2]:  import pandas as pd</text>
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace" transform="translate(29.482628 256.693092)">         df = pd.read_csv(...)</text>
+   </g>
+   <g id="text_6">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="29.482628" y="300.682637" transform="rotate(-0 29.482628 300.682637)">(a table)</text>
+   </g>
+   <g id="text_7">
+    <text style="fill: #94a3b8; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(63.903009 340.299012)">markdown cells, code cells,</text>
+    <text style="fill: #94a3b8; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(51.504227 349.929131)">and the outputs saved with them</text>
+   </g>
+   <g id="text_8">
+    <text style="fill: #94a3b8; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="363.722046" y="42.701691" transform="rotate(-0 363.722046 42.701691)">the kernel (a Python process)</text>
+   </g>
+   <g id="text_9">
+    <text style="fill: #14b8a6; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="363.722046" y="91.359197" transform="rotate(-0 363.722046 91.359197)">namespace</text>
+   </g>
+   <g id="text_10">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="305.787213" y="125.092506" transform="rotate(-0 305.787213 125.092506)">prices → [120, 135]</text>
+   </g>
+   <g id="text_11">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="305.787213" y="161.05675" transform="rotate(-0 305.787213 161.05675)">pd → module pandas</text>
+   </g>
+   <g id="text_12">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="305.787213" y="197.020994" transform="rotate(-0 305.787213 197.020994)">df → DataFrame</text>
+   </g>
+   <g id="text_13">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="305.787213" y="232.769417" transform="rotate(-0 305.787213 232.769417)">_ → 2</text>
+   </g>
+   <g id="text_14">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: start" x="305.787213" y="268.949481" transform="rotate(-0 305.787213 268.949481)">In, Out → history</text>
+   </g>
+   <g id="text_15">
+    <text style="fill: #3b82f6; font: 8.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="258.993695" y="118.723297" transform="rotate(-0 258.993695 118.723297)">run</text>
+   </g>
+   <g id="text_16">
+    <text style="fill: #14b8a6; font: 8.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="258.993695" y="175.842978" transform="rotate(-0 258.993695 175.842978)">result</text>
+   </g>
+   <g id="text_17">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(59.198341 391.015272)">the page shows code and saved outputs; the variables live only in the kernel,</text>
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(162.564654 400.869347)">and disappear when it restarts</text>
+   </g>
+   <g id="text_18">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="230.026279" y="15.178359" transform="rotate(-0 230.026279 15.178359)">a notebook is a document plus a kernel</text>
+   </g>
+  </g>
+  <g id="axes_2">
+   <g id="patch_10">
+    <path d="M 538.352312 114.05073 
+L 714.385072 114.05073 
+Q 719.955729 114.05073 719.955729 107.704099 
+L 719.955729 70.04742 
+Q 719.955729 63.700789 714.385072 63.700789 
+L 538.352312 63.700789 
+Q 532.781655 63.700789 532.781655 70.04742 
+L 532.781655 107.704099 
+Q 532.781655 114.05073 538.352312 114.05073 
+z
+" clip-path="url(#p18936d1b33)" style="fill: #3b82f6; opacity: 0.15; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 538.352312 179.632586 
+L 714.385072 179.632586 
+Q 719.955729 179.632586 719.955729 173.285955 
+L 719.955729 135.629276 
+Q 719.955729 129.282645 714.385072 129.282645 
+L 538.352312 129.282645 
+Q 532.781655 129.282645 532.781655 135.629276 
+L 532.781655 173.285955 
+Q 532.781655 179.632586 538.352312 179.632586 
+z
+" clip-path="url(#p18936d1b33)" style="fill: #f97316; opacity: 0.15; stroke: #f97316; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 538.352312 245.214442 
+L 714.385072 245.214442 
+Q 719.955729 245.214442 719.955729 238.867811 
+L 719.955729 201.211132 
+Q 719.955729 194.864501 714.385072 194.864501 
+L 538.352312 194.864501 
+Q 532.781655 194.864501 532.781655 201.211132 
+L 532.781655 238.867811 
+Q 532.781655 245.214442 538.352312 245.214442 
+z
+" clip-path="url(#p18936d1b33)" style="fill: #ec4899; opacity: 0.15; stroke: #ec4899; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_13">
+    <path d="M 538.352312 310.796299 
+L 714.385072 310.796299 
+Q 719.955729 310.796299 719.955729 304.449667 
+L 719.955729 266.792989 
+Q 719.955729 260.446357 714.385072 260.446357 
+L 538.352312 260.446357 
+Q 532.781655 260.446357 532.781655 266.792989 
+L 532.781655 304.449667 
+Q 532.781655 310.796299 538.352312 310.796299 
+z
+" clip-path="url(#p18936d1b33)" style="fill: #f97316; opacity: 0.15; stroke: #f97316; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_14">
+    <path d="M 761.178591 212.423514 
+L 848.08084 212.423514 
+Q 853.651497 212.423514 853.651497 206.076883 
+L 853.651497 174.766836 
+Q 853.651497 168.420204 848.08084 168.420204 
+L 761.178591 168.420204 
+Q 755.607934 168.420204 755.607934 174.766836 
+L 755.607934 206.076883 
+Q 755.607934 212.423514 761.178591 212.423514 
+z
+" clip-path="url(#p18936d1b33)" style="fill: #14b8a6; opacity: 0.15; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_15">
+    <path d="M 752.459061 199.8101 
+Q 734.808793 204.607135 724.492637 217.629975 
+" clip-path="url(#p18936d1b33)" style="fill: none; stroke: #14b8a6; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 729.759556 215.168357 
+L 724.492637 217.629975 
+L 725.683494 211.939469 
+z
+" clip-path="url(#p18936d1b33)" style="fill: #14b8a6; stroke: #14b8a6; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="text_19">
+    <text style="fill: #94a3b8; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="604.086064" y="42.701691" transform="rotate(-0 604.086064 42.701691)">cells, top to bottom</text>
+   </g>
+   <g id="text_20">
+    <text style="fill: #3b82f6; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="509.384896" y="91.497166" transform="rotate(-0 509.384896 91.497166)">[1]</text>
+   </g>
+   <g id="text_21">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: middle" x="626.368692" y="91.243806" transform="rotate(-0 626.368692 91.243806)">prices = [120, 120, 135]</text>
+   </g>
+   <g id="text_22">
+    <text style="fill: #f97316; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="509.384896" y="157.079022" transform="rotate(-0 509.384896 157.079022)">[2]</text>
+   </g>
+   <g id="text_23">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: middle" x="626.368692" y="156.825662" transform="rotate(-0 626.368692 156.825662)">discount = 0.10</text>
+   </g>
+   <g id="text_24">
+    <text style="fill: #ec4899; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="509.384896" y="222.660878" transform="rotate(-0 509.384896 222.660878)">[5]</text>
+   </g>
+   <g id="text_25">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace" transform="translate(572.637403 217.621355)">mean × (1 − discount)</text>
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace" transform="translate(608.458263 227.193683)">→ 93.75</text>
+   </g>
+   <g id="text_26">
+    <text style="fill: #f97316; font: 9.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="509.384896" y="288.242734" transform="rotate(-0 509.384896 288.242734)">[4]</text>
+   </g>
+   <g id="text_27">
+    <text style="fill: currentColor; font: 8.5px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace; text-anchor: middle" x="626.368692" y="287.989375" transform="rotate(-0 626.368692 287.989375)">discount = 0.25</text>
+   </g>
+   <g id="text_28">
+    <text style="fill: #94a3b8; font: 9px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="804.629715" y="42.701691" transform="rotate(-0 804.629715 42.701691)">kernel</text>
+   </g>
+   <g id="text_29">
+    <text style="fill: currentColor; font: 9px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace" transform="translate(782.95659 187.8615)">discount</text>
+    <text style="fill: currentColor; font: 9px 'Atkinson Hyperlegible Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', monospace" transform="translate(788.374872 197.996906)">= 0.25</text>
+   </g>
+   <g id="text_30">
+    <text style="fill: #14b8a6; font: 8.4px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="804.629715" y="235.050609" transform="rotate(-0 804.629715 235.050609)">[5] reads it</text>
+   </g>
+   <g id="text_31">
+    <text style="fill: currentColor; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(542.01185 352.992275)">run out of order, the output under [5] was computed with 0.25,</text>
+    <text style="fill: currentColor; font: 8.6px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(516.0506 362.622394)">though the cell above it says 0.10. The numbers [1] [2] [5] [4] give it away.</text>
+   </g>
+   <g id="text_32">
+    <text style="fill: #14b8a6; font: 9.2px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="678.361491" y="408.745947" transform="rotate(-0 678.361491 408.745947)">fix: Restart &amp; Run All, top to bottom</text>
+   </g>
+   <g id="text_33">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="678.361491" y="15.178359" transform="rotate(-0 678.361491 15.178359)">hidden state: the page and the kernel disagree</text>
+   </g>
+  </g>
+  <g id="axes_3">
+   <g id="patch_16">
+    <path d="M 927.267183 159.534921 
+L 1043.879602 159.534921 
+Q 1049.450259 159.534921 1049.450259 153.188289 
+L 1049.450259 92.260629 
+Q 1049.450259 85.913998 1043.879602 85.913998 
+L 927.267183 85.913998 
+Q 921.696526 85.913998 921.696526 92.260629 
+L 921.696526 153.188289 
+Q 921.696526 159.534921 927.267183 159.534921 
+z
+" clip-path="url(#pbeac328bee)" style="fill: #3b82f6; opacity: 0.14; stroke: #3b82f6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_17">
+    <path d="M 1135.238377 159.534921 
+L 1251.850796 159.534921 
+Q 1257.421453 159.534921 1257.421453 153.188289 
+L 1257.421453 92.260629 
+Q 1257.421453 85.913998 1251.850796 85.913998 
+L 1135.238377 85.913998 
+Q 1129.66772 85.913998 1129.66772 92.260629 
+L 1129.66772 153.188289 
+Q 1129.66772 159.534921 1135.238377 159.534921 
+z
+" clip-path="url(#pbeac328bee)" style="fill: #f97316; opacity: 0.14; stroke: #f97316; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_18">
+    <path d="M 1135.238377 328.778421 
+L 1251.850796 328.778421 
+Q 1257.421453 328.778421 1257.421453 322.431789 
+L 1257.421453 261.504129 
+Q 1257.421453 255.157498 1251.850796 255.157498 
+L 1135.238377 255.157498 
+Q 1129.66772 255.157498 1129.66772 261.504129 
+L 1129.66772 322.431789 
+Q 1129.66772 328.778421 1135.238377 328.778421 
+z
+" clip-path="url(#pbeac328bee)" style="fill: #8b5cf6; opacity: 0.14; stroke: #8b5cf6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_19">
+    <path d="M 927.267183 328.778421 
+L 1043.879602 328.778421 
+Q 1049.450259 328.778421 1049.450259 322.431789 
+L 1049.450259 261.504129 
+Q 1049.450259 255.157498 1043.879602 255.157498 
+L 927.267183 255.157498 
+Q 921.696526 255.157498 921.696526 261.504129 
+L 921.696526 322.431789 
+Q 921.696526 328.778421 927.267183 328.778421 
+z
+" clip-path="url(#pbeac328bee)" style="fill: #14b8a6; opacity: 0.14; stroke: #14b8a6; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_20">
+    <path d="M 1054.56762 122.724459 
+Q 1089.562387 122.724459 1122.880103 122.724459 
+" clip-path="url(#pbeac328bee)" style="fill: none; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 1117.680103 120.124459 
+L 1122.880103 122.724459 
+L 1117.680103 125.324459 
+z
+" clip-path="url(#pbeac328bee)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="patch_21">
+    <path d="M 1193.544586 164.806787 
+Q 1193.544586 207.347988 1193.544586 248.212137 
+" clip-path="url(#pbeac328bee)" style="fill: none; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 1196.144586 243.012137 
+L 1193.544586 248.212137 
+L 1190.944586 243.012137 
+z
+" clip-path="url(#pbeac328bee)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="patch_22">
+    <path d="M 1124.550359 291.967959 
+Q 1089.555592 291.967959 1056.237876 291.967959 
+" clip-path="url(#pbeac328bee)" style="fill: none; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 1061.437876 294.567959 
+L 1056.237876 291.967959 
+L 1061.437876 289.367959 
+z
+" clip-path="url(#pbeac328bee)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="patch_23">
+    <path d="M 1148.979331 252.00337 
+Q 1148.979331 207.346572 1148.979331 164.366825 
+" clip-path="url(#pbeac328bee)" style="fill: none; stroke-dasharray: 5.55,2.4; stroke-dashoffset: 0; stroke: #ec4899; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 1146.379331 169.566825 
+L 1148.979331 164.366825 
+L 1151.579331 169.566825 
+z
+" clip-path="url(#pbeac328bee)" style="fill: #ec4899; stroke-dasharray: 5.55,2.4; stroke-dashoffset: 0; stroke: #ec4899; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="patch_24">
+    <path d="M 985.573393 334.050675 
+Q 985.573393 360.724211 985.573393 385.720697 
+" clip-path="url(#pbeac328bee)" style="fill: none; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 988.173393 380.520697 
+L 985.573393 385.720697 
+L 982.973393 380.520697 
+z
+" clip-path="url(#pbeac328bee)" style="fill: #94a3b8; stroke: #94a3b8; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="patch_25">
+    <path d="M 1031.629725 252.295412 
+Q 1060.832738 181.724283 1132.385067 160.280832 
+" clip-path="url(#pbeac328bee)" style="fill: none; stroke-dasharray: 5.55,2.4; stroke-dashoffset: 0; stroke: #ec4899; stroke-width: 1.5; stroke-linecap: round"/>
+    <path d="M 1126.65755 159.283058 
+L 1132.385067 160.280832 
+L 1128.150338 164.264181 
+z
+" clip-path="url(#pbeac328bee)" style="fill: #ec4899; stroke-dasharray: 5.55,2.4; stroke-dashoffset: 0; stroke: #ec4899; stroke-width: 1.5; stroke-linecap: round"/>
+   </g>
+   <g id="text_34">
+    <text style="fill: #3b82f6; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="985.573393" y="108.835422" transform="rotate(-0 985.573393 108.835422)">load</text>
+   </g>
+   <g id="text_35">
+    <text style="fill: currentColor; font: 8.3px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(950.100619 135.176455)">read the raw file;</text>
+    <text style="fill: currentColor; font: 8.3px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(960.288221 144.470639)">never edit it</text>
+   </g>
+   <g id="text_36">
+    <text style="fill: #f97316; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="1193.544586" y="108.835422" transform="rotate(-0 1193.544586 108.835422)">clean</text>
+   </g>
+   <g id="text_37">
+    <text style="fill: currentColor; font: 8.3px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(1145.761227 135.176455)">types, spellings, dates,</text>
+    <text style="fill: currentColor; font: 8.3px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(1155.22193 144.470639)">duplicates, checks</text>
+   </g>
+   <g id="text_38">
+    <text style="fill: #8b5cf6; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="1193.544586" y="278.078922" transform="rotate(-0 1193.544586 278.078922)">explore</text>
+   </g>
+   <g id="text_39">
+    <text style="fill: currentColor; font: 8.3px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(1152.380477 304.419955)">summaries, groups,</text>
+    <text style="fill: currentColor; font: 8.3px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(1160.69993 313.714139)">plots, questions</text>
+   </g>
+   <g id="text_40">
+    <text style="fill: #14b8a6; font: 11px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="985.573393" y="278.078922" transform="rotate(-0 985.573393 278.078922)">model</text>
+   </g>
+   <g id="text_41">
+    <text style="fill: currentColor; font: 8.3px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(953.58208 304.419955)">a baseline first,</text>
+    <text style="fill: currentColor; font: 8.3px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(958.029065 313.714139)">then a model</text>
+   </g>
+   <g id="text_42">
+    <text style="fill: currentColor; font: 8.8px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="985.573393" y="410.751116" transform="rotate(-0 985.573393 410.751116)">report the result</text>
+   </g>
+   <g id="text_43">
+    <text style="fill: #ec4899; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(939.684783 200.426691)">a problem found while</text>
+    <text style="fill: #ec4899; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(939.372799 209.608897)">exploring or modelling</text>
+    <text style="fill: #ec4899; font: 8.2px 'Atkinson Hyperlegible', system-ui, sans-serif" transform="translate(929.604549 218.791103)">sends you back to cleaning</text>
+   </g>
+   <g id="text_44">
+    <text style="fill: currentColor; font: 700 10.5px 'Atkinson Hyperlegible', system-ui, sans-serif; text-anchor: middle" x="1089.55899" y="15.178359" transform="rotate(-0 1089.55899 15.178359)">the data workflow is a loop, not a line</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pa33ac0ba17">
+   <rect x="7.2" y="21.178359" width="445.652557" height="423.10875"/>
+  </clipPath>
+  <clipPath id="p18936d1b33">
+   <rect x="492.672925" y="21.178359" width="371.377131" height="423.10875"/>
+  </clipPath>
+  <clipPath id="pbeac328bee">
+   <rect x="903.870424" y="21.178359" width="371.377131" height="423.10875"/>
+  </clipPath>
+ </defs>
+</svg>

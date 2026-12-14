@@ -1,5 +1,22 @@
 // Quiz questions per lesson: [question, options, index of the right option, explanation].
 export const QUIZ = {
+  jupyter: [
+['You delete the cell that set <code>threshold = 0.5</code>, and every cell below that uses <code>threshold</code> still runs. Why?',
+     ['Jupyter saves deleted cells and runs them in the background', 'The kernel still holds <code>threshold</code> from when the cell ran, so the code works until the next restart, then fails with <code>NameError</code>', 'Python remembers the last value of every name between sessions', 'Deleting a cell only hides it until the notebook is saved'],
+     1, 'Deleting a cell changes the document, not the kernel. The value stays in the kernel\'s namespace, so the notebook looks complete and works, which makes this the most dangerous kind of hidden state. Restart and Run All exposes it at once.'],
+['Four code cells, top to bottom, show execution counts <code>[1]</code>, <code>[2]</code>, <code>[6]</code>, <code>[3]</code>. What does that tell you?',
+     ['Nothing: the counts are only for display', 'The third cell was last run after the fourth, so its output may depend on values the fourth cell set', 'Cells 4 and 5 were deleted', 'The third cell ran six times'],
+     1, 'Each run takes the next number from one counter, so the counts record the real order. The third cell ran after the fourth, and its saved output may use what the fourth cell defined, which a reader going top to bottom would not expect.'],
+['Why should you install packages from a notebook with <code>%pip install</code> rather than <code>!pip install</code>?',
+     ['<code>%pip</code> is faster because it downloads in parallel', '<code>!pip</code> runs whichever <code>pip</code> is first on the system path, which may belong to a different Python from the kernel; <code>%pip</code> always installs into the kernel\'s environment', '<code>!pip</code> only works on Linux', 'There is no difference; both are the same magic'],
+     1, '<code>!</code> runs a shell command, and the shell\'s <code>pip</code> may install into another Python entirely, so the install succeeds and the import still fails. <code>%pip</code> is a magic that uses the interpreter the kernel itself is running.'],
+['A CSV column of revenues loads as dtype <code>object</code> instead of a number type. What is the most likely cause?',
+     ['The numbers are too large for 64 bits', 'At least one value is not a plain number, such as <code>21,630</code> with a comma, so pandas reads the whole column as text', 'pandas always reads money as text', 'The file uses Windows line endings'],
+     1, 'pandas gives each column one type, and a single value it cannot read as a number makes the whole column text. Find the odd values with <code>pd.to_numeric(col, errors="coerce").isna()</code>, fix them in code, then convert.'],
+['You have one row of sales per day for 2024 and want to know how well a model will predict future days. Which test set is right?',
+     ['A random 20% of the days', 'The last two months, with the model fitted only on the months before', 'The days with the highest sales', 'The same days the model was fitted on, to check it learned them'],
+     1, 'In use, the model will always predict days after the ones it learned from. A random split lets it learn from days on both sides of each test day, which flatters it. Holding out the most recent period tests what you will actually do.'],
+  ],
   names: [
     ['After a = [1, 2] and b = a, you run b.append(3). What is a?', ['[1, 2]', '[1, 2, 3]', 'An error', '[3]'], 1, 'b = a gives the same list a second name. append changes that one list, so both names show [1, 2, 3].'],
     ['After x = 10 and y = x, you run y += 5. What is x?', ['15', '10', '5', 'An error'], 1, 'Ints are immutable. y += 5 builds a new int, 15, and moves y to it. x still refers to 10.'],

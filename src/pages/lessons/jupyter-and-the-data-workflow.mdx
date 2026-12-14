@@ -1,0 +1,783 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Jupyter and the data workflow
+module: t1
+meta: About 55 minutes · Notebooks, cells and kernels; magic commands; the load, clean, explore, model loop; reproducible notebooks · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Most machine learning starts in a notebook: a page of code, text and results where you can run one small piece at a time and see what happened. That freedom is also the trap. A notebook can show you numbers that no longer match the code above them, and an analysis that worked yesterday can fail after a restart. This lesson shows what a notebook really is, a JSON file and a separate Python process, why that split causes the classic bugs, and how to work so it never bites. Then it takes a messy file of café sales through the loop every data project follows: load it, clean it, explore it, model it, and package the whole thing as a notebook that gives the same answer every time it runs.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A document and a kernel
+
+<Fig name="t1-notebook" wide caption="<b>Left:</b> a notebook is two things. The <code>.ipynb</code> file is a JSON document holding the cells and the outputs saved under them. The <b>kernel</b> is a separate Python process that runs the code and keeps every variable in its namespace. The page sends code to the kernel and shows what comes back. <b>Middle:</b> because you can run cells in any order, the page and the kernel can disagree. Here the output under cell [5] was computed with <code>discount = 0.25</code> from a cell further down, though the cell just above it says 0.10. The execution counts, out of order, give it away. <b>Right:</b> the work itself is a loop. You load the raw data, clean it, explore it and model it, and what you find while exploring or modelling sends you back to cleaning, again and again, before you report a result." />
+
+Three ideas carry this lesson:
+
+1. **A notebook is a document plus a running program.** The page you see is saved as a file; the variables live in a separate Python process called the kernel. They only agree if you have run the cells from top to bottom.
+2. **State you cannot see causes the classic notebook bugs.** A deleted cell, a cell run twice or a cell run out of order leaves the kernel holding values the page no longer explains. The cure is simple: restart the kernel and run every cell in order, often.
+3. **Data work is a loop with a fixed shape: load, clean, explore, model.** The raw file is never edited, every cleaning decision is written as code, and the whole notebook is arranged so that it reruns from scratch to the same result.
+
+## <span class="sec-tag">The theory</span>Notebooks, kernels and the data workflow
+
+### What Jupyter is
+
+**Jupyter** is a project, a file format and a family of programs for **interactive computing**. Its name comes from Julia, Python and R, the first languages it supported, and it grew out of IPython, an enhanced Python shell, in 2014. The pieces are:
+
+| Piece | What it is |
+|---|---|
+| **Notebook document** | A `.ipynb` file: JSON holding an ordered list of cells and the outputs saved with them |
+| **Kernel** | A separate process that runs code in one language and keeps its variables; for Python it is `ipykernel`, built on IPython |
+| **Front end** | The program that shows the document and talks to the kernel: JupyterLab, Jupyter Notebook, VS Code, Google Colab, Kaggle |
+| **Messaging protocol** | The messages the two exchange, such as `execute_request`, `stream` and `execute_result`, so any front end can work with any kernel |
+
+A notebook holds two kinds of cell. A **markdown cell** holds text, headings, lists, links and maths written in LaTeX, rendered when you run it. A **code cell** holds code; running it sends the code to the kernel, and whatever comes back, printed text, a table, a plot, an error, is shown beneath the cell and saved in the file as its **outputs**.
+
+Each output is stored as a small bundle of the same result in several formats, labelled by **MIME type**: a pandas table is saved as `text/plain` and as `text/html`, a plot as `image/png`. The front end shows the richest format it can, which is why the same notebook looks plain on one screen and rich on another. Because the file is ordinary JSON, as cell 1 shows, anything can read it: GitHub renders it, `nbconvert` turns it into HTML, PDF or a `.py` script, and a few lines of Python can inspect it.
+
+### Cells, the kernel and hidden state
+
+When you run a code cell, the front end sends its text to the kernel, which runs it in a single namespace shared by the whole notebook. A name defined in one cell is visible in every cell run after it, in whatever order you run them. Each run gets the next number from a counter, shown as `In [7]`, and if the cell's last line is an expression rather than a statement, its value is shown as `Out[7]`. IPython also keeps those values: `_` is the last output, `__` the one before, and `Out[7]` any earlier one by number. The cells on this site behave the same way: they share one namespace, and a bare expression on a cell's last line is shown.
+
+The execution counts are the notebook's only record of what really happened. Three situations break the link between the page and the kernel:
+
+- **Out of order.** You run a cell further down, then go back and rerun an earlier one, which now uses the later value.
+- **Edited after running.** You change a cell's code but do not rerun it, or rerun it and not the cells that depend on it; the outputs on the page come from code that no longer exists.
+- **Deleted.** You delete a cell that defined a variable, but the kernel still holds the variable, so everything still works, until the next restart, when it fails with `NameError`.
+
+This leftover, invisible state is called **hidden state**, and it is the main reason notebooks have a reputation for results nobody can reproduce. Large studies of public notebooks on GitHub have found that a large share have execution counts out of order and many fail, or give different results, when rerun from the top. The cure is **Kernel → Restart Kernel and Run All Cells**: a fresh process, every cell in order. Do it before you trust a result, before you share a notebook and whenever the page and your memory might disagree. Cell 2 builds a toy kernel and shows each failure.
+
+A few other kernel controls matter. **Interrupt** stops a running cell, by sending the same signal as Ctrl+C, which raises `KeyboardInterrupt` in your code. **Restart** ends the process and starts a new one, losing every variable. If the kernel runs out of memory or crashes, the front end reports that it **died** and restarts it, and again everything in memory is gone, which is one more reason to keep each step's result reproducible from the raw data.
+
+Most front ends share the same keyboard shortcuts, borrowed from the original Jupyter Notebook:
+
+| Keys | What they do |
+|---|---|
+| Shift+Enter | Run the cell and move to the next |
+| Ctrl+Enter | Run the cell and stay on it |
+| Esc, then A or B | Insert a cell above or below |
+| Esc, then M or Y | Make the cell markdown or code |
+| Esc, then D D | Delete the cell |
+| Esc, then 0 0 | Restart the kernel |
+
+### Magic commands
+
+IPython reads every cell before Python sees it, and treats lines starting with `%` or `!` specially. These are not Python: a `.py` script that contains them is a syntax error. IPython rewrites each one into an ordinary call on the running shell, as cell 3 shows: `%timeit x` becomes `get_ipython().run_line_magic('timeit', 'x')`.
+
+- A **line magic**, `%name`, applies to the rest of its line.
+- A **cell magic**, `%%name`, must be the first line of a cell and applies to the whole cell.
+- A **shell command**, `!command`, runs in the operating system's shell, and its output can be captured, as in `files = !ls`.
+
+The ones you will use most:
+
+| Magic | What it does |
+|---|---|
+| `%timeit stmt` | Time a statement precisely, running it many times; `%%timeit` times a whole cell |
+| `%%time` | Run the cell once and report the time it took |
+| `%pip install pkg` | Install a package into the environment the kernel is using |
+| `%load_ext autoreload` then `%autoreload 2` | Reload your own `.py` modules automatically after you edit them |
+| `%run script.py` | Run a script and keep its variables in the notebook |
+| `%who`, `%whos` | List the variables the kernel holds |
+| `%debug` | Open the debugger at the point where the last error happened |
+| `%%writefile name.py` | Save the cell's text as a file |
+| `%matplotlib inline` | Show plots under the cell; the default in current versions |
+
+Use `%pip`, not `!pip`. `!pip` runs whichever `pip` comes first on the system path, which may belong to a different Python from the one the kernel runs, so the package installs successfully and still cannot be imported. `%pip` always installs into the kernel's own environment. Type `%lsmagic` for the full list and `%timeit?` for help on any one.
+
+<Callout kind="core">
+
+How does a front end in a web page run code in a Python process? Through the **Jupyter messaging protocol**. The front end and the kernel are separate programs that exchange JSON messages over **ZeroMQ** sockets, usually on your own computer. Running a cell sends an `execute_request` holding the code. The kernel broadcasts a `status: busy` message, a `stream` message for each piece of printed text, an `execute_result` or `display_data` message for each result, each carrying a bundle of MIME types, and then an `execute_reply` and `status: idle`. Because only messages cross between them, the kernel can be on another machine, a front end can attach to a kernel that is already running, and a kernel can be written for any language: there are kernels for R, Julia, C++ and dozens more. The cells on this site work differently: there is no separate process, and Python itself, compiled to WebAssembly by the Pyodide project, runs inside the page.
+
+</Callout>
+
+### The data workflow
+
+Almost every data project, from a five-minute question to a research paper, passes through the same four stages. They form a loop, not a line, because what you learn in a later stage keeps sending you back to an earlier one.
+
+**1. Load.** Read the raw data, as it arrived, into a table, and look before you believe anything. How many rows and columns? What type did each column get? Are there missing values, exact duplicate rows, spellings that should be the same, numbers stored as text, dates in more than one format, values that cannot be true? A column of numbers read as text is the usual first sign of trouble, because one odd value anywhere, such as `21,630` with a comma, makes pandas read the whole column as strings. The rule that matters most at this stage: **never edit the raw file**. Every change happens in code, so it can be read, checked and undone.
+
+**2. Clean.** Turn the raw table into one you can trust, and write every decision down as code:
+
+- **Types.** Convert numbers stored as text, parse dates, turn yes/no into `True`/`False`.
+- **Spellings.** Strip spaces and fix capitals, so that `Gulshan`, `gulshan` and `Gulshan ` become one value.
+- **Dates.** Write them as `YYYY-MM-DD`, the ISO 8601 standard, which sorts correctly and cannot be misread. `01/09/2024` is 1 September in Dhaka and London but 9 January in New York, so a parser must be told which, and a date such as `2024-02-30`, which does not exist, must be found and dealt with.
+- **Duplicates.** Decide what makes a row unique, here a branch and a day, and check that key after the other fixes, since two spellings of one branch hide a duplicate.
+- **Consistency.** Use one column to check another when you can. Revenue divided by the price must give the cups sold; a row where it does not has a typing error, and the other column says which value is right.
+- **Missing values.** Drop the row, fill the gap or keep a flag, and say which. Filling a temperature from the days either side is reasonable because temperature changes slowly; filling a missing sale with the average would invent data.
+
+Then write the rules the clean table must obey as `assert` statements in a `validate` function, and run it after every change. Checks that fail loudly catch the mistakes that otherwise surface weeks later as strange results.
+
+**3. Explore.** **Exploratory data analysis**, or EDA, means looking at the clean data from many directions before modelling: summary statistics, comparisons between groups, distributions, relationships between columns, and plots of all of these. Its purpose is to form and test hunches: weekends are busier, hot days sell more, promotions work. It also finds the problems cleaning missed, which is the commonest reason to go back a step. Lesson T8 covers it in depth.
+
+**4. Model.** Start with a **baseline**, the simplest prediction that could possibly work, such as each branch's average. A model is only useful if it beats the baseline on data it has not seen, so hold back a **test set** and do not look at it while you choose the model. When the rows are ordered in time, the test set must come after the training data, because in real use you will always predict the future from the past. Lessons L1 onwards are about this stage.
+
+Then **report**: the answer, how sure you are, and what you would try next.
+
+### Reproducible notebooks
+
+A result is **reproducible** if someone else, or you next month, can get the same numbers from the same data and code. For notebooks that comes down to a handful of habits, all of which cell 8 puts into a template:
+
+- **Runs top to bottom.** The notebook gives the same results after Restart and Run All. Nothing depends on a cell that was run by hand and then deleted.
+- **Setup first.** All imports and settings, such as file paths, the date the test set starts and the random seed, go in the first code cells, collected in one place.
+- **Relative paths.** Read `data/cafe-sales.csv`, never `C:/Users/me/Desktop/cafe-sales.csv`, so the notebook runs on another computer.
+- **Fixed seeds.** Anything random, such as shuffling, sampling or initialising a model's weights, draws from a generator with a fixed seed, so it draws the same numbers every run.
+- **Recorded versions.** Libraries change their defaults and their results between versions. Record the versions you used, in the notebook and in a `requirements.txt` or `pyproject.toml` (lesson P15).
+- **Fingerprinted data.** Store a hash of the raw file, such as its SHA-256. If the data changes, the hash changes, and you know why the results did.
+- **Functions, not copies.** When the same code appears in three cells, make it a function; when a notebook grows past a few hundred lines, move the functions into a `.py` module, import them, and use `%autoreload` while you edit.
+- **Clean history.** Outputs, especially images, make notebooks large and make every change in git look enormous. Clear outputs before committing, with **nbstripout**, or pair each notebook with a plain `.py` file using **Jupytext**, as cell 8 does.
+
+<Callout kind="tip">
+
+You do not need to install anything to use Jupyter. **Google Colab** and **Kaggle** run notebooks in the browser on their own machines, free, with NumPy, pandas, scikit-learn and PyTorch already installed and a GPU available for deep learning. On your own computer, `pip install jupyterlab` and then `jupyter lab`, or open a `.ipynb` file in **VS Code** with the Python and Jupyter extensions. Whichever you use, the ideas in this lesson are the same.
+
+</Callout>
+
+<Callout kind="warn">
+
+Notebooks are for exploring, explaining and teaching, as on this site. They are a poor home for code that must run unattended: a nightly job, a model behind a website, a library other people import. For those, move the functions into `.py` modules with tests (lesson P13) and a proper project layout (lesson P15), and keep the notebook as the place you try ideas and show results. Lesson X4 returns to experiments and reproducibility.
+
+</Callout>
+
+## <span class="sec-tag">The code</span>A notebook, a kernel and a messy café
+
+The first three cells look at notebooks themselves: the file, the kernel and the magics. The other five take one small dataset through the whole workflow.
+
+<Callout kind="note" title="The data">
+
+The file `cafe-sales.csv` is **made up for practice**: one row per day for each of two branches of a café in Dhaka, Dhanmondi and Gulshan, through 2024. The columns are the date, the branch, the temperature in °C, the rain in millimetres, whether there was a promotion, the cups sold and the revenue in taka. A cup costs 120 Tk until the end of June and 135 Tk from July, and on promotion days each cup is 15 Tk cheaper. Like most real files, it arrived with mistakes in it, and part of the job is to find them.
+
+</Callout>
+
+<Run title="1. What a notebook file holds">
+
+```python
+import json
+
+# A notebook file is plain JSON: a list of cells, each with its source and, for code, its outputs.
+notebook = {
+    "nbformat": 4, "nbformat_minor": 5,
+    "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},
+    "cells": [
+        {"cell_type": "markdown", "id": "a1", "metadata": {},
+         "source": ["# Café sales\n", "Cups sold per day at two branches."]},
+        {"cell_type": "code", "id": "b2", "metadata": {}, "execution_count": 1,
+         "source": ["price = 120\n", "cups = 150"], "outputs": []},
+        {"cell_type": "code", "id": "c3", "metadata": {}, "execution_count": 3,
+         "source": ["price * cups"],
+         "outputs": [{"output_type": "execute_result", "execution_count": 3, "metadata": {},
+                      "data": {"text/plain": ["18000"]}}]},
+        {"cell_type": "code", "id": "d4", "metadata": {}, "execution_count": 2,
+         "source": ["print('price is', price)"],
+         "outputs": [{"output_type": "stream", "name": "stdout", "text": ["price is 120\n"]}]},
+    ],
+}
+text = json.dumps(notebook, indent=1)
+print(f"the .ipynb file is {len(text)} characters of JSON. Its first lines:")
+print("\n".join(text.splitlines()[:9]), "\n ...")
+
+# Reading it back is just json.loads, which is all Jupyter, VS Code and GitHub do to show it.
+nb = json.loads(text)
+print(f"\nnbformat {nb['nbformat']}.{nb['nbformat_minor']}, kernel: {nb['metadata']['kernelspec']['name']}")
+for cell in nb["cells"]:
+    src = "".join(cell["source"]).replace("\n", " | ")
+    if cell["cell_type"] == "markdown":
+        print(f"  markdown  {src}")
+    else:
+        outs = [o.get("text") or o["data"]["text/plain"] for o in cell["outputs"]]
+        shown = "".join(sum(outs, [])).strip() or "(no output)"
+        print(f"  In [{cell['execution_count']}]    {src:<26} -> {shown}")
+
+# The execution counts record the order in which cells were really run.
+counts = [c["execution_count"] for c in nb["cells"] if c["cell_type"] == "code"]
+print("\nexecution counts, top to bottom:", counts, "| run in order:", counts == sorted(counts))
+
+def strip_outputs(nb):
+    """What tools such as nbstripout do before a notebook is committed to git."""
+    clean = json.loads(json.dumps(nb))                    # a deep copy
+    for cell in clean["cells"]:
+        if cell["cell_type"] == "code":
+            cell["outputs"], cell["execution_count"] = [], None
+    return clean
+
+print(f"size with outputs: {len(text)} characters, without: {len(json.dumps(strip_outputs(nb), indent=1))}")
+```
+
+</Run>
+
+The dictionary is a complete, valid notebook: save it as `cafe.ipynb` and Jupyter, VS Code or GitHub will open it. At the top level it has a format version, `nbformat` 4.5, metadata naming the kernel to start, and the list of cells. Each code cell carries its `source`, stored as a list of lines; the `execution_count` it was last run with; and its `outputs`. The two outputs show the two commonest kinds: an `execute_result`, the value of a bare expression on the last line, stored as a bundle of formats with only `text/plain` here, and a `stream`, text the cell printed.
+
+Reading it back needs nothing but `json.loads`, which is all any notebook viewer does before drawing the cells. The execution counts, top to bottom, are 1, 3, 2: the cell that prints the price was run before the one above it, and nothing on the page would tell you except those numbers. `strip_outputs` does what tools such as nbstripout do before a commit: it empties every output list and resets the counts, so that git records only changes to the code. Even in this tiny notebook that removes a quarter of the file; with a few plots, outputs are usually most of it.
+
+<Run title="2. A toy kernel, and hidden state">
+
+```python
+import ast
+
+class Kernel:
+    """A toy kernel: one namespace that keeps whatever every cell did, in the order they ran."""
+    def __init__(self):
+        self.ns, self.count = {}, 0
+
+    def run(self, label, source):
+        self.count += 1
+        tree = ast.parse(source)
+        last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
+        try:
+            exec(compile(tree, f"In[{self.count}]", "exec"), self.ns)
+            out = eval(compile(ast.Expression(last.value), "", "eval"), self.ns) if last else None
+        except Exception as e:
+            out = f"{type(e).__name__}: {e}"
+        print(f"  In [{self.count}]  {label}  {source:<54}" + (f"Out: {out}" if out is not None else ""))
+        return out
+
+cells = {
+    "A": "prices = [120, 120, 135]",
+    "B": "discount = 0.10",
+    "C": "round(sum(prices) / len(prices) * (1 - discount), 2)",
+    "D": "discount = 0.25          # a bigger discount, tried later",
+}
+
+print("1. Run A, B, C, D in order, then go back and run C again:")
+k = Kernel()
+for name in "ABCDC":
+    k.run(name, cells[name])
+print("   The notebook now shows C's newest output, 93.75, directly under a cell B that says 0.10.")
+
+print("\n2. Restart the kernel and run every cell top to bottom:")
+k = Kernel()
+for name in "ABCD":
+    k.run(name, cells[name])
+
+print("\n3. Delete cell B. The old kernel still remembers discount, so C still works:")
+k = Kernel()
+for name in "ABC":
+    k.run(name, cells[name])
+del cells["B"]
+k.run("C", cells["C"])
+print("   ...until the next restart:")
+k = Kernel()
+for name in "AC":
+    k.run(name, cells[name])
+print("\nnames the kernel holds:", sorted(n for n in k.ns if not n.startswith("__")))
+```
+
+</Run>
+
+`Kernel` is a real, if tiny, kernel: one dictionary, `self.ns`, used as the namespace for every cell, and a counter. `run` parses the cell with `ast`, runs everything except a final bare expression with `exec`, then evaluates that expression with `eval` and shows it as the output, which is exactly how IPython decides what to show. Errors are caught and shown as the output, as a notebook does.
+
+The first run shows hidden state at work. Run in order, cell C gives 112.5, the average price of 125 Tk less 10%. Then cell D sets a bigger discount, and running C again gives 93.75. The notebook now shows C's output as 93.75, with the cell just above it still saying `discount = 0.10`, and anyone reading it would be misled. A restart and a run from top to bottom gives 112.5 under C again, because C now runs before D, as the page suggests.
+
+The third run is the most dangerous case. After cell B is deleted, the old kernel still holds `discount`, so C still runs and gives the right-looking 112.5. The notebook looks complete and works, until the next restart, when C fails with `NameError` because nothing on the page defines `discount` any more. The last line lists what the new kernel holds: only `prices`, since the failed cell defined nothing.
+
+<Run title="3. Magics, and what IPython does with them">
+
+```python
+import timeit, time, re
+
+# IPython reads every cell before Python sees it, and rewrites lines that start with % or !
+# into calls on the running shell. This is the rewrite it does, reproduced with re:
+def ipython_transform(cell):
+    lines = cell.split("\n")
+    if lines[0].startswith("%%"):                                   # a cell magic owns the whole cell
+        name, _, args = lines[0][2:].partition(" ")
+        return f"get_ipython().run_cell_magic({name!r}, {args!r}, {chr(10).join(lines[1:]) + chr(10)!r})"
+    out = []
+    for line in lines:
+        m = re.match(r"(\s*)%(\w+)\s*(.*)", line)
+        s = re.match(r"(\s*)!(.*)", line)
+        if m:
+            out.append(f"{m[1]}get_ipython().run_line_magic({m[2]!r}, {m[3]!r})")
+        elif s:
+            out.append(f"{s[1]}get_ipython().system({s[2]!r})")
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+for cell in ["%timeit sum(range(1000))", "!pip install pandas", "%%time\ntotal = sum(range(10**6))",
+             "x = 5\n%who"]:
+    print(cell.replace("\n", " ⏎ "), "\n   becomes:", ipython_transform(cell).replace("\n", " ⏎ "))
+
+# What %timeit then does, written with the timeit module that it is built on:
+def my_timeit(stmt, ns=None, repeat=7):
+    timer = timeit.Timer(stmt, globals=ns or {})
+    number = 1
+    while timer.timeit(number) < 0.05:               # loops per run: enough for 0.05 s (IPython aims for 0.2 s)
+        number *= 2
+    runs = [t / number for t in timer.repeat(repeat=repeat, number=number)]
+    mean = sum(runs) / repeat
+    std = (sum((r - mean) ** 2 for r in runs) / repeat) ** 0.5
+    unit, scale = ("ms", 1e3) if mean >= 1e-3 else ("µs", 1e6)
+    return f"{mean * scale:.1f} {unit} ± {std * scale:.1f} {unit} per loop (mean ± std. dev. of {repeat} runs, {number:,} loop{'s' if number > 1 else ''} each)"
+
+print()
+for stmt in ["sum(range(1000))", "[i for i in range(1000)]"]:
+    print(f"%timeit {stmt:<25}", my_timeit(stmt))
+
+# %%time is simpler: it runs the cell once and reports how long it took.
+t0 = time.perf_counter()
+total = sum(range(10**6))
+print(f"\n%%time  total = {total:,}   Wall time: {(time.perf_counter() - t0) * 1e3:.1f} ms")
+```
+
+</Run>
+
+`ipython_transform` reproduces the rewrite IPython applies to each cell before handing it to Python. A line starting with `%` becomes a call to `run_line_magic` with the magic's name and the rest of the line as a string; a line starting with `!` becomes a call to `system`; and a cell starting with `%%` is handed whole, as one string, to `run_cell_magic`. The fourth example shows that a line magic can sit among ordinary lines. After the rewrite the cell is plain Python, and `get_ipython()` returns the running IPython shell, whose methods do the real work. That is why magics work in a notebook and fail in a `.py` file: nothing rewrites them there.
+
+`my_timeit` does what `%timeit` does with the standard `timeit` module. It first doubles the number of loops until one run takes long enough to time reliably, then makes seven runs and reports the mean and standard deviation of the time per loop. Timing many loops and repeating the whole run is what makes the measurement trustworthy, since any single run can be slowed by something else the computer is doing. Building the list with a comprehension took noticeably longer than summing the same range, because it creates and stores a thousand references, where `sum` keeps only a running total. `%%time` is simpler: it runs the cell once and reports the wall-clock time. The exact times vary between computers and browsers.
+
+<Run title="4. Load: a first look at a messy file">
+
+```python
+import pandas as pd
+from pyodide.http import open_url        # fetches a file from this website; on your own computer use
+raw = pd.read_csv(open_url("../../data/cafe-sales.csv"))    # pd.read_csv("cafe-sales.csv")
+
+print("rows, columns:", raw.shape)
+print(raw.head(), "\n")
+print("column types:", dict(raw.dtypes.astype(str)), "\n")
+
+# A first look for trouble, before believing a single number in the file
+counts = lambda s: {k: int(v) for k, v in s.items()}       # plain ints print more neatly than NumPy ones
+print("missing values per column:", counts(raw.isna().sum()[lambda s: s > 0]))
+print("rows that are exact copies of an earlier row:", raw.duplicated().sum())
+print("branch spellings:", counts(raw["branch"].value_counts()))
+print("promo values:", counts(raw["promo"].value_counts()))
+odd = raw["revenue_tk"][pd.to_numeric(raw["revenue_tk"], errors="coerce").isna()]
+print(f"revenue values that are not plain numbers: {len(odd)}, such as {list(odd[:3])}")
+odd = raw["date"][~raw["date"].str.fullmatch(r"\d{4}-\d{2}-\d{2}")]
+print("dates not written as YYYY-MM-DD:", list(odd))
+print("cups sold, smallest and largest:", raw["cups_sold"].min(), raw["cups_sold"].max())
+```
+
+</Run>
+
+`pd.read_csv` reads the file into a **DataFrame**, a table with named columns, which lessons T5 and T6 cover properly. There are 738 rows: two branches for 366 days would be 732, so something is already off. The column types are the most telling clue. `cups_sold` and `temp_c` came out as numbers, but `revenue_tk` is `object`, meaning text, because a few values were typed with thousands separators, and pandas reads a whole column as text if any value is not a number. `date` is text too, as it always is until you parse it.
+
+The checks that follow are the ones worth running on any new file. Ten temperatures and two rain readings are missing. Six rows are exact copies of earlier ones. The branch names come in six spellings, with capitals and trailing spaces, and `promo` has `Yes` and `No` besides `yes` and `no`. Twelve revenues contain commas. Two dates are written day first, and the cups sold range up to 25,200, impossible for a small café. None of this is unusual: files typed by people, exported from tills or merged from several sources nearly always look like this.
+
+<Run title="5. Clean: one function, then checks">
+
+```python
+import numpy as np
+
+def clean(raw):
+    """Turn the raw file into a table you can trust, and say what was changed."""
+    df, log = raw.copy(), []
+
+    # 1. Text columns: one spelling per value, and yes/no as True/False
+    df["branch"] = df["branch"].str.strip().str.title()
+    df["promo"] = df["promo"].str.strip().str.lower().map({"yes": True, "no": False})
+
+    # 2. Numbers stored as text: remove the thousands separators, then convert
+    df["revenue_tk"] = pd.to_numeric(df["revenue_tk"].astype(str).str.replace(",", ""))
+
+    # 3. Dates: the main format first, then the day/month/year ones; anything left does not exist
+    date = pd.to_datetime(df["date"], format="%Y-%m-%d", errors="coerce")
+    other = date.isna()
+    date[other] = pd.to_datetime(df.loc[other, "date"], format="%d/%m/%Y", errors="coerce")
+    bad = date.isna()
+    log.append(f"read {other.sum() - bad.sum()} dates written day/month/year; dropped {bad.sum()} "
+               f"impossible date(s): {list(df.loc[bad, 'date'])}")
+    df["date"] = date
+    df = df[~bad]
+
+    # 4. Duplicates: the same branch and day twice, now that spellings and dates agree
+    dup = df.duplicated(["date", "branch"])
+    log.append(f"dropped {dup.sum()} repeated rows")
+    df = df[~dup].sort_values(["branch", "date"]).reset_index(drop=True)
+
+    # 5. Check cups against revenue: 120 Tk a cup until June, 135 from July, 15 Tk off on promo days
+    price = np.where(df["date"] < "2024-07-01", 120, 135) - 15 * df["promo"]
+    wrong = df["cups_sold"] * price != df["revenue_tk"]
+    log.append(f"fixed {wrong.sum()} cup counts that disagreed with revenue: "
+               f"{list(df.loc[wrong, 'cups_sold'])} -> {list(df.loc[wrong, 'revenue_tk'] // price[wrong])}")
+    df.loc[wrong, "cups_sold"] = df.loc[wrong, "revenue_tk"] // price[wrong]
+
+    # 6. Gaps: temperature changes slowly, so fill a gap from the days either side; a missing
+    #    rain reading is set to 0, the most common value, and the choice is written down
+    n_t, n_r = df["temp_c"].isna().sum(), df["rain_mm"].isna().sum()
+    df["temp_c"] = df.groupby("branch")["temp_c"].transform(lambda s: s.interpolate())
+    df["rain_mm"] = df["rain_mm"].fillna(0.0)
+    log.append(f"filled {n_t} missing temperatures from neighbouring days and {n_r} missing rain readings with 0")
+    return df, log
+
+def validate(df):
+    """Rules the clean table must obey. Run it after every change to the cleaning code."""
+    assert df.notna().all().all(), "missing values remain"
+    assert not df.duplicated(["date", "branch"]).any(), "a branch has two rows for one day"
+    assert set(df["branch"]) == {"Dhanmondi", "Gulshan"}, f"unexpected branches {set(df['branch'])}"
+    assert df["cups_sold"].between(1, 1000).all(), "cup counts out of range"
+    assert df["date"].between("2024-01-01", "2024-12-31").all(), "dates outside 2024"
+    return True
+
+df, log = clean(raw)
+for line in log:
+    print("-", line)
+print("\nvalid:", validate(df), "| rows:", len(df), "| types:", dict(df.dtypes.astype(str)))
+full = pd.MultiIndex.from_product([sorted(set(df["branch"])), pd.date_range("2024-01-01", "2024-12-31")])
+missing = full.difference(pd.MultiIndex.from_frame(df[["branch", "date"]]))
+print("branch-days with no row:", [(b, str(d.date())) for b, d in missing])
+print("the raw table was not changed:", raw.shape, raw["branch"].nunique(), "branch spellings")
+```
+
+</Run>
+
+Every fix lives in one function, `clean`, which starts from a copy, so the raw table is never touched, as the last line confirms. Each step adds a line to a log, so the decisions are on record.
+
+The branch names are stripped and put in title case, and `promo` is mapped to `True` and `False`. The commas are removed from revenue before converting it. Dates are parsed in two passes, with an explicit `format` each time: first the ISO format, then day/month/year for the ones that failed. Two were read that way and one, `2024-02-30`, was dropped because it does not exist. Duplicates are then checked by branch and day, after the other fixes, since only then can two rows be recognised as the same.
+
+The consistency check found the impossible cup counts: two rows where the cups sold did not match the revenue at that day's price, with 25,200 cups recorded against revenue for 252, two extra zeros. Revenue is the more trustworthy column here, because it comes from the till, so the cups are recomputed from it. Missing temperatures are filled by interpolating between the days either side, within each branch, and missing rain with 0.
+
+`validate` then checks the rules the clean table must obey, and every one passed. The last check compares the table with a full calendar and finds one gap, Dhanmondi on 23 February. That is almost certainly where the row dated `2024-02-30` belonged: in the file it sits just before Gulshan's row for 23 February, exactly where Dhanmondi's 23 February should be, so it was probably a typing slip. Guessing would be reasonable here, but the honest choice is to drop the row and record that, unless someone at the café can confirm it.
+
+<Run title="6. Explore: numbers and pictures">
+
+```python
+import matplotlib.pyplot as plt
+
+df["weekday"] = df["date"].dt.day_name().str[:3]
+df["weekend"] = df["weekday"].isin(["Fri", "Sat"])            # the weekend in Bangladesh
+
+print("cups per day by branch:")
+print(df.groupby("branch")["cups_sold"].describe()[["mean", "std", "min", "max"]].round(1), "\n")
+order = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"]
+by_day = df.groupby("weekday")["cups_sold"].mean().reindex(order)
+print("mean cups by weekday:", by_day.round(0).astype(int).to_dict())
+print("mean cups with and without a promo:", df.groupby("promo")["cups_sold"].mean().round(1).to_dict())
+print("correlation with cups sold:", df[["temp_c", "rain_mm"]].corrwith(df["cups_sold"]).round(2).to_dict())
+
+fig, ax = plt.subplots(2, 2, figsize=(10, 7))
+colours = {"Dhanmondi": "tab:blue", "Gulshan": "tab:orange"}
+for br, g in df.groupby("branch"):
+    ax[0, 0].plot(g["date"], g["cups_sold"].rolling(7, center=True).mean(), label=br, color=colours[br])
+    ax[1, 0].scatter(g["temp_c"], g["cups_sold"], s=8, alpha=0.5, label=br, color=colours[br])
+ax[0, 0].set(title="cups sold, 7-day average", ylabel="cups"); ax[0, 0].legend()
+import matplotlib.dates as mdates
+ax[0, 0].xaxis.set_major_locator(mdates.MonthLocator(bymonth=range(1, 13, 2)))
+ax[0, 0].xaxis.set_major_formatter(mdates.DateFormatter("%b"))
+ax[0, 1].bar(order, by_day, color=["tab:green" if d in ("Fri", "Sat") else "tab:gray" for d in order])
+ax[0, 1].set(title="mean cups by weekday")        # bars start at 0, so their heights compare honestly
+ax[1, 0].set(title="cups against temperature", xlabel="temperature (°C)", ylabel="cups")
+wet = df["rain_mm"] > 0
+ax[1, 1].scatter(df.loc[wet, "rain_mm"], df.loc[wet, "cups_sold"], s=8, alpha=0.5, color="tab:purple")
+ax[1, 1].set(title="cups against rain, on days with rain", xlabel="rain (mm)")
+fig.tight_layout()
+```
+
+</Run>
+
+Now the questions. Gulshan sells about 49 cups a day more than Dhanmondi, and both vary by about 30 cups from day to day. By weekday, Friday and Saturday stand out at about 235 cups against about 189 on other days, which is the Bangladeshi weekend. Promotion days average 40 cups more. Temperature has a modest positive correlation with sales, 0.25, and rain a weak negative one.
+
+The plots tell the same story with more detail. The seven-day averages rise from January to a peak in July and fall again, following the temperature, with Gulshan above Dhanmondi all year. The weekday bars start at zero, so their heights can be compared honestly; a bar chart that starts at 150 makes a 25% difference look like a fivefold one. The scatter of cups against temperature shows two clouds, one per branch, each drifting upwards, and the scatter against rain is mostly noise with a slight downward tilt.
+
+Two warnings belong here. First, a correlation measures only a straight-line relationship between two columns, ignoring everything else: the 40-cup promotion effect could be partly a weekend effect if promotions were often run on weekends. A model that considers all the columns at once separates them. Second, exploring is where you are most tempted to look at everything, including data you will later test on; in a real project you would explore the training months only. Here the conclusions do not depend on it.
+
+<Run title="7. Model: a baseline, then a linear model">
+
+```python
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error
+
+def features(df):
+    return pd.DataFrame({"gulshan": df["branch"].eq("Gulshan"), "weekend": df["weekend"],
+                         "temp_c": df["temp_c"], "rain_mm": df["rain_mm"], "promo": df["promo"]}).astype(float)
+
+train, test = df[df["date"] < "2024-11-01"], df[df["date"] >= "2024-11-01"]
+print(f"train: {len(train)} rows, January to October | test: {len(test)} rows, November and December")
+
+# A baseline first: predict each branch's average from the training months
+base = train.groupby("branch")["cups_sold"].mean()
+mae_base = mean_absolute_error(test["cups_sold"], test["branch"].map(base))
+
+model = LinearRegression().fit(features(train), train["cups_sold"])
+mae_model = mean_absolute_error(test["cups_sold"], model.predict(features(test)))
+print(f"mean absolute error, branch average: {mae_base:.1f} cups | linear model: {mae_model:.1f} cups")
+
+print("\nwhat the model learned:")
+print(f"  {'intercept':<9} {model.intercept_:7.1f} cups on a 0 °C weekday at Dhanmondi, if that were possible")
+for name, coef in zip(features(train).columns, model.coef_):
+    print(f"  {name:<9} {coef:+7.1f}")
+```
+
+</Run>
+
+The data runs through time, so the test set is the last two months, November and December, and the model is fitted only on January to October. A random split would let the model learn from days on either side of each test day, which is never possible in real use.
+
+The baseline, each branch's average from the training months, misses by 26.5 cups a day on average. A linear regression on five features, the branch, the weekend, temperature, rain and the promotion, misses by 11.0, less than half. Its coefficients are readable: Gulshan sells about 50 cups more, a weekend day about 44 more, each degree of temperature about 2.2 more, each millimetre of rain about 0.8 fewer, and a promotion about 38 more. The promotion effect is a little smaller than the 40-cup gap in cell 6, now that the weekend is accounted for separately.
+
+Because this data is made up, we know the rules it was generated with: 50, 45, 2.2, −0.9 and 38, plus random noise with a standard deviation of 14 cups a day. The model recovered them closely, and its error is close to the noise, which nothing could predict. Real data never comes with the answers, which is why the baseline and the held-back test set matter: they are how you know a model learned something. Lessons L1 and L2 explain how linear regression finds these numbers.
+
+<Run title="8. Project: a notebook template that reruns the same">
+
+```python
+import hashlib, json, sys, platform
+import numpy, pandas, sklearn
+
+# The finished analysis, rewritten as a notebook you could hand to someone else. "# %%" starts a
+# code cell and "# %% [markdown]" a text cell: the "percent format" that VS Code, Spyder and
+# Jupytext all read, which keeps a notebook as a plain .py file that git can compare line by line.
+TEMPLATE = r'''
+# %% [markdown]
+# # Café sales: what drives cups sold?
+# Question, data source, author, date. Run with Kernel > Restart & Run All before sharing.
+
+# %% 1. Setup: every import and setting in one place, and the versions they ran with
+import hashlib, io, sys
+import numpy as np, pandas as pd, sklearn
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error
+CONFIG = {"data": "../../data/cafe-sales.csv", "test_from": "2024-11-01", "seed": SEED, "boot": 300}
+rng = np.random.default_rng(CONFIG["seed"])
+VERSIONS = {"python": sys.version.split()[0], "pandas": pd.__version__, "sklearn": sklearn.__version__}
+
+# %% 2. Load: read the raw file once, record its fingerprint, and never change it
+def read_text(path):
+    try:
+        from pyodide.http import open_url     # in this browser
+        return open_url(path).read()
+    except ImportError:                       # on your own computer
+        return open(path).read()
+text = read_text(CONFIG["data"])
+DATA_SHA = hashlib.sha256(text.encode()).hexdigest()[:12]
+raw = pd.read_csv(io.StringIO(text))
+
+# %% 3. Clean: one function, then checks that fail loudly
+def clean(raw):
+    df = raw.copy()
+    df["branch"] = df["branch"].str.strip().str.title()
+    df["promo"] = df["promo"].str.strip().str.lower().eq("yes")
+    df["revenue_tk"] = pd.to_numeric(df["revenue_tk"].astype(str).str.replace(",", ""))
+    date = pd.to_datetime(df["date"], format="%Y-%m-%d", errors="coerce")
+    date = date.fillna(pd.to_datetime(df["date"], format="%d/%m/%Y", errors="coerce"))
+    df = df.assign(date=date).dropna(subset=["date"]).drop_duplicates(["date", "branch"])
+    df = df.sort_values(["branch", "date"]).reset_index(drop=True)
+    price = np.where(df["date"] < "2024-07-01", 120, 135) - 15 * df["promo"]
+    df["cups_sold"] = df["revenue_tk"] // price
+    df["temp_c"] = df.groupby("branch")["temp_c"].transform(lambda s: s.interpolate())
+    df["rain_mm"] = df["rain_mm"].fillna(0.0)
+    df["weekend"] = df["date"].dt.dayofweek.isin([4, 5])
+    return df
+df = clean(raw)
+assert df.notna().all().all() and not df.duplicated(["date", "branch"]).any()
+
+# %% 4. Model: a baseline, the model, and a bootstrap interval for how much better it is
+def features(d):
+    return pd.DataFrame({"gulshan": d["branch"].eq("Gulshan"), "weekend": d["weekend"],
+                         "temp_c": d["temp_c"], "rain_mm": d["rain_mm"], "promo": d["promo"]}).astype(float)
+train, test = df[df["date"] < CONFIG["test_from"]], df[df["date"] >= CONFIG["test_from"]]
+err_base = (test["cups_sold"] - test["branch"].map(train.groupby("branch")["cups_sold"].mean())).abs()
+model = LinearRegression().fit(features(train), train["cups_sold"])
+err_model = (test["cups_sold"] - model.predict(features(test))).abs()
+gain = (err_base - err_model).to_numpy()
+boots = [rng.choice(gain, len(gain)).mean() for _ in range(CONFIG["boot"])]
+
+# %% [markdown]
+# ## Results
+# Fill in after a clean run: the numbers below, what they mean, and what to try next.
+
+# %% 5. Results: everything a reader needs, in one dictionary
+RESULT = {"data_sha": DATA_SHA, "rows": len(df), "mae_baseline": round(float(err_base.mean()), 2),
+          "mae_model": round(float(err_model.mean()), 2),
+          "gain_95": [round(float(np.percentile(boots, q)), 2) for q in (2.5, 97.5)], **VERSIONS}
+'''
+
+def run_fresh(seed):
+    """Restart & Run All: a brand-new namespace, every cell in order, nothing left over from before."""
+    ns = {"SEED": seed}
+    exec(TEMPLATE, ns)
+    return ns["RESULT"]
+
+first, second = run_fresh(seed=42), run_fresh(seed=42)
+print("run 1:", first)
+print("same result on a second fresh run, with the seed fixed:", first == second)
+a, b = run_fresh(seed=None), run_fresh(seed=None)
+print("with no seed, the bootstrap interval moves between runs:", a["gain_95"], b["gain_95"])
+
+# Turn the percent-format script into a real .ipynb file, as Jupytext would
+def to_notebook(script):
+    cells = []
+    for chunk in script.split("# %%")[1:]:
+        head, _, body = chunk.partition("\n")
+        if head.strip() == "[markdown]":
+            src = "\n".join(line[2:] if line.startswith("# ") else line.lstrip("#") for line in body.strip().splitlines())
+            cells.append({"cell_type": "markdown", "metadata": {}, "source": src})
+        else:
+            src = (f"# {head.strip()}\n" if head.strip() else "") + body.strip()
+            cells.append({"cell_type": "code", "metadata": {}, "execution_count": None,
+                          "source": src, "outputs": []})
+    return {"nbformat": 4, "nbformat_minor": 5, "cells": cells, "metadata": {
+        "kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}}}
+
+nb = to_notebook(TEMPLATE)
+with open("cafe-template.ipynb", "w") as f:
+    json.dump(nb, f, indent=1)
+print(f"\nwrote cafe-template.ipynb: {len(nb['cells'])} cells")
+for c in nb["cells"]:
+    print(f"  {c['cell_type']:<8} {c['source'].splitlines()[0]}")
+```
+
+</Run>
+
+`TEMPLATE` is the analysis of cells 4 to 7 rewritten as the notebook you would keep and share. It is in the **percent format**, a plain `.py` file where `# %%` starts a code cell and `# %% [markdown]` a text cell, which VS Code and Spyder run as cells and Jupytext converts to and from `.ipynb`. It is arranged by the habits from the theory: a title and description; one setup cell with every import, a `CONFIG` dictionary of settings, a seeded random generator and the library versions; loading with a fingerprint of the raw file; cleaning in one function followed by an assertion; the model with its baseline; and a single `RESULT` dictionary.
+
+`run_fresh` imitates Restart and Run All: it runs the whole template in a brand-new namespace, with nothing left over from earlier cells. Run twice with the seed fixed, the results are identical, down to the bootstrap interval, which comes from 300 random resamples of the test days and says the model's advantage over the baseline is between about 12 and 19 cups a day. With no seed, that interval moves a little on every run, which is harmless here but becomes a real problem when a random split or a model's initial weights change between runs and you cannot tell a real improvement from luck. The data fingerprint and the versions in `RESULT` tell a future reader exactly which file and which libraries produced the numbers.
+
+Last, `to_notebook` turns the percent-format text into a `.ipynb` structure, the way Jupytext does, and writes `cafe-template.ipynb`: seven cells, two of them markdown. Here the file goes to the browser's temporary in-memory storage and disappears when you close the page; on your own computer the same lines create a notebook you can open in Jupyter and reuse as the starting point for your next project.
+## Check yourself
+
+<div class="quiz" data-q="jupyter"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Which order made this output?
+
+A colleague sends you a notebook whose only output says `440.0`. Its five cells are below, with the execution counts it was saved with. Using the `Kernel` from cell 2, replay the cells in the order their execution counts record, then restart and run them top to bottom, and compare both with the saved output. Which order produced `440.0`, and what would a reader who trusted the page expect? Then find the cell that gives a different answer every time it is rerun.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import json
+
+saved = json.loads("""{"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": [
+ {"cell_type": "code", "execution_count": 1, "source": "rate = 0.05", "outputs": []},
+ {"cell_type": "code", "execution_count": 2, "source": "price = 200", "outputs": []},
+ {"cell_type": "code", "execution_count": 5, "source": "round(price * (1 + rate), 2)",
+  "outputs": [{"output_type": "execute_result", "data": {"text/plain": "440.0"}}]},
+ {"cell_type": "code", "execution_count": 3, "source": "rate = 0.10", "outputs": []},
+ {"cell_type": "code", "execution_count": 4, "source": "price = price * 2", "outputs": []}]}""")
+
+def saved_output(cell):
+    return "".join(o["data"]["text/plain"] for o in cell["outputs"] if o["output_type"] == "execute_result") or None
+
+def run_cells(cells):
+    """Run cells in the order given, in one fresh kernel; return each cell's output by its index."""
+    k, outs = Kernel(), {}
+    for i, cell in cells:
+        out = k.run(f"cell {i}", cell["source"])
+        outs[i] = None if out is None else repr(out)
+    return outs
+
+code = [(i, c) for i, c in enumerate(saved["cells"], 1) if c["cell_type"] == "code"]
+print("replay in the order recorded by the execution counts:")
+replayed = run_cells(sorted(code, key=lambda ic: ic[1]["execution_count"]))
+print("restart and run all, top to bottom:")
+fresh = run_cells(code)
+
+for i, cell in code:
+    if saved_output(cell) is not None:
+        print(f"\ncell {i}: saved {saved_output(cell)} | replayed {replayed[i]} | top to bottom {fresh[i]}")
+print("matches the saved output only when replayed out of order:",
+      all(replayed[i] == saved_output(c) for i, c in code if saved_output(c)) and
+      any(fresh[i] != saved_output(c) for i, c in code if saved_output(c)))
+
+k = Kernel()
+k.run("cell 2", "price = 200")
+for _ in range(3):
+    k.run("cell 5", "price = price * 2")
+print("cell 5 is not safe to rerun: after three runs price is", k.ns["price"])
+```
+
+Replayed in the order of the execution counts, 1, 2, 4, 5, 3, the notebook reproduces `440.0`: the third cell ran last, after the rate had been raised to 0.10 and the price doubled to 400, and 400 × 1.10 is 440. Run top to bottom, the same cell gives `210.0`, which is what a reader would expect from the page. The saved output is not wrong, but it belongs to an order nobody can see without the counts. The last cell, `price = price * 2`, is the deeper problem: it changes a value using its own previous value, so each rerun doubles the price again, 400, 800, 1600. A cell that is safe to rerun **assigns from scratch**, such as `price = base_price * 2` with `base_price` set once, so that running it twice gives the same state as running it once. Making every cell safe to rerun, and checking with Restart and Run All, removes this whole family of bugs.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>A validator that lists every problem
+
+`validate` in cell 5 stops at the first rule that fails, which is right in a finished pipeline but slow while you are still cleaning: you fix one problem, rerun, and meet the next. Write `problems(df)`, which checks every rule and returns a list of messages, each with the number of rows that break it. Add rules for temperatures between 5 and 45 °C, rain between 0 and 300 mm, cups that agree with revenue and a row for every branch on every day. Try it on a half-cleaned copy of `raw`, with only the types fixed, and on the clean `df`.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def problems(df):
+    """Every rule the clean table breaks, not just the first, so one run shows all the work left."""
+    found = []
+    def rule(ok, message):
+        n = int((~ok).sum()) if hasattr(ok, "sum") else int(not ok)
+        if n:
+            found.append(f"{message}: {n}")
+    rule(df.notna().all(axis=1), "rows with a missing value")
+    rule(~df.dropna(subset=["date"]).duplicated(["date", "branch"]), "repeated branch-days")
+    rule(df["branch"].isin(["Dhanmondi", "Gulshan"]), "unknown branch names")
+    rule(df["temp_c"].between(5, 45) | df["temp_c"].isna(), "temperatures outside 5 to 45 °C")
+    rule(df["rain_mm"].between(0, 300) | df["rain_mm"].isna(), "rain outside 0 to 300 mm")
+    price = np.where(df["date"] < "2024-07-01", 120, 135) - 15 * df["promo"].astype(bool)
+    rule(df["cups_sold"] * price == df["revenue_tk"], "cups that disagree with revenue")
+    full = pd.MultiIndex.from_product([["Dhanmondi", "Gulshan"], pd.date_range("2024-01-01", "2024-12-31")])
+    have = pd.MultiIndex.from_frame(df[["branch", "date"]].dropna())
+    rule(full.isin(have), "branch-days with no row")
+    return found
+
+# Half cleaned: types fixed so the rules can be tested, nothing else
+half = raw.copy()
+half["date"] = pd.to_datetime(half["date"], format="%Y-%m-%d", errors="coerce")
+half["promo"] = half["promo"].str.lower().eq("yes")
+half["revenue_tk"] = pd.to_numeric(half["revenue_tk"].astype(str).str.replace(",", ""))
+
+print("half cleaned:")
+for p in problems(half):
+    print("  -", p)
+print("fully cleaned:", problems(df) or "no problems")
+print("  (the one missing branch-day is the impossible date we dropped)")
+```
+
+On the half-cleaned table every rule except the weather ranges finds something, and together they are the cleaning to-do list: 15 rows with a missing value, the 10 temperatures and 2 rain readings plus the 3 dates the strict format could not read; the 6 repeated rows; the 8 misspelled branch names; 4 cup counts that disagree with revenue, the 2 with extra zeros and the 2 rows whose dates could not be read, so they were given the wrong price; and 11 branch-days with no matching row, the 3 unread dates and the 8 misspelled branches. The duplicate check drops rows with no date first, so that the unreadable dates are not counted as copies of each other. On the clean table only the single missing branch-day remains, the row with the impossible date, which was dropped on purpose. A rule that is expected to fail in a known way is worth keeping anyway: if next year's file has a second gap, it will show up. Collecting every problem while you work, then switching to `assert` once the pipeline is finished, is a common pattern; libraries such as **pandera** and **Great Expectations** do the same at a larger scale.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>A loop over rows against one vectorised line
+
+The consistency check in cell 5 computes each day's price with `np.where` on whole columns. Write the same calculation as a loop over rows with `df.iterrows()`, check that both give identical prices, and time both with `my_timeit` from cell 3. Then repeat on a table twenty times longer. How does each scale?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import numpy as np
+
+def price_loop(df):
+    out = []
+    for _, row in df.iterrows():                     # one Python step per row
+        p = 120 if row["date"] < pd.Timestamp("2024-07-01") else 135
+        out.append(p - 15 if row["promo"] else p)
+    return pd.Series(out, index=df.index)
+
+def price_vector(df):
+    return pd.Series(np.where(df["date"] < "2024-07-01", 120, 135) - 15 * df["promo"], index=df.index)
+
+print("same prices:", price_loop(df).equals(price_vector(df)))
+ns = {"df": df, "price_loop": price_loop, "price_vector": price_vector}
+for stmt in ["price_loop(df)", "price_vector(df)"]:
+    print(f"%timeit {stmt:<17}", my_timeit(stmt, ns, repeat=3))
+
+big = pd.concat([df] * 20, ignore_index=True)
+ns["big"] = big
+print(f"\n{len(big):,} rows:")
+for stmt in ["price_loop(big)", "price_vector(big)"]:
+    print(f"%timeit {stmt:<17}", my_timeit(stmt, ns, repeat=3))
+```
+
+Both give exactly the same prices, but the loop took over a hundred times longer on the 731 rows. On a table twenty times longer the loop took about twenty times longer, as expected when every row costs the same, while the vectorised version hardly slowed down at all, so the gap grew to over a thousand times. On small tables most of the vectorised version's time is a fixed cost for each call, checking types and allocating the result, and the per-row work is so cheap that it only starts to show at hundreds of thousands of rows. The loop, by contrast, pays a large cost on every row: `iterrows` builds a whole new pandas `Series` for each one, then each `row["date"]` is a lookup by label and each comparison a Python operation. Every loop over the rows of a DataFrame is a candidate for this rewrite, and lessons T3 and T6 show how to express nearly any calculation as whole-column operations. The exact times depend on the computer and the browser.
+
+</details>
+</div>
+
+## Summary
+
+- A **notebook** is a JSON document of markdown and code cells with their saved outputs, plus a **kernel**, a separate process that runs the code and holds the variables. Front ends such as JupyterLab, VS Code and Colab talk to kernels with the Jupyter messaging protocol.
+- All cells share one namespace, in the order they are run. The **execution counts** record that order; a bare expression on a cell's last line is shown as `Out[n]`.
+- **Hidden state**, from cells run out of order, edited, deleted or rerun, makes the page disagree with the kernel. **Restart and Run All** before trusting or sharing a result, and write cells that are safe to rerun.
+- **Magics** are IPython features, rewritten into calls on the running shell: `%timeit` and `%%time` to time code, `%pip` to install into the kernel's environment, `%autoreload` to pick up edited modules, `%debug` after an error.
+- The data workflow is a loop: **load** the raw data without editing it, **clean** it in code with checks that fail loudly, **explore** it with numbers and plots, and **model** it starting from a baseline and a held-back test set, split by time when the data is ordered in time.
+- A **reproducible** notebook runs top to bottom, puts setup and settings first, uses relative paths, fixes random seeds, records library versions and a fingerprint of the data, moves repeated code into functions and modules, and keeps outputs out of version control.
