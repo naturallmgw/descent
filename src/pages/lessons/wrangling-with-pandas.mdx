@@ -1,0 +1,708 @@
+---
+layout: ../../layouts/Lesson.astro
+title: Wrangling with pandas
+module: t6
+meta: About 70 minutes · tidy data; melt, pivot, stack and unstack; concat and merge; groupby in depth; apply versus vectorised code; dates, times and resampling; method chaining · 8 runnable cells · 5-question quiz · 3 exercises
+lede: 'Data rarely arrives in one tidy table. Sales come from a till, branch details from a spreadsheet someone typed, and budgets from a finance report with one column per month. Wrangling is the work of turning such pieces into one table where every row is one observation and every column one variable, ready to plot or to feed to a model. This lesson covers the tools for it: reshaping between wide and long tables, stacking and joining tables, grouping in depth, recoding values, and working with dates and times. The project combines three messy tables about a café into one analysis-ready table and checks every step.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Shapes, keys and time
+
+<Fig name="t6-wrangling" wide caption="<b>Left:</b> the same exam scores in two shapes. The wide table has one column per term; the long, tidy table has one row per student per term. <code>melt</code> goes from wide to long and <code>pivot</code> back. <b>Middle:</b> a merge matches rows by a key. Some keys are in both tables, some in only one, and the kind of join decides which of them survive. <b>Right:</b> <code>merge_asof</code> matches each sale with the most recent price that started on or before its date, the usual way to join events to values that change over time."/>
+
+Three ideas carry this lesson:
+
+1. **Make it tidy first.** A table is tidy when every column is one variable and every row one observation. Most analysis and plotting tools expect that shape, so reshape early and the rest becomes one `groupby` or one plot call.
+2. **A join is only as good as its keys.** Clean the key columns before merging, say what relationship you expect with `validate`, and check which rows matched with `indicator`. A bad key does not raise an error; it silently drops or duplicates rows.
+3. **Prefer whole-column operations.** Arithmetic on columns, `np.where`, `map`, `cut` and the `.str` and `.dt` accessors run in compiled code. Row-by-row `apply` is a Python loop in disguise and is best kept for logic that has no vectorised form.
+
+## <span class="sec-tag">The theory</span>From pieces to one tidy table
+
+### Tidy data
+
+The statistician Hadley Wickham described **tidy data** with three rules: each variable is a column, each observation is a row, and each kind of observational unit is a table. "Variable" and "observation" depend on the question. For exam scores, the observation is one student sitting one exam, and the variables are the student, the term and the score. A table with columns `term1`, `term2` and `term3` hides one variable, the term, in its column names, so a question such as "what is the mean score per term?" needs code written column by column.
+
+Wide tables are not wrong. They are easier to read, and they are the shape many models want, with one row per example and one column per feature. The skill is moving between the two shapes:
+
+| Method | From → to | What it does |
+|---|---|---|
+| `melt(id_vars, var_name, value_name)` | wide → long | column names become values of a new column |
+| `pivot(index, columns, values)` | long → wide | values of one column become column names; fails on repeated pairs |
+| `pivot_table(..., aggfunc)` | long → wide | like `pivot`, but combines repeated pairs, for example by their mean |
+| `stack()` / `unstack(level)` | columns ↔ index level | moves a level of labels between the columns and the row index |
+| `pd.wide_to_long`, `str.split(expand=True)` | wide → long | for column names that hold several pieces, such as `math_term1` |
+
+A **MultiIndex** is an index with several levels, such as (student, term). It appears whenever you group by several keys or pivot several columns. `unstack` and `stack` are how you move between a MultiIndex and ordinary columns, and `reset_index` turns all index levels back into columns.
+
+### Stacking tables: concat
+
+`pd.concat([a, b])` puts tables one under another, matching columns by name. A column missing from one table is filled with `NaN`, which also turns integer columns into floats. `ignore_index=True` numbers the rows afresh, and passing a dictionary, `pd.concat({"Q1": a, "Q2": b})`, records where each row came from as an extra index level. With `axis=1`, `concat` puts tables side by side and matches rows by their index labels, exactly as Series arithmetic does.
+
+To build a table from many pieces, collect them in a list and call `concat` once. Adding rows one at a time copies the whole table every time, so the cost grows with the square of the number of rows.
+
+### Joining tables: merge
+
+`merge` combines two tables by matching values in **key** columns, the same operation as a JOIN in SQL. The kind of join decides what happens to keys found in only one table:
+
+| `how=` | Keeps | Typical use |
+|---|---|---|
+| `"inner"` (the default) | keys found in both tables | only complete matches |
+| `"left"` | every row of the left table | add details to a main table without losing rows |
+| `"right"` | every row of the right table | the same, from the other side |
+| `"outer"` | every key from either table | reconciling two lists |
+| `"cross"` | every pair of rows | all combinations, such as every product in every shop |
+
+Rows without a match get `NaN` in the other table's columns. Other useful arguments are `on` for keys with the same name, `left_on` and `right_on` when the names differ, `left_index` and `right_index` to use an index as the key, and `suffixes` for columns that appear in both tables.
+
+The number of rows a join returns depends on how often each key occurs. If each key occurs once on the right, a left join returns exactly as many rows as the left table: a **many-to-one** join, the commonest kind. If a key occurs twice on the right, every matching row on the left is copied twice, and if it occurs several times on both sides the rows multiply. That is the most common wrangling bug, because nothing fails; the totals are simply wrong.
+
+<Callout kind="warn" title="Check every merge">
+Pass `validate="one_to_one"`, `"one_to_many"` or `"many_to_one"` to state the relationship you expect, and pandas raises an error if the data breaks it. Pass `indicator=True` to get a `_merge` column saying whether each row came from `both` tables, `left_only` or `right_only`, and look at its counts. Compare the number of rows before and after a left join. Clean the key columns first: `"Gulshan"`, `"gulshan"` and `"Gulshan "` are three different keys.
+</Callout>
+
+`merge_asof` is a join for ordered keys such as times. Instead of an exact match, each left row takes the last right row whose key is less than or equal to its own: the price in force on the day of a sale, the latest exchange rate before a payment, the reading from the nearest earlier sensor sample. Both tables must be sorted by the key, and `by=` restricts the match to rows with the same value in another column, such as the same branch.
+
+### Grouping in depth
+
+Lesson T5 introduced split-apply-combine. A few more patterns cover most real work. Grouping by a list of columns gives one group per combination, with a MultiIndex in the result that `unstack` can spread into a table. **Named aggregation**, `agg(new_name=(column, function))`, computes several summaries at once and names the results; the function can be a name such as `"sum"` or any function of a Series. Methods that return one value per row, such as `cumcount`, `rank`, `cumsum`, `shift`, `diff` and `transform`, work within each group, which is how you number orders within a branch, rank items within a category or compute each row's share of its group. `head(k)` after sorting gives the top `k` rows of every group, `filter` keeps or drops whole groups, and `apply` runs any function on each group's sub-table when nothing else fits.
+
+### Recoding values and the cost of apply
+
+Most recoding has a vectorised tool. `map` with a dictionary looks each value up, `np.where(cond, a, b)` chooses between two values, `np.select(conditions, choices, default)` between several, and `pd.cut` puts numbers into ranges. The `.str` accessor works on text: `strip`, `lower`, `replace`, `contains`, `split(expand=True)` and `extract`, which pulls named parts out of each value with a regular expression.
+
+`df.apply(f, axis=1)` calls a Python function once per row, building a Series for each row along the way. It is flexible and easy to write, but every call goes through the Python interpreter, so it is typically hundreds of times slower than the same rule written with whole columns. Use it for small tables or for logic that genuinely has no vectorised form, such as formatting a sentence from several fields.
+
+### Dates and times
+
+`pd.to_datetime` turns text into timestamps. Give the `format` when you know it, such as `"%Y-%m-%d %H:%M"`: it is faster, and it stops pandas from guessing whether `01/09/2024` is the first of September or the ninth of January. `errors="coerce"` turns values that do not fit into `NaT`, the missing value for times. A date column then has a `.dt` accessor with parts such as `year`, `month`, `hour`, `dayofweek` (Monday is 0) and `day_name()`, and subtracting two dates gives a **Timedelta**.
+
+| Tool | Example | Notes |
+|---|---|---|
+| `pd.date_range` | `pd.date_range("2024-01-01", periods=90, freq="D")` | a regular sequence of dates |
+| `resample` | `s.resample("ME").sum()` | group a time-indexed series by calendar period: `"D"`, `"W-SUN"`, `"ME"` (month end), `"QE"` |
+| `rolling` | `s.rolling(7).mean()` | moving windows of a fixed number of rows, or `"7D"` for a time span |
+| partial strings | `s.loc["2024-02"]` | select a month or a year from a DatetimeIndex |
+| `Timedelta` vs `DateOffset` | `+ pd.Timedelta(days=30)`, `+ pd.DateOffset(months=1)` | a fixed length of time versus a calendar step |
+| `tz_localize`, `tz_convert` | `.dt.tz_localize("Asia/Dhaka")` | attach a time zone, then convert between zones |
+
+Store times in UTC, or with their time zone attached, when data comes from more than one place, and convert to local time only for display. A timestamp without a zone is "naive": pandas cannot know which moment it means.
+
+<Callout kind="core" title="Under the hood: how a merge finds its matches">
+A merge first turns the keys of both tables into integer codes, so that equal keys get equal codes, using a **hash table**: each key is hashed to a bucket, which finds its code in roughly constant time. Matching then works on the codes: pandas counts how often each code occurs on each side, which tells it exactly how many output rows there will be, and fills them in one pass. The whole join takes time roughly proportional to the number of rows in both tables plus the size of the result, rather than comparing every row with every other. `merge_asof` instead needs both tables **sorted** by the key and walks through them together, like the merge step of merge sort. Databases choose between the same two strategies, a hash join and a sort-merge join, and the many-to-many explosion is the same in SQL: the output size is the sum over keys of left count times right count.
+</Callout>
+
+### Method chaining
+
+Wrangling code is easiest to read as a pipeline: start from the raw table and apply one step per line. Most pandas methods return a new table, so they chain. `assign(name=lambda d: ...)` adds or replaces columns, where the `lambda` receives the table as it is at that step, `query` filters rows, `rename(columns=...)` renames, and `pipe(f)` calls your own function `f(table)`, so custom steps fit in the chain. Wrapping the chain in parentheses lets it span several lines. The raw data stays unchanged, the steps read in order, and each step can be commented out to inspect what came before.
+
+<Callout kind="tip" title="Keep the raw data, script the cleaning">
+Never edit the raw file by hand. Read it, clean it with code, and save the clean table under a new name. Then every decision is written down, a corrected raw file can be run through the same steps, and anyone can check what was done. After each merge, assert what must be true: the row count, the absence of duplicate keys, no unexpected missing values.
+</Callout>
+
+## <span class="sec-tag">The code</span>Three messy tables, one tidy one
+
+The first seven cells each practise one tool on small made-up tables: reshaping, concatenation, merges, grouping, recoding, dates and method chaining. The project then brings them together on the café sales file from lesson T1, plus two more tables about the same café, branch details and a monthly advertising budget. All three are made up for practice.
+<Run title="1. Tidy data: melt, pivot, stack">
+
+```python
+import pandas as pd
+import numpy as np
+
+# Made-up exam scores stored "wide": one column per term
+wide = pd.DataFrame({
+    "student": ["Asha", "Bilal", "Chandni"],
+    "term1": [72, 58, 90],
+    "term2": [78, 61, 88],
+    "term3": [85, None, 93],          # Bilal missed the third exam
+})
+print(wide)
+
+# melt: wide -> long, one row per student per term (the tidy shape)
+long = wide.melt(id_vars="student", var_name="term", value_name="score")
+print("\nlong, shape", long.shape)
+print(long.head(4))
+
+# In the long shape, "per term" and "per student" questions are one groupby each
+print("\nmean per term:", long.groupby("term")["score"].mean().round(1).to_dict())
+best = long.loc[long.groupby("student")["score"].idxmax(), ["student", "term"]]
+print("each student's best term:", best.values.tolist())
+
+# pivot: long -> wide again
+back = long.pivot(index="student", columns="term", values="score")
+print("\npivot turns it back:")
+print(back)
+
+# pivot needs one value per (row, column) pair; pivot_table aggregates repeats
+twice = pd.concat([long, pd.DataFrame({"student": ["Asha"], "term": ["term1"], "score": [80]})])
+try:
+    twice.pivot(index="student", columns="term", values="score")
+except ValueError as e:
+    print("\npivot with Asha's term1 twice:", e)
+print(twice.pivot_table(index="student", columns="term", values="score", aggfunc="mean"))
+
+# A MultiIndex holds both keys in the index; unstack moves one level into the columns
+s = long.set_index(["student", "term"])["score"]
+print("\nindex levels:", s.index.names, "| s.loc[('Bilal', 'term2')] =", s.loc[("Bilal", "term2")])
+print(s.unstack("student"))
+```
+
+</Run>
+
+The wide table stores the term in its column names, one column per exam. `melt` keeps `student` as an identifier and turns the other three columns into two: `term`, holding the old column names, and `score`, holding the values. Three students times three terms gives nine rows. Bilal's missing third exam becomes one row with `NaN`, and the whole score column is now `float64`, because `NaN` is a float.
+
+In the long shape, both "per term" and "per student" questions are one `groupby` each. The mean per term skips Bilal's missing score, so term 3 averages only two students. `idxmax` within each student returns the row label of that student's best score, and `loc` uses those labels to fetch the rows.
+
+`pivot` is the reverse of `melt`: the values of `term` become column names again. It needs exactly one value for each student and term, so when Asha's first exam appears twice it refuses with an error, which is useful, since the repeat may be a mistake. `pivot_table` instead combines repeats with `aggfunc`, here the mean of 72 and 80, giving 76.
+
+`set_index` with two columns gives a Series with a two-level MultiIndex, and `loc` takes a tuple with one label per level. `unstack("student")` moves the student level into the columns, giving the same scores turned through 90 degrees: terms down the side, students across the top.
+
+<Run title="2. Stacking tables with concat">
+
+```python
+# Two quarters of made-up orders; the second table has an extra column
+q1 = pd.DataFrame({"order": [101, 102, 103], "item": ["tea", "coffee", "tea"], "cups": [2, 1, 3]})
+q2 = pd.DataFrame({"order": [201, 202], "item": ["coffee", "cake"], "cups": [2, 1], "table": [4, 7]})
+
+both = pd.concat([q1, q2], ignore_index=True)       # stack the rows, number them afresh
+print(both)
+print("table dtype:", both["table"].dtype)
+
+# keys= remembers which piece each row came from, as an outer index level
+labelled = pd.concat({"Q1": q1, "Q2": q2}, names=["quarter", "row"])
+print("\ncups per quarter:", labelled.groupby(level="quarter")["cups"].sum().to_dict())
+print(labelled.loc["Q2"])
+
+# axis=1 puts tables side by side, matching rows by index label
+a = pd.Series([1, 2, 3], index=["x", "y", "z"], name="a")
+b = pd.Series([10, 30], index=["x", "z"], name="b")
+print("\nside by side:")
+print(pd.concat([a, b], axis=1))
+
+# Build tables from pieces: collect them in a list, then concat once
+pieces = [pd.DataFrame({"day": [d], "cups": [100 + 7 * d]}) for d in range(1, 6)]
+print("\none concat of 5 pieces:", pd.concat(pieces, ignore_index=True)["cups"].tolist())
+```
+
+</Run>
+
+`concat` put the five orders in one table, matching columns by name. The first quarter has no `table` column, so its three rows get `NaN` there, and the whole column becomes `float64`. `ignore_index=True` numbered the rows 0 to 4; without it the index would have run 0, 1, 2, 0, 1, with repeated labels.
+
+Passing a dictionary instead of a list adds an outer index level named by the keys, so each row remembers its quarter. `groupby(level="quarter")` then groups by that index level, and `loc["Q2"]` picks out the second quarter's rows.
+
+With `axis=1`, `concat` places Series side by side as columns and aligns them by index label: `b` has no value for `y`, so that cell is `NaN`. This is the same alignment as Series arithmetic in lesson T5.
+
+The last line shows the right way to build a table from many pieces: make the pieces, keep them in a list, and call `concat` once at the end.
+
+<Run title="3. Joining tables with merge">
+
+```python
+# Made-up customers and orders; customer 5 is not in the customer table, customer 4 never ordered
+customers = pd.DataFrame({"cust_id": [1, 2, 3, 4], "name": ["Rafi", "Mitu", "Sajid", "Tania"],
+                          "city": ["Dhaka", "Sylhet", "Dhaka", "Khulna"]})
+orders = pd.DataFrame({"order": [11, 12, 13, 14, 15], "cust_id": [1, 1, 3, 5, 2],
+                       "amount": [450, 120, 300, 800, 210]})
+
+inner = orders.merge(customers, on="cust_id")                  # how="inner" is the default
+print("inner:", len(inner), "rows, orders", inner["order"].tolist())
+left = orders.merge(customers, on="cust_id", how="left")
+print("\nleft: every order kept")
+print(left)
+outer = orders.merge(customers, on="cust_id", how="outer", indicator=True)
+print("\nouter with indicator=True:", outer["_merge"].value_counts().to_dict())
+print(outer.loc[outer["_merge"] != "both", ["order", "cust_id", "name", "_merge"]])
+
+# validate= checks the relationship you expect, and fails loudly if it is wrong
+orders.merge(customers, on="cust_id", how="left", validate="many_to_one")
+print("\nvalidate='many_to_one': passed")
+copy = pd.concat([customers, pd.DataFrame({"cust_id": [1], "name": ["Rafi (again)"], "city": ["Dhaka"]})])
+print("with customer 1 listed twice, the inner join grows from", len(inner), "to",
+      len(orders.merge(copy, on="cust_id")), "rows")
+try:
+    orders.merge(copy, on="cust_id", validate="many_to_one")
+except pd.errors.MergeError as e:
+    print("validate catches it:", e)
+
+# Keys with different names, and a table indexed by its key
+regions = pd.DataFrame({"division": ["Dhaka", "Sylhet", "Khulna"],
+                        "region": ["central", "north-east", "south-west"]}).set_index("division")
+full = left.merge(regions, left_on="city", right_index=True, how="left")
+print("\nspending by region:", full.groupby("region", dropna=False)["amount"].sum().to_dict())
+```
+
+</Run>
+
+Order 14 belongs to customer 5, who is not in the customer table, and customer 4, Tania, never ordered. The inner join keeps only orders whose customer is found, so order 14 disappears without any warning: four rows out of five.
+
+The left join keeps every order and fills the customer columns with `NaN` where there is no match. Rafi's two orders both receive his name and city, because one customer row can match many orders. The outer join keeps every key from both sides, and `indicator=True` adds a `_merge` column that says where each row came from: four matched rows, one order with no customer (`left_only`) and one customer with no orders (`right_only`). Listing the rows that are not `both` is the quickest way to see what a join lost.
+
+`validate="many_to_one"` checks that each key appears at most once in the right table. It passes here. When customer 1 is listed twice, Rafi's two orders each match two customer rows, and the inner join grows from 4 rows to 6, silently double-counting his spending. With `validate`, the same merge stops with an error instead.
+
+The last merge joins on columns with different names: the orders' `city` against the index of a regions table, using `left_on` and `right_index`. Order 14 has no city, so its spending falls into a `NaN` region. `groupby` would normally drop that group; `dropna=False` keeps it, so the totals still add up to all the money.
+
+<Run title="4. groupby in depth">
+
+```python
+rng = np.random.default_rng(6)
+n = 60
+sales = pd.DataFrame({                                         # made-up orders at three branches
+    "branch": rng.choice(["Dhanmondi", "Gulshan", "Uttara"], n),
+    "item": rng.choice(["tea", "coffee", "cake"], n, p=[0.5, 0.35, 0.15]),
+    "qty": rng.integers(1, 5, n),
+})
+price = {"tea": 60, "coffee": 150, "cake": 220}
+sales["revenue"] = sales["qty"] * sales["item"].map(price)
+
+# Two keys: one row per (branch, item); unstack spreads the items across columns
+print(sales.groupby(["branch", "item"])["revenue"].sum().unstack(fill_value=0))
+
+# Named aggregations, including your own function
+summary = sales.groupby("branch").agg(
+    orders=("qty", "size"),
+    cups=("qty", "sum"),
+    revenue=("revenue", "sum"),
+    big_share=("qty", lambda q: (q >= 3).mean()),             # share of orders of 3 or more
+)
+print("\n", summary.round(2), sep="")
+
+# Per-row results inside each group: running count, rank and share of the branch total
+sales["nth_order"] = sales.groupby("branch").cumcount() + 1
+sales["rank_in_branch"] = sales.groupby("branch")["revenue"].rank(ascending=False, method="first")
+sales["share"] = sales["revenue"] / sales.groupby("branch")["revenue"].transform("sum")
+print("\nshares add up to 1 in each branch:", sales.groupby("branch")["share"].sum().round(6).tolist())
+
+# The top two orders in each branch
+top2 = sales.sort_values("revenue", ascending=False).groupby("branch").head(2)
+print("\ntop two orders per branch:")
+print(top2.sort_values(["branch", "revenue"], ascending=[True, False])[["branch", "item", "qty", "revenue"]])
+
+# filter keeps whole groups that pass a test
+busy = sales.groupby("branch").filter(lambda g: len(g) >= 20)
+print("\nbranches with 20 or more orders:", sorted(busy["branch"].unique()))
+
+# apply runs any function on each group's sub-table
+def coffee_share(g):
+    return g.loc[g["item"] == "coffee", "revenue"].sum() / g["revenue"].sum()
+print("coffee's share of revenue:", sales.groupby("branch")[["item", "revenue"]].apply(coffee_share).round(2).to_dict())
+```
+
+</Run>
+
+The 60 made-up orders are random, but seeded, so they are the same on every run. Grouping by two columns gives one total per branch and item, a Series with a two-level index, and `unstack` spreads the items across the columns to make a readable table. `fill_value=0` would fill any combination that never occurred.
+
+The named aggregation computes four columns in one call: the number of orders, the cups, the revenue and, with a `lambda`, the share of orders of three or more cups. The `lambda` receives each branch's `qty` column as a Series.
+
+The next three lines add per-row results computed within each branch. `cumcount` numbers each branch's orders from 0 in their original order, and adding 1 starts the count at 1; `rank` ranks revenue within the branch, with `method="first"` breaking ties by order of appearance; and dividing by `transform("sum")` gives each order's share of its branch total. The shares in each branch add up to exactly 1, a good check that the grouping lined up.
+
+Sorting by revenue and then taking `head(2)` within each branch gives every branch's top two orders. Dhanmondi's top two tie at 880 Tk, both four cakes. `filter` keeps the rows of branches with at least 20 orders, which drops Dhanmondi's 16. Last, `apply` runs an ordinary function on each branch's sub-table, here coffee's share of the revenue; selecting the two columns it needs first keeps it from receiving the grouping column too.
+
+<Run title="5. apply versus vectorised code, and recoding values">
+
+```python
+import time
+
+rng = np.random.default_rng(1)
+n = 50_000
+df = pd.DataFrame({"qty": rng.integers(1, 6, n), "price": rng.choice([60, 150, 220], n)})
+
+# The same rule two ways: 10% off orders of 4 or more
+t = time.perf_counter()
+slow = df.apply(lambda r: r["qty"] * r["price"] * (0.9 if r["qty"] >= 4 else 1.0), axis=1)
+t_apply = time.perf_counter() - t
+t = time.perf_counter()
+fast = df["qty"] * df["price"] * np.where(df["qty"] >= 4, 0.9, 1.0)
+t_vec = time.perf_counter() - t
+print(f"same answers: {np.allclose(slow, fast)} | row-by-row apply {t_apply:.3f} s, vectorised {t_vec:.4f} s")
+print("vectorised is faster:", t_vec < t_apply)
+
+# Recoding values: map with a dictionary, np.select for several conditions, cut for ranges
+df["item"] = df["price"].map({60: "tea", 150: "coffee", 220: "cake"})
+df["kind"] = np.select([df["qty"] == 1, df["qty"] <= 3], ["single", "small"], default="large")
+df["band"] = pd.cut(df["qty"] * df["price"], bins=[0, 200, 500, 1200], labels=["low", "mid", "high"])
+print("\n", df.head(), sep="")
+print("\nband counts:", df["band"].value_counts().sort_index().to_dict())
+
+# Text: pull structured parts out of codes with a regular expression
+codes = pd.Series(["DHN-2024-0042", "GUL-2024-0007", "dhn-2023-0310", "UTT_2024_0001"])
+parts = codes.str.upper().str.replace("_", "-").str.extract(r"(?P<branch>[A-Z]{3})-(?P<year>\d{4})-(?P<num>\d+)")
+parts["num"] = parts["num"].astype(int)
+print("\n", parts, sep="")
+
+# A row-wise function, for logic with no vectorised form
+names = {"DHN": "Dhanmondi", "GUL": "Gulshan", "UTT": "Uttara"}
+print("\nlabels:", parts.apply(lambda r: f"{names[r['branch']]} order {r['num']} of {r['year']}", axis=1).tolist())
+```
+
+</Run>
+
+Both lines apply the same discount rule to 50,000 orders and agree exactly. The `apply` version calls a Python function once per row and builds a Series for each row to pass to it; the vectorised version does three whole-column operations, with `np.where` choosing the discount factor. The vectorised version is far faster. The exact times depend on the machine, and in the browser both are slower than on a laptop, but the gap stays large.
+
+The recoding lines are all vectorised. `map` looks up each price in a dictionary and returns the item's name. `np.select` takes a list of conditions and a matching list of choices and uses the first condition that is true for each row, with `default` for the rest: one cup is `single`, two or three `small`, more `large`. `pd.cut` puts each order's value into the ranges (0, 200], (200, 500] and (500, 1200] and labels them; the result is an ordered category, so the counts can be sorted from low to high.
+
+The order codes are inconsistent: one is lower case and one uses underscores. Normalising them with `str.upper` and `str.replace` first lets one regular expression read them all, and `str.extract` with named groups, `(?P<name>...)`, returns one column per group. The extracted parts are text, so the number is converted with `astype(int)`, which also drops its leading zeros.
+
+The last line is a fair use of row-wise `apply`: building a sentence from three fields and a lookup is cheap for four rows and has no simpler whole-column form.
+
+<Run title="6. Dates, times and resampling">
+
+```python
+# Text to dates: always give the format when you know it
+stamps = pd.Series(["2024-03-01 08:15", "2024-03-01 19:40", "2024-03-02 07:05"])
+ts = pd.to_datetime(stamps, format="%Y-%m-%d %H:%M")
+print(pd.DataFrame({"time": ts, "hour": ts.dt.hour, "day": ts.dt.day_name(), "since previous": ts.diff()}))
+
+# Time zones: say where a clock time was taken, then convert
+dhaka = ts.dt.tz_localize("Asia/Dhaka")
+print("\nthe first time in Dhaka and in UTC:", dhaka.iloc[0], "|", dhaka.dt.tz_convert("UTC").iloc[0])
+
+# A daily series with a DatetimeIndex (made-up cups sold), then resample to other frequencies
+days = pd.date_range("2024-01-01", "2024-03-31", freq="D")
+rng = np.random.default_rng(3)
+daily = pd.Series(200 + 30 * np.sin(np.arange(len(days)) / 9) + rng.normal(0, 12, len(days)), index=days).round()
+print("\n", len(daily), "days from", daily.index[0].date(), "to", daily.index[-1].date())
+weekly = daily.resample("W-SUN").sum()                         # weeks ending on Sunday
+print("weekly totals, first 3:", {d.strftime("%a %d %b"): v for d, v in weekly.head(3).items()})
+print(daily.resample("ME").agg(["sum", "mean", "max"]).round(1))
+print("7-day rolling mean on 31 Jan:", daily.rolling(7).mean().loc["2024-01-31"].round(1))
+print("selecting by a partial date, February:", len(daily.loc["2024-02"]), "days")
+
+# The weekend in Bangladesh is Friday and Saturday: dayofweek 4 and 5
+weekend = daily.index.dayofweek.isin([4, 5])
+print("mean on weekend days", daily[weekend].mean().round(1), "| on weekdays", daily[~weekend].mean().round(1))
+
+# Date arithmetic: fixed lengths and calendar offsets
+d = pd.Timestamp("2024-01-31")
+print("\n+30 days:", (d + pd.Timedelta(days=30)).date(), "| +1 month:", (d + pd.DateOffset(months=1)).date(),
+      "| end of next month:", (d + pd.offsets.MonthEnd(1)).date())
+
+# merge_asof: for each sale, the price in force on that day (a made-up price list)
+prices = pd.DataFrame({"from": pd.to_datetime(["2024-01-01", "2024-02-15", "2024-03-20"]), "price": [20, 25, 30]})
+sold = pd.DataFrame({"date": pd.to_datetime(["2024-01-10", "2024-02-14", "2024-02-15", "2024-03-31"]),
+                     "cups": [150, 170, 160, 180]})
+priced = pd.merge_asof(sold, prices, left_on="date", right_on="from")
+priced["revenue"] = priced["cups"] * priced["price"]
+print("\n", priced, sep="")
+```
+
+</Run>
+
+With the format given, `to_datetime` reads the text exactly. The `.dt` accessor then gives the hour and the day name for the whole column, and `diff` gives the time since the previous row as a Timedelta: 11 hours 25 minutes each time. The first of March 2024 was a Friday.
+
+The times have no time zone until `tz_localize` says they were recorded in Dhaka, at UTC+6. `tz_convert("UTC")` then shows the same moment in UTC, six hours earlier on the clock.
+
+The made-up daily series has a `DatetimeIndex`, which unlocks time-based tools. `resample("W-SUN")` groups days into weeks ending on Sunday; since 1 January 2024 was a Monday, the first week is complete. `resample("ME")` groups by calendar month, labelling each group with its last day, and `agg` gives three summaries per month. February is lower on both counts, because of the slow made-up wave in the numbers. `rolling(7)` averages each day with the six before it, and a partial date string such as `"2024-02"` selects a whole month: 29 days, since 2024 was a leap year.
+
+`dayofweek` numbers Monday as 0, so Friday and Saturday, the weekend in Bangladesh, are 4 and 5. In these made-up numbers the two means are close, because nothing about weekends was built into them; the project's café data is different.
+
+Date arithmetic has two kinds of step. A Timedelta of 30 days is a fixed length, so 31 January plus 30 days is 1 March. A `DateOffset` of one month is a calendar step: there is no 31 February, so it stops at the last day of February. `MonthEnd(1)` moves to the next month end.
+
+`merge_asof` gives each sale the most recent price that started on or before its date. The sale on 14 February still gets the old price of 20; the sale on 15 February gets 25, because a price starting on the same day counts. Both tables must be sorted by their date columns, as they are here.
+
+<Run title="7. Method chaining">
+
+```python
+# Method chaining: each step returns a new table, so the steps read top to bottom
+rng = np.random.default_rng(11)
+raw = pd.DataFrame({                                          # made-up till records
+    "Time": pd.date_range("2024-05-01 08:00", periods=240, freq="37min").astype(str),
+    "Branch ": rng.choice(["dhanmondi", "GULSHAN", "Gulshan "], 240),
+    "Item": rng.choice(["Tea", "coffee", "COFFEE", "cake"], 240),
+    "Qty": rng.integers(1, 5, 240),
+})
+
+def tidy_names(df):
+    """lower_case_with_underscores column names, no stray spaces"""
+    return df.rename(columns=lambda c: c.strip().lower().replace(" ", "_"))
+
+hourly = (
+    raw
+    .pipe(tidy_names)
+    .assign(
+        time=lambda d: pd.to_datetime(d["time"]),
+        branch=lambda d: d["branch"].str.strip().str.title(),
+        item=lambda d: d["item"].str.lower(),
+        hour=lambda d: d["time"].dt.hour,
+    )
+    .query("8 <= hour < 22")                                  # opening hours only
+    .pivot_table(index="hour", columns=["branch", "item"], values="qty", aggfunc="sum", fill_value=0)
+)
+print("columns are a MultiIndex:", hourly.columns.nlevels, "levels, for example", hourly.columns[0])
+hourly.columns = ["_".join(c) for c in hourly.columns]        # flatten to one level
+print(hourly.iloc[:4, :3])                                   # the first 3 of 6 columns
+
+# Back to tidy: stack the columns into rows
+tidy = hourly.reset_index().melt(id_vars="hour", var_name="branch_item", value_name="cups")
+tidy[["branch", "item"]] = tidy["branch_item"].str.split("_", expand=True)
+print("\ntidy again:", tidy.shape)
+print(tidy.groupby(["branch", "item"])["cups"].sum().unstack())
+```
+
+</Run>
+
+The made-up till records have every common problem: column names with capitals and a trailing space, branch names in three spellings and items in four. The chain cleans and reshapes them in one readable block.
+
+`pipe(tidy_names)` calls our own function on the table, so a custom step sits in the chain like a built-in one; `rename` with a function applies it to every column name. `assign` then fixes four columns. Each value is a `lambda d: ...`, where `d` is the table at that point in the chain, so later columns can use earlier ones: `hour` is computed from the `time` column converted on the line before. `query` keeps the hours from 8 to 21, and `pivot_table` sums the cups for every hour, branch and item.
+
+Pivoting on two columns gives a two-level column index, with pairs such as `('Dhanmondi', 'cake')` as column labels. Joining each pair with an underscore flattens it into ordinary names, which is often easier to work with and to save to a file. Only three of the six columns are printed.
+
+`melt` goes back to the long shape, one row per hour and column, 14 hours times 6 columns, and `str.split("_", expand=True)` splits the combined name back into two columns. The final totals show that cleaning mattered: Gulshan's two spellings are now one branch, and so are the three spellings of coffee, which is why Gulshan's coffee total is so large.
+
+<Run title="8. Project: three messy tables, one tidy table">
+
+```python
+from io import StringIO
+from pyodide.http import open_url        # fetches a file from this website; on your own computer use
+sales_raw = pd.read_csv(open_url("../../data/cafe-sales.csv"))   # pd.read_csv("cafe-sales.csv")
+
+# Table 2: branch details, typed by hand (made up)
+branches_raw = pd.read_csv(StringIO('''branch_name,area,opened,seats,manager
+dhanmondi branch,Dhanmondi 27,March 2021,48 seats,Nadia
+Gulshan Branch ,Gulshan 2,2022-11,36 seats,Imran
+Uttara branch,Sector 7,2024-10-01,30 seats,Rumana
+'''))
+
+# Table 3: monthly advertising spend, one column per month (made up)
+ads_raw = pd.read_csv(StringIO('''branch,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec
+Dhanmondi,"Tk 8,000","Tk 8,000","Tk 9,500","Tk 8,000","Tk 8,000","Tk 7,000","Tk 15,000","Tk 10,000","Tk 8,000","Tk 8,000","Tk 9,000",
+GULSHAN,"Tk 12,000","Tk 12,000","Tk 12,000","Tk 14,000","Tk 12,000","Tk 11,000","Tk 20,000","Tk 15,000","Tk 12,000","Tk 12,000","Tk 13,000","Tk 16,000"
+'''))
+print("raw shapes: sales", sales_raw.shape, "| branches", branches_raw.shape, "| ads", ads_raw.shape)
+
+# 1. Sales: the same fixes as lesson T1, written as one chain
+def parse_dates(s):
+    d = pd.to_datetime(s, format="%Y-%m-%d", errors="coerce")
+    return d.fillna(pd.to_datetime(s, format="%d/%m/%Y", errors="coerce"))
+
+def fix_cups(df):
+    unit = np.where(df["date"] < "2024-07-01", 120, 135) - 15 * df["promo"]
+    wrong = df["cups_sold"] * unit != df["revenue_tk"]
+    return df.assign(cups_sold=df["cups_sold"].where(~wrong, df["revenue_tk"] // unit), price_tk=unit)
+
+sales = (
+    sales_raw
+    .assign(branch=lambda d: d["branch"].str.strip().str.title(),
+            promo=lambda d: d["promo"].str.lower().map({"yes": True, "no": False}),
+            revenue_tk=lambda d: pd.to_numeric(d["revenue_tk"].str.replace(",", "")),
+            date=lambda d: parse_dates(d["date"]))
+    .dropna(subset=["date"])
+    .drop_duplicates(["branch", "date"])
+    .pipe(fix_cups)
+    .sort_values(["branch", "date"])
+    .assign(temp_c=lambda d: d.groupby("branch")["temp_c"].transform(lambda s: s.interpolate()),
+            rain_mm=lambda d: d["rain_mm"].fillna(0.0))
+    .reset_index(drop=True)
+)
+print("sales:", sales.shape, "| cups × price = revenue on every row:", (sales["cups_sold"] * sales["price_tk"] == sales["revenue_tk"]).all())
+
+# 2. Branches: a clean join key, numbers out of text, dates in three formats
+branches = branches_raw.assign(
+    branch=lambda d: d["branch_name"].str.strip().str.replace(r"(?i)\s*branch$", "", regex=True).str.title(),
+    seats=lambda d: d["seats"].str.extract(r"(\d+)", expand=False).astype(int),
+    opened=lambda d: pd.to_datetime(d["opened"], format="mixed"),
+)[["branch", "area", "opened", "seats"]]
+print(branches)
+
+# 3. Ads: wide to long, text to numbers, month names to month numbers
+ads = (
+    ads_raw
+    .melt(id_vars="branch", var_name="mon", value_name="ad_tk")
+    .assign(branch=lambda d: d["branch"].str.title(),
+            month=lambda d: pd.to_datetime(d["mon"], format="%b").dt.month,
+            ad_tk=lambda d: pd.to_numeric(d["ad_tk"].str.replace(r"\D", "", regex=True)))
+    .drop(columns="mon")
+)
+print("\nads:", ads.shape, "| months with no figure:", ads.loc[ads["ad_tk"].isna(), ["branch", "month"]].values.tolist())
+
+# Combine: every merge says what it expects, and we check what it did
+check = sales[["branch"]].drop_duplicates().merge(branches[["branch"]], how="outer", indicator=True)
+print("\nbranch keys:", check.set_index("branch")["_merge"].astype(str).to_dict())
+table = (
+    sales
+    .assign(month=lambda d: d["date"].dt.month)
+    .merge(branches, on="branch", how="left", validate="many_to_one")
+    .merge(ads, on=["branch", "month"], how="left", validate="many_to_one")
+    .assign(weekday=lambda d: d["date"].dt.day_name().str[:3],
+            weekend=lambda d: d["date"].dt.dayofweek.isin([4, 5]),
+            years_open=lambda d: ((d["date"] - d["opened"]).dt.days / 365.25).round(2),
+            cups_per_seat=lambda d: (d["cups_sold"] / d["seats"]).round(2))
+)
+assert len(table) == len(sales) and not table.duplicated(["branch", "date"]).any()
+print("\nthe analysis-ready table:", table.shape)
+print(table.loc[[0, 400], ["date", "branch", "weekday", "cups_sold", "price_tk", "seats", "ad_tk"]])
+print("missing values left:", table.isna().sum()[lambda s: s > 0].to_dict())
+
+# Using it: a monthly summary per branch
+monthly = table.groupby(["branch", "month"]).agg(revenue=("revenue_tk", "sum"), cups=("cups_sold", "sum"),
+                                                 seat_cups=("cups_per_seat", "mean"), ad_tk=("ad_tk", "first"))
+monthly["tk_per_ad_tk"] = (monthly["revenue"] / monthly["ad_tk"]).round(1)
+print("\n", monthly.loc["Gulshan"].head(3).round(2), sep="")
+print("\ncups per seat per day:", table.groupby("branch")["cups_per_seat"].mean().round(2).to_dict())
+print("weekend vs weekday cups:", table.pivot_table(index="branch", columns="weekend", values="cups_sold").round(1).to_dict("index"))
+r_all = monthly["ad_tk"].corr(monthly["revenue"])
+r_each = monthly.groupby("branch").apply(lambda g: g["ad_tk"].corr(g["revenue"]))
+print(f"correlation of monthly ad spend and revenue: {r_all:.2f} overall,", r_each.round(2).to_dict(), "within each branch")
+
+import matplotlib.pyplot as plt
+fig, axes = plt.subplots(1, 3, figsize=(15, 4.2))
+rev = monthly["revenue"].unstack("branch") / 1000
+rev.plot(ax=axes[0], marker="o")
+axes[0].set_title("monthly revenue"); axes[0].set_ylabel("thousand Tk"); axes[0].set_xticks(range(1, 13))
+order = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"]
+table.pivot_table(index="weekday", columns="branch", values="cups_per_seat").loc[order].plot.bar(ax=axes[1], rot=0)
+axes[1].set_title("cups per seat per day, by weekday"); axes[1].set_xlabel("")
+axes[1].set_ylim(0, 9); axes[1].legend(ncol=2, loc="upper center")
+for b, g in monthly.reset_index().groupby("branch"):
+    axes[2].scatter(g["ad_tk"] / 1000, g["revenue"] / 1000, label=b)
+axes[2].set_title("monthly ad spend and revenue"); axes[2].set_xlabel("ad spend, thousand Tk")
+axes[2].set_ylabel("revenue, thousand Tk"); axes[2].legend()
+plt.tight_layout()
+plt.show()
+```
+
+</Run>
+
+**The three tables.** The café sales are read from the same file as in lesson T1. The branch details and the advertising budget are short, so they are typed into the cell as text and read with `read_csv(StringIO(...))`, exactly as if they were files. All three are made up for practice.
+
+**Sales.** The chain applies lesson T1's fixes in order: one spelling per branch, `promo` as `True`/`False`, revenue as a number, and dates read in two formats with `parse_dates`, which fills the dates that fail the first format from the second. The impossible date `2024-02-30` fails both and is dropped, and the repeated rows go next. `fix_cups` recomputes each day's price per cup, 120 Tk until June and 135 Tk from July, minus 15 Tk on promotion days, keeps it as a new column, `price_tk`, and replaces the cup counts that disagree with the revenue. Missing temperatures are interpolated within each branch and missing rain set to 0. The result, 731 rows, matches lesson T1, and the check confirms that cups times price equals revenue on every row.
+
+**Branches.** The key column says `dhanmondi branch`, `Gulshan Branch ` and `Uttara branch`, which match nothing in the sales. Stripping spaces, removing the word "branch" with a regular expression (`(?i)` makes it ignore case) and using title case gives clean keys. `str.extract` takes the number out of "48 seats", and `format="mixed"` lets `to_datetime` read the opening dates, which were typed in three different ways.
+
+**Advertising.** The budget is wide, one column per month, with values such as `Tk 8,000`. `melt` makes it long, 2 branches times 12 months; reading the month names with the format `%b` turns them into month numbers; and removing every character that is not a digit (`\D`) leaves numbers. Dhanmondi's December figure is empty in the file and stays missing: we do not know it, so we do not invent it.
+
+**Combining.** Before merging, an outer merge with `indicator` compares the branch keys of the two tables. Both café branches match, and Uttara appears only in the branch table, which is correct: it opened in October 2024 and has no sales in this file. The main chain then adds a month column, merges the branch details on `branch` and the advertising on `branch` and `month`, each with `validate="many_to_one"`, and adds the weekday, a weekend flag for Friday and Saturday, the years since opening and the cups per seat. The `assert` confirms the merges kept exactly one row per branch and day. The table has 731 rows and 17 columns, and the only missing values left are the 31 days of Dhanmondi's unknown December budget.
+
+**Using it.** With everything in one table, each question is a line or two. Gulshan sells about 6.3 cups per seat per day against Dhanmondi's 3.7. Both branches sell more at the weekend, about 45 more cups a day, which the bar chart shows clearly on Friday and Saturday.
+
+The scatter plot shows a correlation of 0.81 between monthly ad spend and revenue, but it mostly compares the two branches: Gulshan both spends more and sells more. Within each branch the correlation is weaker, and even that is doubtful, because the biggest budgets were in July, the month the price rose, which lifted revenue whatever the advertising did. A table can show that two things move together; it cannot show that one causes the other. Lesson T8 returns to this.
+## Check yourself
+
+<div class="quiz" data-q="pandasWrangling"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Reconcile invoices and payments
+
+A supplier sent five invoices and the café made five payments, but the references were typed by hand: one has lower-case letters, one a trailing space, one invoice was paid in two parts and one payment names an invoice that does not exist. Match the two lists and give every invoice a status: matched, unpaid, amount differs, or payment without invoice. Then work out how much is still owed on each invoice.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import pandas as pd
+
+# Made-up invoices from a supplier and the payments the café made
+invoices = pd.DataFrame({"invoice": ["INV-101", "INV-102", "INV-103", "INV-104", "inv-105"],
+                         "amount": [12000, 8500, 4300, 15000, 6200]})
+payments = pd.DataFrame({"ref": ["INV-101", "INV-103 ", "INV-104", "INV-104", "INV-107"],
+                         "paid": [12000, 4000, 7500, 7500, 3000]})
+
+# Clean the keys, then add up payments per invoice so each key appears once
+invoices["key"] = invoices["invoice"].str.strip().str.upper()
+paid = (payments.assign(key=payments["ref"].str.strip().str.upper())
+        .groupby("key", as_index=False)["paid"].sum())
+
+rec = invoices.merge(paid, on="key", how="outer", indicator=True, validate="one_to_one")
+rec["status"] = rec["_merge"].map({"left_only": "unpaid", "right_only": "payment without invoice",
+                                   "both": "matched"}).astype(str)
+rec.loc[(rec["_merge"] == "both") & (rec["amount"] != rec["paid"]), "status"] = "amount differs"
+print(rec[["key", "amount", "paid", "status"]])
+owed = (rec["amount"] - rec["paid"].fillna(0)).clip(lower=0)
+print("\nstill owed:", owed.groupby(rec["key"]).sum()[lambda s: s > 0].to_dict(), "| total", int(owed.sum()), "Tk")
+```
+
+Two steps before the merge make it trustworthy. Cleaning the keys with `strip` and `upper` lets `inv-105` and `INV-103 ` match their partners. Summing the payments per invoice first turns the two part-payments of INV-104 into one row, so the merge really is one-to-one, which `validate` confirms; without that step INV-104 would appear twice and look half paid. The outer merge keeps every key from both sides, and `indicator` says which side each came from, which maps straight onto three of the statuses. The fourth needs a comparison: INV-103 was matched, but 4,000 Tk was paid against 4,300. Subtracting the payments, with missing ones counted as 0, and clipping at 0 gives what is owed: 15,000 Tk across three invoices. The 3,000 Tk payment against INV-107 needs a question to the supplier, not a guess. This is how accountants reconcile a bank statement, and the same outer-merge-with-indicator pattern checks any two lists that should agree.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Column names that hold two variables
+
+Each column of a made-up mark sheet is named like `math_t1`: the subject and the term in one name. Reshape it into a tidy table with separate `subject` and `term` columns. Then show the mean mark for each subject and term, each student's change from term 1 to term 2 in each subject, the biggest improvement, and every case where a mark fell.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import pandas as pd
+
+# Made-up marks: one column per subject and term
+marks = pd.DataFrame({
+    "student": ["Asha", "Bilal", "Chandni", "Dipu"],
+    "math_t1": [72, 58, 90, 66], "math_t2": [80, 63, 94, 61],
+    "phys_t1": [65, 70, 85, 59], "phys_t2": [71, 74, 83, 68],
+})
+
+long = marks.melt(id_vars="student", var_name="column", value_name="mark")
+long[["subject", "term"]] = long["column"].str.split("_", expand=True)
+long = long.drop(columns="column")
+print(long.head(3), "\n")
+
+print(long.pivot_table(index="subject", columns="term", values="mark", aggfunc="mean"), "\n")
+
+per_student = long.pivot_table(index=["student", "subject"], columns="term", values="mark")
+per_student["change"] = per_student["t2"] - per_student["t1"]
+print(per_student["change"].unstack("subject"))
+print("\nmost improved:", per_student["change"].idxmax(), "| fell back:", per_student.index[per_student["change"] < 0].tolist())
+```
+
+`melt` gives one row per student and column, 4 students times 4 columns, but the column name still holds two variables. `str.split("_", expand=True)` splits it into two columns at once, assigned with a list of names on the left. Now subject and term are ordinary columns, and any summary is a `pivot_table`: both subjects improved on average from term 1 to term 2. Pivoting with two index columns gives one row per student and subject with `t1` and `t2` side by side, so the change is a subtraction, and `unstack` lays it out as a student-by-subject table. `idxmax` returns the label of the largest change, here a pair because the index has two levels: Dipu gained 9 marks in physics while falling 5 in maths. In the wide table, each of these questions would have needed code naming every column.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Split page views into sessions
+
+A website log lists each page view with a user and a time, in no particular order. A visit, or **session**, ends when a user is inactive for more than 30 minutes. Number each user's sessions, and for each session report its start, end, number of views and length in minutes.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+import pandas as pd
+import numpy as np
+
+# Made-up page views on a website: user and time
+rng = np.random.default_rng(8)
+rows = []
+for user in ["u1", "u2", "u3"]:
+    t = pd.Timestamp("2024-05-01 09:00")
+    for _ in range(rng.integers(8, 15)):
+        t += pd.Timedelta(minutes=int(rng.choice([2, 5, 9, 45, 120], p=[0.35, 0.3, 0.2, 0.1, 0.05])))
+        rows.append((user, t))
+views = pd.DataFrame(rows, columns=["user", "time"]).sample(frac=1, random_state=0)   # shuffled, as logs often are
+
+views = views.sort_values(["user", "time"])
+gap = views.groupby("user")["time"].diff()                     # time since the same user's previous view
+views["new_session"] = gap.isna() | (gap > pd.Timedelta(minutes=30))
+views["session"] = views.groupby("user")["new_session"].cumsum()
+
+sessions = views.groupby(["user", "session"]).agg(start=("time", "min"), end=("time", "max"), views=("time", "size"))
+sessions["minutes"] = (sessions["end"] - sessions["start"]).dt.total_seconds() / 60
+print(sessions)
+print("\nsessions per user:", sessions.groupby("user").size().to_dict(),
+      "| median session length:", sessions["minutes"].median(), "minutes")
+```
+
+The log is made up and shuffled, as logs gathered from several servers often are, so the first step is to sort by user and time. `groupby("user")["time"].diff()` gives the time since the same user's previous view, with `NaT` for each user's first view, so `diff` never compares two different users. A view starts a new session when it is the user's first or follows a gap of more than 30 minutes. The trick is the next line: a running total of those `True` values, within each user, numbers the sessions 1, 2, 3, because the count goes up by one exactly at each new session. Grouping by user and session then gives each session's first and last time and its number of views, and subtracting two times gives a Timedelta, converted to minutes. A session of one view lasts 0 minutes, which is why web analytics treats such visits separately. The same diff, compare and cumsum pattern splits any sequence into runs: trips in GPS data, shifts in a timesheet, or spells of rain in weather records.
+
+</details>
+</div>
+
+## Summary
+
+- **Tidy data:** one variable per column, one observation per row. `melt` goes from wide to long, `pivot` and `pivot_table` from long to wide, and `stack` and `unstack` move labels between the index and the columns.
+- **concat** stacks tables (or puts them side by side with `axis=1`), matching by name or label. Collect pieces in a list and concatenate once.
+- **merge** joins on keys: `inner`, `left`, `right` or `outer`. Clean keys first, pass `validate` to state the relationship, use `indicator=True` to see what matched, and check the row count. Repeated keys multiply rows silently. `merge_asof` matches each row to the nearest earlier key, such as the price in force on a date.
+- **Grouping:** several keys give a MultiIndex; named aggregation gives several summaries at once; `cumcount`, `rank`, `cumsum`, `shift`, `diff` and `transform` work within groups; `head` after sorting gives the top rows per group; `filter` keeps whole groups.
+- **Recoding:** prefer whole-column tools, `map`, `np.where`, `np.select`, `pd.cut` and the `.str` methods including `extract`. Keep row-wise `apply` for small tables or logic with no vectorised form.
+- **Dates:** `to_datetime` with an explicit `format`; the `.dt` accessor; `resample` for calendar periods, `rolling` for moving windows, partial strings for selection; a Timedelta is a fixed length and a `DateOffset` a calendar step; attach time zones with `tz_localize` and convert with `tz_convert`.
+- **Pipelines:** chain `assign`, `query`, `rename` and `pipe` so the cleaning reads top to bottom, keep the raw data untouched, and assert what must be true after every merge.
