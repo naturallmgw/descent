@@ -1,0 +1,769 @@
+---
+layout: ../../layouts/Lesson.astro
+title: 'Experiments and reproducibility'
+module: x4
+meta: About 75 minutes · where randomness hides; seeds done properly; config files; data versioning by hash; experiment tracking; recording the environment; comparing settings across seeds; rerunning an old experiment · 8 runnable cells · MLflow, DVC and Hydra version · 5-question quiz · 3 exercises
+lede: 'Six months ago a model scored 98%. Today nobody can say which data it saw, which settings it used or which library versions ran it, and the same script gives 96.9%. Was the old result luck, a bug, or a different dataset? This lesson builds the habits that make that question answerable: seeds that pin every source of chance, settings kept in one file, data named by a hash of its contents, a record for every run, and comparisons made across many seeds rather than one. By the end you will rerun an old experiment after its data file was changed and get every prediction back exactly.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>A run is a function of its inputs
+
+<Fig name="x4-experiments" wide caption="<b>Left:</b> what a training run depends on. The code, the settings, the data, the library versions and the random seeds together decide the result. Record all five with every run, keep a copy of the data under its hash, and a year later each input can be checked and the run repeated, down to every single prediction. <b>Right:</b> why one run is not a result. Ten seeds give ten different random splits of the digits; for each split a forest of 30 trees and a forest of 100 trees are trained and tested. The two clouds of dots overlap, so a single run of each could have pointed either way, but every grey line rises: compared on the same split, 100 trees always did better here."/>
+
+Three ideas carry this lesson:
+
+1. **Every result has inputs; write them all down.** Code, config, data, environment and seeds. A run that records them can be checked and repeated; one that does not is an anecdote.
+2. **Chance is part of the result.** The split and the model's own randomness move accuracy by a point or more. Measure that spread before believing a difference smaller than it.
+3. **Make the record automatic.** People forget to write things down, especially when the result is disappointing. A small function that every run goes through remembers for them.
+
+## <span class="sec-tag">The theory</span>What makes a result repeatable
+
+### Why results drift
+
+A model trained today and the same model trained next month can differ for five reasons, and only one of them is the change you meant to make:
+
+- **The code changed**: a bug fix, a new feature, a different default.
+- **The settings changed**: a learning rate typed into a notebook cell and never saved.
+- **The data changed**: new rows appended, a column cleaned, a file overwritten in place with the same name.
+- **The environment changed**: a new version of a library with a different default or a different algorithm inside.
+- **Chance**: a different random split, different initial weights, a different order of batches.
+
+Reproducibility means being able to say which of these differ between two runs, and to set all five back to what they were.
+
+### Where randomness hides
+
+Machine-learning code draws random numbers in more places than it seems: the train/test split, the shuffling of batches, initial weights, dropout, data augmentation, the random features and bootstrap samples of a random forest, the starting centroids of k-means. Each draw comes from a **pseudo-random number generator**, a deterministic sequence that looks random and is fixed entirely by its **seed**.
+
+Two habits make seeds work:
+
+- **Seed every source.** A library function left without a `random_state` falls back on a global generator, seeded from the clock unless you seeded it.
+- **Prefer explicit generators to global state.** `np.random.seed(0)` pins NumPy's one global generator, but then any line that draws from it, even printing a random sample, shifts everything after it. A generator created for one job (`np.random.default_rng(seed)`) and passed to that job is unaffected by the rest of the program. `np.random.SeedSequence(seed).spawn(k)` derives `k` independent seeds from one, so one number in the config controls all the streams without them overlapping.
+
+### What "the same result" can mean
+
+There are three levels, and it helps to know which one you need:
+
+1. **Bit for bit, on the same machine and environment.** Same seeds, same versions, same hardware: every prediction identical. This is usually achievable for classical models and for neural networks on a CPU, and it is what this lesson's rerun checks.
+2. **Bit for bit across machines.** Harder. Floating-point sums give slightly different answers in a different order, and different processors, maths libraries and GPU kernels add numbers in different orders. A long training run can amplify the last digit into a different model: in lesson X3, a transformer trained from scratch with a fixed seed reached 65.7% on the computer that wrote the lesson and 66.0% in a browser.
+3. **The same conclusion.** Different seeds, perhaps different machines: the numbers move within their spread, and the decision stays the same. This is the level that matters scientifically, and it can only be judged if the spread has been measured.
+
+### Configuration in one place
+
+Settings scattered through a script (`n_estimators=30` here, `test_size=0.25` there) are easy to change and impossible to audit. Put every setting a result depends on in one **config**: a small typed object, loaded from a file such as TOML or YAML, with defaults for everything. Then:
+
+- a run is described by its config, which can be saved next to its results;
+- a **hash** of the config gives a short, stable id: the same settings always produce the same id, in any order;
+- changes come as explicit overrides (`n_trees=100`), and a typo in a name or a value of the wrong type is refused instead of silently ignored.
+
+Tools such as Hydra add layered config files and command-line overrides on top of this idea; the idea itself fits in a dataclass.
+
+### Versioning data by its contents
+
+Code goes in git; data files are often too large, and are often changed in place under the same name. The fix is to name data by its contents: compute a **cryptographic hash** (SHA-256) of the file's bytes. Any change, even one character, gives a completely different hash, and two files with the same hash are, for all practical purposes, the same file. Then:
+
+- every run records the hash of the data it read;
+- a copy of each version is kept in a **content-addressed store**, a folder where each file's name is its hash, so old versions are never overwritten;
+- a small pointer file, committed to git, says which hash the code expects.
+
+This is how DVC and git-lfs work. A byte hash is strict: the same table saved with other line endings or a different number format has a different hash. That is usually what you want, because it catches every change; when only the values matter, hash a canonical form of the table instead.
+
+### Recording the environment
+
+Library versions change defaults and algorithms. Record the versions of Python and of every package a run used (`pip freeze`, or better a **lock file** from a tool such as uv, Poetry or conda that pins every dependency exactly), and the hardware when it matters (CPU or which GPU). Containers such as Docker freeze the whole operating system as well, for when that matters too.
+
+### Experiment tracking
+
+A **tracker** gives every run a folder or a database row holding its config, data hash, code version (the git commit, and whether there were uncommitted changes), environment, metrics, and outputs such as predictions or the saved model. Tools such as MLflow, Weights & Biases and others add a web interface for browsing and plotting runs; the essential part is that the record is written by the code, automatically, for every run, including the disappointing ones.
+
+### Comparing settings honestly
+
+Lesson L6 measured uncertainty with cross-validation, and X3 with a paired bootstrap. The same thinking applies to experiments:
+
+- Run each setting with several seeds, and report the mean and the spread, not the best run.
+- **Pair** the runs: seed `s` gives the same split to every setting, so the difference between settings on seed `s` is free of the split's luck. Differences between paired runs vary far less than the runs themselves.
+- Put an interval on the mean difference. With `n` seeds, a t-interval is the mean difference plus or minus about `2.26 * std / sqrt(n)` for `n = 10`.
+- Decide in advance what you will compare, and keep a short written note of each experiment: the question, the runs, the result and the decision. A record of what did not work saves someone from trying it again.
+
+<Callout type="warn" title="The best of many runs is not a result">
+Trying twenty seeds and reporting the best one is selecting on noise: the best of twenty draws from a spread of 0.9 points sits well above the mean. The same happens with twenty settings tuned on the test set. Report the mean over seeds, and keep the test set for the final, chosen setting.
+</Callout>
+
+## <span class="sec-tag">The code</span>A tracked experiment, step by step
+
+The data is the 1,797 handwritten digits that ship with scikit-learn (lessons L4, L5 and L8 used them), so nothing needs downloading. The model is the random forest of lesson L11. The cells write files into the browser's own temporary file system: a `data/` folder, a content-addressed `store/`, one folder per run in `runs/`, and a notes file. They disappear when the page is closed. On your own computer, the same code writes real folders; the version at the end adds git, MLflow, DVC and Hydra.
+
+<Run title="1. How much does the seed move the score?">
+
+```python
+import numpy as np, matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+
+X, y = load_digits(return_X_y=True)        # 1,797 handwritten digits, 8x8 pixels; ships with scikit-learn
+
+def accuracy(split_seed, model_seed, n_trees=30):
+    X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25, stratify=y, random_state=split_seed)
+    forest = RandomForestClassifier(n_estimators=n_trees, random_state=model_seed).fit(X_tr, y_tr)
+    return 100 * forest.score(X_te, y_te)
+
+print("the same seeds three times:", [f"{accuracy(0, 0):.2f}" for _ in range(3)])
+
+seeds = range(20)
+spread = {"model seed only": [accuracy(0, s) for s in seeds],
+          "split seed only": [accuracy(s, 0) for s in seeds],
+          "both seeds": [accuracy(s, s) for s in seeds]}
+
+print(f"\n{'what changes':16s}  mean   std    min    max   (test accuracy %, 20 seeds, 450 test images)")
+for k, v in spread.items():
+    v = np.array(v)
+    print(f"{k:16s} {v.mean():6.2f} {v.std(ddof=1):5.2f} {v.min():6.2f} {v.max():6.2f}")
+print(f"one test image is worth {100 / 450:.2f} points")
+
+fig, ax = plt.subplots(figsize=(7.5, 2.6))
+jitter = np.random.default_rng(0)
+for i, (k, v) in enumerate(spread.items()):
+    ax.scatter(v, i + jitter.uniform(-0.15, 0.15, len(v)), s=22, alpha=0.75)
+ax.set_yticks(range(3), list(spread)); ax.set_ylim(2.6, -0.6)
+ax.set_xlabel("test accuracy (%) of a 30-tree forest, one dot per seed")
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+`accuracy` splits the digits into 1,347 training and 450 test images and trains a forest of 30 trees. It takes two seeds: `split_seed` decides which images land in the test set, and `model_seed` decides the forest's own randomness, the bootstrap samples and the features each split may look at (lesson L11).
+
+With the same two seeds, three runs give exactly the same accuracy, 97.56%: a seed makes a run repeatable. Change the seeds and the score moves:
+
+- **Only the model seed**: from 95.78% to 97.56%, a standard deviation of 0.53 points. The test set is the same; only the forest's dice changed.
+- **Only the split seed**: from 95.33% to 98.22%, a standard deviation of 0.73. Which 450 images are in the test set matters even more.
+- **Both**: a standard deviation of 0.88 and a range of over three points.
+
+One test image is worth 0.22 points, so a difference of half a point is two or three images. A change that "improves accuracy from 96.9% to 97.4%" in a single run is well inside this spread and says almost nothing on its own. Cell 6 shows how to tell a real difference from this noise.
+
+<Run title="2. Pinning every seed, and the hidden ones">
+
+```python
+import random
+
+def add_noise(X, scale=1.0):                 # a data-augmentation step that quietly uses NumPy's global state
+    return X + np.random.normal(0, scale, X.shape)
+
+def experiment_global(seed, preview=False):
+    np.random.seed(seed)                     # pins the global state, and everything that draws from it
+    if preview:                              # a harmless-looking extra line: look at five random images
+        _ = np.random.permutation(len(X))[:5]
+    X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25, stratify=y, random_state=0)
+    forest = RandomForestClassifier(n_estimators=30).fit(add_noise(X_tr), y_tr)   # no random_state: global state again
+    return 100 * forest.score(X_te, y_te)
+
+print("global state, seed 1, twice:          ", f"{experiment_global(1):.2f}", f"{experiment_global(1):.2f}")
+print("global state, seed 1, with a preview: ", f"{experiment_global(1, preview=True):.2f}")
+
+def experiment(seed, preview=False):
+    split_ss, noise_ss, model_ss = np.random.SeedSequence(seed).spawn(3)   # one independent stream per job
+    if preview:
+        _ = np.random.permutation(len(X))[:5]    # still uses the global state, but nothing below does
+    X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25, stratify=y,
+                                              random_state=int(split_ss.generate_state(1)[0]))
+    X_tr = X_tr + np.random.default_rng(noise_ss).normal(0, 1.0, X_tr.shape)
+    forest = RandomForestClassifier(n_estimators=30, random_state=int(model_ss.generate_state(1)[0])).fit(X_tr, y_tr)
+    return 100 * forest.score(X_te, y_te)
+
+print("\nexplicit streams, seed 1, twice:       ", f"{experiment(1):.2f}", f"{experiment(1):.2f}")
+print("explicit streams, seed 1, with preview:", f"{experiment(1, preview=True):.2f}")
+
+def seed_everything(seed):
+    """For code you do not control that still draws from global state."""
+    random.seed(seed)            # Python's own random module
+    np.random.seed(seed)         # NumPy's legacy global state
+    # torch.manual_seed(seed)    # PyTorch, on your own computer (see the version at the end)
+
+seed_everything(7); a = [random.random(), np.random.rand()]
+seed_everything(7); b = [random.random(), np.random.rand()]
+print("\nseed_everything(7) twice gives the same draws:", a == b)
+```
+
+</Run>
+
+`experiment_global` does what much real code does: it calls `np.random.seed(seed)` at the top and then relies on everything drawing from NumPy's single global generator. `add_noise` (a simple data augmentation) draws from it, and so does the forest, which has no `random_state` and falls back on the global generator.
+
+It is repeatable: seed 1 gives 95.56% twice. But add one harmless-looking line, drawing five random images to look at, and the score becomes 96.22%. The preview used up some numbers from the global sequence, so the noise and the forest received different ones. The result now depends on code that has nothing to do with the model, and a colleague who removes a print statement cannot reproduce it.
+
+`experiment` gives every job its own generator instead. `np.random.SeedSequence(seed).spawn(3)` turns one seed into three independent seed sequences, one each for the split, the noise and the forest; `generate_state(1)[0]` turns a sequence into a plain integer for scikit-learn's `random_state`, and `np.random.default_rng` builds a NumPy generator from one. Nothing reads the global state, so the preview changes nothing: 96.89% with or without it.
+
+`seed_everything` is the safety net for code you do not control, such as a library that still uses the global generators: it seeds Python's `random` module and NumPy's global state, and on your own computer PyTorch too. Use both habits: explicit generators in your own code, and one call to `seed_everything` at the start for everyone else's.
+
+Two more hidden sources are worth knowing. Python randomises the hash of strings in each new process, so iterating over a `set` of words can give a different order every time the script starts; sort it, or set the environment variable `PYTHONHASHSEED`. And code that runs in parallel can add numbers in a different order on each run, which changes the last digits of the result; GPU training in PyTorch, for example, needs `torch.use_deterministic_algorithms(True)` to be repeatable, as the version at the end shows.
+
+<Run title="3. A config, not constants scattered through the code">
+
+```python
+import tomllib, json, hashlib, dataclasses
+from dataclasses import dataclass, asdict
+
+@dataclass(frozen=True)
+class Config:
+    data: str = "data/digits.csv"
+    test_size: float = 0.25
+    model: str = "forest"            # "forest" or "logistic"
+    n_trees: int = 30
+    C: float = 1.0
+    seed: int = 0
+
+text = """
+# Does a bigger forest help?
+model = "forest"
+n_trees = 30
+seed = 0
+"""
+cfg = Config(**tomllib.loads(text))
+print(cfg)
+
+def override(cfg, *changes):
+    """Apply command-line style changes such as "n_trees=100"; refuse unknown names and wrong types."""
+    new = {}
+    for change in changes:
+        key, value = change.split("=", 1)
+        if not hasattr(cfg, key):
+            raise KeyError(f"unknown setting {key!r}")
+        new[key] = type(getattr(cfg, key))(value)      # "100" -> 100 for an int field, "0.1" -> 0.1 for a float
+    return dataclasses.replace(cfg, **new)
+
+def config_id(cfg):
+    return hashlib.sha256(json.dumps(asdict(cfg), sort_keys=True).encode()).hexdigest()[:8]
+
+big = override(cfg, "n_trees=100")
+print(big)
+print("ids:", config_id(cfg), config_id(big), config_id(Config(**tomllib.loads('seed = 0\nn_trees = 30'))))
+
+for bad in [lambda: override(cfg, "n_tree=100"),
+            lambda: override(cfg, "n_trees=1e2"),
+            lambda: Config(**tomllib.loads("n_tres = 100"))]:
+    try:
+        bad()
+    except (KeyError, ValueError, TypeError) as e:
+        print(f"refused: {type(e).__name__}: {e}")
+```
+
+</Run>
+
+`Config` is a **frozen dataclass**: a class whose fields are the settings, each with a type and a default, and which cannot be changed after it is made. Every setting the result depends on is here, from the data file to the seed.
+
+`tomllib` (part of Python since 3.11) reads TOML, a simple file format of `name = value` lines with comments. `Config(**tomllib.loads(text))` passes the file's values as arguments; settings the file leaves out keep their defaults.
+
+`override` applies changes written as `name=value` strings, the way they would arrive from the command line. It converts each value to the type of the field it replaces, so `"100"` becomes the integer 100, and returns a new config with `dataclasses.replace`, leaving the old one untouched.
+
+`config_id` turns a config into a short id: `asdict` gives a dictionary, `json.dumps(..., sort_keys=True)` writes it in a fixed order, and SHA-256 hashes the text. The first and third ids are the same, because the TOML lines were in a different order but the settings are identical; the second differs because `n_trees` does.
+
+The last three lines show the point of a typed config: mistakes are refused instead of silently ignored. A misspelt name in an override (`n_tree`), a value that is not an integer (`1e2`), and a misspelt name in the file (`n_tres`) each raise an error. With settings scattered through a script, `n_tree = 100` would simply have created a new variable that nothing reads.
+
+<Run title="4. Version the data by its content">
+
+```python
+import os, shutil, pandas as pd
+
+os.makedirs("data", exist_ok=True)
+digits = pd.DataFrame(X.astype(int), columns=[f"p{i}" for i in range(64)]).assign(label=y)
+digits.iloc[:1500].to_csv("data/digits.csv", index=False)       # version 1: the images collected so far
+
+def file_hash(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 16), b""):
+            h.update(block)
+    return h.hexdigest()
+
+def snapshot(path, store="store"):
+    """Keep a copy of the file under its hash, and write a small pointer file next to it."""
+    digest = file_hash(path)
+    kept = f"{store}/{digest[:2]}/{digest[2:]}"
+    if not os.path.exists(kept):
+        os.makedirs(os.path.dirname(kept), exist_ok=True)
+        shutil.copyfile(path, kept)
+    pointer = {"path": path, "sha256": digest, "bytes": os.path.getsize(path),
+               "rows": sum(1 for _ in open(path)) - 1}
+    json.dump(pointer, open(path + ".json", "w"), indent=1)
+    return pointer
+
+def checkout(digest, to, store="store"):
+    shutil.copyfile(f"{store}/{digest[:2]}/{digest[2:]}", to)
+    assert file_hash(to) == digest
+    return to
+
+v1 = snapshot("data/digits.csv")
+digits.to_csv("data/digits.csv", index=False)                    # version 2: 297 more images, same file name
+v2 = snapshot("data/digits.csv")
+for name, v in [("version 1", v1), ("version 2", v2)]:
+    print(f"{name}: {v['rows']} rows, {v['bytes']:,} bytes, sha256 {v['sha256'][:12]}...")
+print("pointer file now says:", json.load(open("data/digits.csv.json"))["sha256"][:12], "...")
+print("kept in the store:", sorted(f"{d}/{f[:10]}..." for d in os.listdir("store") for f in os.listdir(f"store/{d}")))
+
+old = pd.read_csv(checkout(v1["sha256"], "data/digits-v1.csv"))
+print("\nversion 1 checked out again:", old.shape, "identical to the first 1,500 rows:", old.equals(digits.iloc[:1500]))
+
+digits.to_csv("data/digits-crlf.csv", index=False, lineterminator="\r\n")   # the same table, Windows line endings
+print("same numbers, other line endings: bytes equal?", file_hash("data/digits-crlf.csv") == v2["sha256"],
+      "| tables equal?", pd.read_csv("data/digits-crlf.csv").equals(pd.read_csv("data/digits.csv")))
+```
+
+</Run>
+
+The digits are written to `data/digits.csv` twice: first the 1,500 images collected so far (version 1), then all 1,797 under **the same file name** (version 2), the way data files are usually updated.
+
+`file_hash` reads the file in blocks of 64 KB and feeds them to SHA-256, so even a file larger than memory can be hashed. The two versions have completely different hashes, though version 2 begins with exactly the same 1,500 rows.
+
+`snapshot` does what DVC does, in a few lines:
+
+- it copies the file into `store/`, named by its hash; the first two characters become a subfolder, as in git, so no folder grows too large;
+- it skips the copy if that hash is already stored, so keeping a version twice costs nothing;
+- it writes a small **pointer file**, `data/digits.csv.json`, with the hash, size and number of rows. In a real project the pointer goes into git and the store goes somewhere shared; the data itself does not.
+
+After the second snapshot the pointer names version 2, but both versions are in the store, and `checkout` restores version 1 by its hash: the restored table is identical to the first 1,500 rows. The `assert` checks the hash of the restored file, so a damaged copy could never be used by mistake.
+
+The last line shows how strict a byte hash is. The same table saved with Windows line endings (`\r\n`) reads back as an identical table, but its bytes, and so its hash, differ. For versioning this strictness is a feature: any change at all is caught, and a false alarm costs a look, while a missed change costs a wrong conclusion.
+
+<Run title="5. A tracker: one record per run">
+
+```python
+import platform, sys, time, importlib.metadata as md
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import make_pipeline
+
+CODE_VERSION = "x4-cell5"        # in a real project: the git commit (see the version at the end)
+
+def environment():
+    return {"python": platform.python_version(), "platform": sys.platform,
+            **{p: md.version(p) for p in ["numpy", "scikit-learn", "pandas"]}}
+
+def train(cfg):
+    df = pd.read_csv(cfg.data)
+    Xd, yd = df.drop(columns="label").values, df.label.values
+    split_seed, model_seed = (int(s.generate_state(1)[0]) for s in np.random.SeedSequence(cfg.seed).spawn(2))
+    X_tr, X_te, y_tr, y_te = train_test_split(Xd, yd, test_size=cfg.test_size, stratify=yd, random_state=split_seed)
+    if cfg.model == "forest":
+        model = RandomForestClassifier(n_estimators=cfg.n_trees, random_state=model_seed)
+    elif cfg.model == "logistic":
+        model = make_pipeline(StandardScaler(), LogisticRegression(C=cfg.C, max_iter=5000))
+    else:
+        raise ValueError(f"unknown model {cfg.model!r}")
+    pred = model.fit(X_tr, y_tr).predict(X_te)
+    return {"accuracy": round(100 * float((pred == y_te).mean()), 3), "n_test": len(y_te)}, pred
+
+def pred_hash(pred):
+    return hashlib.sha256(np.asarray(pred, dtype=np.int64).tobytes()).hexdigest()
+
+def run_experiment(cfg, root="runs"):
+    data = snapshot(cfg.data)                          # record exactly which data this run read
+    run_id = f"{config_id(cfg)}-{data['sha256'][:6]}"
+    t0 = time.perf_counter()
+    metrics, pred = train(cfg)
+    record = {"id": run_id, "config": asdict(cfg), "data": data, "code": CODE_VERSION,
+              "environment": environment(), "when": time.strftime("%Y-%m-%d %H:%M"),
+              "seconds": round(time.perf_counter() - t0, 2), "metrics": metrics, "predictions": pred_hash(pred)}
+    os.makedirs(f"{root}/{run_id}", exist_ok=True)
+    json.dump(record, open(f"{root}/{run_id}/run.json", "w"), indent=1)
+    return record
+
+rec = run_experiment(Config())
+print(json.dumps({k: rec[k] for k in ["id", "config", "data", "code", "metrics"]}, indent=1))
+
+base = Config()
+sweep = [override(base, f"n_trees={n}", f"seed={s}") for n in (10, 30, 100) for s in range(10)]
+sweep += [override(base, "model=logistic", f"C={c}", f"seed={s}") for c in (0.01, 1.0) for s in range(10)]
+for c in sweep:
+    run_experiment(c)
+
+runs = pd.json_normalize([json.load(open(f"runs/{d}/run.json")) for d in sorted(os.listdir("runs"))])
+print(f"\n{len(runs)} runs in runs/, one folder each")
+table = (runs.assign(setting=np.where(runs["config.model"] == "forest", "forest, " + runs["config.n_trees"].astype(str) + " trees",
+                                      "logistic, C = " + runs["config.C"].astype(str)))
+             .groupby("setting", sort=False)["metrics.accuracy"].agg(["count", "mean", "std", "min", "max"]).round(2))
+print(table)
+```
+
+</Run>
+
+`train` is the whole experiment as a function of the config and nothing else: it reads the data file the config names, derives the split seed and the model seed from `cfg.seed` with `SeedSequence` as in cell 2, builds the model the config asks for (a forest, or logistic regression on standardised pixels, lesson L4), and returns the metrics and the predictions. Anything that is not in the config cannot change the result.
+
+`run_experiment` wraps it and writes the record:
+
+- `snapshot` hashes and stores the data the run is about to read, so the record names the exact version;
+- the run's id joins the config id and the start of the data hash, so the same settings on different data get different ids;
+- `environment` records the Python version and the versions of NumPy, scikit-learn and pandas, read with `importlib.metadata`;
+- the record holds the config, the data pointer, the code version, the environment, the time, the metrics and a SHA-256 hash of every prediction, and goes to `runs/<id>/run.json`.
+
+`CODE_VERSION` stands in for the git commit, which a browser does not have; the version at the end records the real one. Hashing the predictions, rather than the model's weights, is deliberate: two runs that make exactly the same 450 predictions agree on everything the metrics can see, and integer predictions hash the same on every computer.
+
+The sweep runs five settings with ten seeds each: forests of 10, 30 and 100 trees, and logistic regression with strong (`C = 0.01`) and weak (`C = 1`) regularisation. That is 51 calls but 50 folders: the very first run had exactly the settings of one in the sweep, so it got the same id and was simply written again. Rerunning a finished configuration overwrites its record with an identical one, which makes sweeps safe to restart.
+
+`pd.json_normalize` flattens the 50 records into one table, with columns such as `config.n_trees` and `metrics.accuracy`, and `groupby` summarises each setting over its seeds. A forest of 100 trees averages 97.87%, ahead of logistic regression with `C = 1` (97.27%) and a forest of 30 trees (96.91%). Every standard deviation is between 0.6 and 1.1 points, the same size as the differences between several of the settings.
+
+<Run title="6. Is the difference real? Compare across seeds">
+
+```python
+from scipy import stats
+
+acc = runs.set_index(["config.model", "config.n_trees", "config.C", "config.seed"])["metrics.accuracy"].sort_index()
+a30, a100 = acc.loc[("forest", 30, 1.0)], acc.loc[("forest", 100, 1.0)]
+diff = (a100 - a30).sort_index()                       # paired: seed s used the same split for both
+print("one run each (seed 0):", f"30 trees {a30[0]:.2f}%, 100 trees {a100[0]:.2f}%")
+print("per seed, 100 trees minus 30 trees:", " ".join(f"{d:+.2f}" for d in diff))
+m, se = diff.mean(), diff.std(ddof=1) / np.sqrt(len(diff))
+lo, hi = m + np.array([-1, 1]) * stats.t.ppf(0.975, len(diff) - 1) * se
+print(f"mean difference {m:+.2f} points, 95% interval {lo:+.2f} to {hi:+.2f}; "
+      f"seeds where 30 trees did as well or better: {(diff <= 0).sum()} of {len(diff)}")
+unpaired = np.subtract.outer(a100.values, a30.values)[~np.eye(len(diff), dtype=bool)]   # 100 trees on one split, 30 on another
+print(f"if each setting had its own random split: differences from {unpaired.min():+.2f} to {unpaired.max():+.2f}, "
+      f"100 trees behind in {(unpaired < 0).sum()} of {unpaired.size} pairings")
+u = acc.loc[("forest", 10, 1.0)]
+print(f"for scale: 10 trees -> 30 trees, mean {(a30 - u).mean():+.2f}, smallest {(a30 - u).min():+.2f}")
+
+fig, ax = plt.subplots(figsize=(6.5, 3))
+for s in diff.index:
+    ax.plot([0, 1, 2], [u[s], a30[s], a100[s]], "-o", color="grey", alpha=0.45, ms=4)
+ax.plot([0, 1, 2], [u.mean(), a30.mean(), a100.mean()], "-o", color="C3", lw=2.5, label="mean of 10 seeds")
+ax.set_xticks([0, 1, 2], ["10 trees", "30 trees", "100 trees"]); ax.set_ylabel("test accuracy (%)")
+ax.set_title("one grey line per seed: the same split for all three forests", fontsize=10); ax.legend()
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Suppose a colleague's note says: "100 trees beat 30 trees, 98.67% against 98.00%". That is seed 0, one run each. Cell 1 showed that one forest's accuracy moves by about a point from seed to seed, so this alone cannot settle it.
+
+`acc` indexes the accuracies by model, number of trees, `C` and seed, and `.loc` picks out the ten runs of each forest. Because `train` derives the split from the seed, the 30-tree and 100-tree runs with the same seed were tested on **the same 450 images**: they are paired. `diff` is the per-seed difference.
+
+- **Paired**: every one of the ten differences is positive, from +0.22 to +1.56 points. Their mean is +0.96 points, with a 95% t-interval from +0.63 to +1.28. The gain is small but real.
+- **Unpaired**: had each setting been run on its own random split, the 90 possible pairings of a 100-tree run with a 30-tree run differ by anything from -1.55 to +2.89 points, and the larger forest comes out behind in 17 of them. Pairing removes the luck of the split, which was the larger source of noise in cell 1.
+
+`stats.t.ppf(0.975, 9)` is about 2.26, the multiplier for a 95% interval from ten values, as in the theory. For scale, going from 10 to 30 trees gains 2.09 points on average and at least 1.11 on every seed: a gain that large shows up in any single run. It is the small differences, the ones most experiments chase, that need many seeds and pairing.
+
+In the plot each grey line is one seed. The lines spread over three points, but every one of them rises from left to right: the spread between seeds is large, the effect within a seed is consistent.
+
+<Run title="7. Rerun it a year later">
+
+```python
+def rerun(run_id, root="runs"):
+    rec = json.load(open(f"{root}/{run_id}/run.json"))
+    cfg = Config(**rec["config"])
+    print(f"rerunning {run_id} ({rec['config']['model']}, seed {cfg.seed}), first run {rec['metrics']['accuracy']:.2f}%")
+    now = environment()
+    for k, was in rec["environment"].items():
+        if now.get(k) != was:
+            print(f"  warning: {k} was {was}, now {now.get(k)}")
+    if file_hash(cfg.data) != rec["data"]["sha256"]:
+        print(f"  {cfg.data} has changed since this run; checking out the recorded version from the store")
+        cfg = dataclasses.replace(cfg, data=checkout(rec["data"]["sha256"], f"data/rerun-{run_id}.csv"))
+    metrics, pred = train(cfg)
+    same = pred_hash(pred) == rec["predictions"]
+    print(f"  now {metrics['accuracy']:.2f}%; every prediction identical: {same}")
+    return same
+
+run_id = runs.loc[(runs["config.n_trees"] == 100) & (runs["config.seed"] == 3), "id"].item()
+rerun(run_id)
+
+cleaned = digits.drop(index=range(0, 1797, 60))           # months later: someone removes 30 images in place
+cleaned.to_csv("data/digits.csv", index=False)
+print("\nafter the file was edited in place:")
+rerun(run_id)
+naive = train(Config(**json.load(open(f"runs/{run_id}/run.json"))["config"]))[0]
+print(f"the same config on today's file, without the check: {naive['accuracy']:.2f}% on {naive['n_test']} test images")
+
+pretend = json.load(open(f"runs/{run_id}/run.json"))      # a PRETEND old record: as if made with older libraries
+pretend["environment"].update({"scikit-learn": "1.2.2", "numpy": "1.24.4"})
+os.makedirs("runs/pretend-old", exist_ok=True)
+json.dump(pretend, open("runs/pretend-old/run.json", "w"))
+print()
+rerun("pretend-old")
+shutil.rmtree("runs/pretend-old")
+```
+
+</Run>
+
+`rerun` takes nothing but a run id and repeats the run from its record:
+
+- it rebuilds the config from the record, so the settings are exactly the ones used;
+- it compares the recorded environment with today's and warns about every version that differs;
+- it hashes the data file the config names and, if it no longer matches, checks out the recorded version from the store into a new file and points the config at it;
+- it trains again and compares the hash of the new predictions with the recorded one.
+
+The first rerun, straight away, reproduces the run's 96.67% and every one of its 450 predictions.
+
+Then someone edits `data/digits.csv` in place, removing 30 images. Months later nobody remembers. The rerun notices the hash has changed, restores the version the run used, and again reproduces every prediction. Without the check, the same config on today's file gives 97.28% on 442 test images: a different number, with nothing in the code to say why.
+
+The last rerun uses a **pretend** old record: a copy of the same record with older version numbers written in, as if the run had been made a year ago with older libraries. `rerun` warns about both, and restores the data as before. Here the predictions still match, because the pretend record was really made with today's libraries. With a genuine upgrade they might not: a library can change a default or an algorithm between versions. The warning tells you where to look, and the lock file of the environment (see the version at the end) lets you rebuild the old one to check.
+
+<Run title="8. Write down what you learned">
+
+```python
+record = lambda rid: json.load(open(f"runs/{rid}/run.json"))
+ids = runs.loc[(runs["config.model"] == "forest") & (runs["config.n_trees"].isin([30, 100])), "id"]
+envs = {json.dumps(record(i)["environment"], sort_keys=True) for i in ids}
+datas = {record(i)["data"]["sha256"] for i in ids}
+
+note = f"""## Does a bigger forest help? ({time.strftime('%Y-%m-%d')})
+
+Question: does a random forest with 100 trees classify the digits better than one with 30?
+Runs: {len(ids)} ({len(diff)} seeds x 2 settings), all on data {datas.pop()[:12]} ({v2['rows']} images),
+      one environment, code {CODE_VERSION}. Config: test_size {base.test_size}, everything else default.
+Result: 30 trees {a30.mean():.2f}% (std {a30.std():.2f}), 100 trees {a100.mean():.2f}% (std {a100.std():.2f}).
+        Paired difference {m:+.2f} points, 95% interval {lo:+.2f} to {hi:+.2f} over {len(diff)} seeds.
+Decision: {"keep 100 trees: the gain is small but consistent" if lo > 0 else "keep 30 trees: no clear gain"}; scoring takes longer with more trees.
+Rerun: rerun("<id>") for any id below checks the data hash and environment and compares every prediction.
+Ids: {", ".join(sorted(ids)[:4])}, ... ({len(ids)} in all)
+"""
+os.makedirs("notes", exist_ok=True)
+open("notes/experiments.md", "a").write(note)
+print(note)
+print("environments used:", len(envs), "| files in runs/:", len(os.listdir("runs")), "| files in store/:",
+      sum(len(os.listdir(f"store/{d}")) for d in os.listdir("store")))
+```
+
+</Run>
+
+The records answer "what exactly was run"; a short note answers "what did we learn". `note` is built from the run records and the analysis of cell 6, not typed in by hand, so its numbers cannot drift from the data: the question, how many runs on which data and environment, the result with its spread and the paired interval, the decision, and how to rerun any of the runs.
+
+It is appended to `notes/experiments.md`, a running log in plain text that can live in git next to the code. One entry per question, written when the experiment ends, whether the answer was yes, no or unclear. The decision here, keeping 100 trees, comes with its cost: a larger forest takes longer to score.
+
+The last line is a check that is worth automating in any project: all twenty runs used one environment and one version of the data, so nothing but the setting and the seed differed between them. Had they used two environments or two data versions, the comparison would need splitting by them first.
+## <span class="sec-tag">The code</span>The same habits with real tools, on your own computer
+
+The cells above built each piece by hand so you can see what it does. In a project, well-tested tools do the same jobs. The snippets below are for your own computer; each tool needs installing first (`pip install mlflow dvc hydra-core`), and the outputs depend on your project, so none are shown.
+
+**The code version.** Record the git commit with every run, and refuse to run, or at least say so loudly, when there are uncommitted changes, because then the commit does not describe the code that ran.
+
+```python
+import subprocess
+
+def code_version():
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=True).stdout.strip()
+    return {"commit": commit, "uncommitted_changes": bool(dirty)}
+```
+
+**The environment.** Pin every package exactly, and commit the lock file next to the code. Any of these works; pick one per project.
+
+```bash
+pip freeze > requirements.lock          # plain pip: every installed package and its exact version
+uv lock                                 # uv: writes uv.lock from pyproject.toml
+conda env export > environment.yml      # conda, including non-Python libraries
+```
+
+**Seeds in PyTorch.** On a GPU, some operations are fast because they add numbers in whatever order the hardware finishes them. These lines make PyTorch use repeatable versions, at some cost in speed, and give the data loader its own generator, as in cell 2.
+
+```python
+import os, random, numpy as np, torch
+
+def seed_everything(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)                       # CPU and every GPU
+    os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+    torch.use_deterministic_algorithms(True)      # raise an error if an operation has no repeatable version
+    torch.backends.cudnn.benchmark = False
+
+g = torch.Generator().manual_seed(0)
+# loader = torch.utils.data.DataLoader(dataset, batch_size=64, shuffle=True, generator=g)
+```
+
+**Data with DVC.** DVC keeps the content-addressed store of cell 4 for you, in a local folder or in cloud storage, and writes the small pointer file (`data/digits.csv.dvc`) that goes into git.
+
+```bash
+dvc init
+dvc add data/digits.csv                 # hash the file, copy it into .dvc/cache, write data/digits.csv.dvc
+git add data/digits.csv.dvc data/.gitignore
+git commit -m "digits, version 2"
+dvc remote add -d storage /path/to/shared/folder    # or s3://..., gs://...
+dvc push                                # send the data to the shared store
+git checkout <old-commit> && dvc checkout           # a year later: the old code and the old data together
+```
+
+**Configs with Hydra.** Hydra reads layered YAML files into a config object, applies command-line overrides like those of cell 3, and saves the final config of every run in that run's output folder. `train.py`:
+
+```python
+import hydra
+from omegaconf import DictConfig, OmegaConf
+
+@hydra.main(version_base=None, config_path="conf", config_name="config")
+def main(cfg: DictConfig):
+    print(OmegaConf.to_yaml(cfg))         # the settings of this run, saved by Hydra in outputs/<date>/<time>/.hydra/
+    # ... train with cfg.model.n_trees, cfg.seed, ...
+
+if __name__ == "__main__":
+    main()
+```
+
+`conf/config.yaml` holds the defaults (`seed: 0`, `model: {n_trees: 30}`), and `python train.py model.n_trees=100 seed=3` overrides two of them. `python train.py --multirun model.n_trees=30,100 seed=0,1,2,3,4` runs the whole grid of cell 5.
+
+**Tracking with MLflow.** MLflow keeps the run records of cell 5 in a local folder or on a shared server, and `mlflow ui` opens a web page for browsing, filtering and plotting them.
+
+```python
+import mlflow, numpy as np
+from sklearn.datasets import load_digits
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+
+X, y = load_digits(return_X_y=True)
+mlflow.set_experiment("bigger forest")
+for n_trees in [30, 100]:
+    for seed in range(10):
+        with mlflow.start_run():
+            mlflow.log_params({"n_trees": n_trees, "seed": seed})
+            mlflow.set_tag("git_commit", code_version()["commit"])
+            X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25, stratify=y, random_state=seed)
+            model = RandomForestClassifier(n_estimators=n_trees, random_state=seed).fit(X_tr, y_tr)
+            mlflow.log_metric("accuracy", model.score(X_te, y_te))
+            mlflow.sklearn.log_model(model, name="model")      # the model itself, with its environment
+
+runs = mlflow.search_runs()               # a pandas table, like `runs` in cell 5
+print(runs.groupby("params.n_trees")["metrics.accuracy"].agg(["mean", "std"]))
+```
+
+Whatever the tools, the test is the same as in cell 7: pick a run from months ago, rerun it from its record alone, and check that you get the same predictions. Try it once early in a project, while there is still time to fix what is missing.
+
+## Quiz
+
+<div class="quiz" data-q="experiments"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>Find the step that is not seeded
+
+`pipeline` below samples 600 images, learns 30 cluster centres from them with k-means (lesson L14), describes every image by its distance to each centre, and trains logistic regression on those distances. Run it twice with the same seed, and find which step makes the two runs differ. Then fix it.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+from sklearn.cluster import KMeans
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import make_pipeline
+
+def pipeline(seed, fixed=False):
+    rng = np.random.default_rng(seed)
+    sample = rng.permutation(len(X))[:600]                       # 600 images to learn cluster centres from
+    km = KMeans(n_clusters=30, n_init=1, random_state=seed if fixed else None).fit(X[sample])
+    feats = km.transform(X)                                      # distance of each image to each centre
+    X_tr, X_te, y_tr, y_te = train_test_split(feats, y, test_size=0.25, stratify=y, random_state=seed)
+    model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=3000)).fit(X_tr, y_tr)
+    steps = {"sample": sample, "centres": km.cluster_centers_, "predictions": model.predict(X_te)}
+    return 100 * model.score(X_te, y_te), steps
+
+def repeat_check(seed, fixed=False):
+    (acc1, h1), (acc2, h2) = pipeline(seed, fixed), pipeline(seed, fixed)
+    print(f"fixed={fixed}: accuracies equal: {acc1 == acc2}")
+    for step in h1:                       # floats: allow for the last digit, which parallel sums can change
+        same = np.allclose(h1[step], h2[step], rtol=0, atol=1e-9) if h1[step].dtype.kind == "f" else np.array_equal(h1[step], h2[step])
+        print(f"   {step:12s} {'same' if same else 'DIFFERENT'}")
+
+repeat_check(0)
+repeat_check(0, fixed=True)
+```
+
+`repeat_check` runs the pipeline twice with the same seed and compares the output of every step, not just the final score. Without the fix, the sample is the same both times (it comes from `default_rng(seed)`), but the cluster centres differ, and so do the predictions: `KMeans` was given no `random_state`, so it picks its starting centres from the global generator, which nobody seeded. The accuracies usually differ too, though by chance they can agree; comparing the outputs of each step finds the culprit even then. With `random_state=seed` every step matches.
+
+The centres are compared with a tolerance of 10<sup>-9</sup> rather than exactly. On a computer with several cores, k-means adds up its sums in parallel, and two runs can disagree in the 15th digit even with the same seed. That does not change a single prediction, and treating it as a difference would send you hunting for a problem that is not there. Compare integers exactly and floating-point numbers with a small tolerance.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>How many seeds are enough?
+
+Using the first 2, 3, 5 and 10 seeds of cell 6, compute the 95% interval for the gain from 100 trees, once with the paired differences and once treating the two settings as independent groups of runs (Welch's t-interval). When does each first exclude zero?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def interval(d):
+    half = stats.t.ppf(0.975, len(d) - 1) * d.std(ddof=1) / np.sqrt(len(d))
+    return d.mean() - half, d.mean() + half
+
+def welch(a, b):                         # unpaired: two independent groups of runs
+    se = np.sqrt(a.var(ddof=1) / len(a) + b.var(ddof=1) / len(b))
+    df = se**4 / ((a.var(ddof=1) / len(a))**2 / (len(a) - 1) + (b.var(ddof=1) / len(b))**2 / (len(b) - 1))
+    half = stats.t.ppf(0.975, df) * se
+    return a.mean() - b.mean() - half, a.mean() - b.mean() + half
+
+print("seeds   paired interval      unpaired interval   (100 trees minus 30 trees, points)")
+for n in [2, 3, 5, 10]:
+    p = interval(diff.values[:n])
+    u_ = welch(a100.values[:n], a30.values[:n])
+    print(f"{n:5d}   {p[0]:+6.2f} to {p[1]:+5.2f}     {u_[0]:+6.2f} to {u_[1]:+5.2f}")
+```
+
+`welch` is the unpaired interval of two independent groups: the standard error adds the two variances, and the degrees of freedom come from the Welch–Satterthwaite formula. With two seeds both intervals are useless, from about -2 to +3 points and wider. The paired interval excludes zero from five seeds (+0.30 to +1.12); the unpaired one only at ten (+0.20 to +1.71), and is still more than twice as wide. Pairing is worth more than doubling the number of runs, and costs nothing but using the same seed for every setting.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Turn every repeated run into a check
+
+Change `run_experiment` so that when a configuration has been run before on the same data, it trains again and raises an error if the predictions differ from the record. Then show that it catches a version of `train` in which the forest has lost its seed.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+def run_experiment_checked(cfg, root="runs"):
+    """Like run_experiment, but a configuration that was run before must give the same predictions again."""
+    data = snapshot(cfg.data)
+    run_id = f"{config_id(cfg)}-{data['sha256'][:6]}"
+    path = f"{root}/{run_id}/run.json"
+    if os.path.exists(path):
+        old = json.load(open(path))
+        _, pred = train(cfg)
+        if pred_hash(pred) != old["predictions"]:
+            raise RuntimeError(f"run {run_id} is not reproducible: same config and data, different predictions")
+        return old
+    return run_experiment(cfg, root)
+
+checkout(v2["sha256"], "data/digits.csv")              # back to the version the sweep used (cell 7 edited it)
+for c in sweep[:12]:
+    run_experiment_checked(c)
+print("12 repeated runs: every prediction reproduced")
+
+good_train = train
+def train(cfg):                                        # someone "simplifies" the code and drops a seed
+    df = pd.read_csv(cfg.data)
+    Xd, yd = df.drop(columns="label").values, df.label.values
+    split_seed = int(np.random.SeedSequence(cfg.seed).spawn(2)[0].generate_state(1)[0])
+    X_tr, X_te, y_tr, y_te = train_test_split(Xd, yd, test_size=cfg.test_size, stratify=yd, random_state=split_seed)
+    pred = RandomForestClassifier(n_estimators=cfg.n_trees).fit(X_tr, y_tr).predict(X_te)
+    return {"accuracy": round(100 * float((pred == y_te).mean()), 3), "n_test": len(y_te)}, pred
+try:
+    run_experiment_checked(sweep[0])
+except RuntimeError as e:
+    print("caught:", e)
+finally:
+    train = good_train
+```
+
+The run id already joins the config and the data, so "run before on the same data" is simply "the record exists". The data file is first restored to the version the sweep used, because cell 7 edited it in place. Twelve repeated runs reproduce their predictions exactly. Then `train` is replaced by a version that drops the forest's `random_state`, a typical "simplification", and the very first repeated run fails with a clear message instead of quietly writing a new record. The `finally` puts the correct `train` back whatever happens. In a real project the check costs one extra run of something already run; it catches a lost seed, a changed library and an edited file on the day they happen, not a year later.
+
+</details>
+</div>
+
+## Summary
+
+- **A run depends on five things**: the code, the config, the data, the environment and the seeds. Record all five with every run, automatically.
+- **Chance moves results.** Here a forest's accuracy moved by about a point from seed to seed, with the choice of test images mattering more than the forest's own randomness. Measure the spread before believing a smaller difference.
+- **Seed every source, with explicit generators.** `SeedSequence(seed).spawn(k)` gives each job its own stream from one number; global state lets an unrelated line change the result. `seed_everything` covers libraries you do not control.
+- **Keep settings in one typed config**, loaded from a file, changed by explicit overrides, refused when misspelt, and identified by a hash.
+- **Name data by its hash** and keep every version in a content-addressed store, with a small pointer file in git. A file edited in place is then detected and the old version restored.
+- **A tracker writes one record per run**: config, data hash, code version, environment, metrics and a hash of the predictions. Reruns then check themselves.
+- **Compare settings across seeds, paired.** Ten paired seeds showed a gain of +0.96 points (+0.63 to +1.28) that unpaired runs could have shown as a loss.
+- **Write down what you learned**, including the failures, and test early that an old run can really be repeated.

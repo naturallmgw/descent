@@ -106,7 +106,7 @@ export const T = [
 ['x1','Project: predict house prices','i','Framing the problem; a baseline first; feature engineering; model comparison; error analysis','An end-to-end regression project with a written report','house-prices-project'],
 ['x2','Project: an image classifier','a','Collecting and cleaning images; transfer learning; augmentation; reading a confusion matrix','A classifier for your own photo categories','image-classifier-project'],
 ['x3','Project: sentiment analysis','a','Classic bag-of-words versus a fine-tuned transformer; cost versus accuracy','Two sentiment models, compared honestly','sentiment-analysis-project'],
-['x4','Experiments and reproducibility','i','Seeds; config files; experiment tracking; data versioning','A tracked experiment you can rerun a year later'],
+['x4','Experiments and reproducibility','i','Seeds; config files; experiment tracking; data versioning','A tracked experiment you can rerun a year later','experiments-and-reproducibility'],
 ['x5','Deploying a model','a','Saving models; ONNX; serving with FastAPI; quick demos with Gradio or Streamlit; monitoring drift','A live web demo of your image classifier'],
 ['x6','Responsible machine learning','i','Bias and fairness metrics; privacy; model cards; when not to use machine learning','A model card for one of your projects'],
 ['x7','Reading papers and keeping up','i','How to read a paper in three passes; reproducing results; where new ideas appear','Reproduce one figure from a classic paper'],
