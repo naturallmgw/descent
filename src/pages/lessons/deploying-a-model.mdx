@@ -374,7 +374,7 @@ A good answer carries more than the digit: the confidence, the runner-up, whethe
 ```python
 # What a demo shows: one photo in, the reader's answer out. Here 12 test photos go through handle().
 show = [0, 5, 9, 14, 23, 31, 40, 52, 66, 81, 97, 130]
-fig, axes = plt.subplots(2, 6, figsize=(10, 4))
+fig, axes = plt.subplots(2, 6, figsize=(10, 4.8))
 for ax, i in zip(axes.ravel(), show):
     status, reply = handle(json.dumps({"pixels": X_test[i].round(4).tolist()}))
     r = json.loads(reply)
