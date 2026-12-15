@@ -268,7 +268,7 @@ The last three lines show the point of a typed config: mistakes are refused inst
 import os, shutil, pandas as pd
 
 os.makedirs("data", exist_ok=True)
-digits = pd.DataFrame(X.astype(int), columns=[f"p{i}" for i in range(64)]).assign(label=y)
+digits = pd.DataFrame(X.astype("int64"), columns=[f"p{i}" for i in range(64)]).assign(label=y.astype("int64"))  # int64, as read_csv gives back
 digits.iloc[:1500].to_csv("data/digits.csv", index=False)       # version 1: the images collected so far
 
 def file_hash(path):
@@ -323,7 +323,7 @@ The digits are written to `data/digits.csv` twice: first the 1,500 images collec
 - it skips the copy if that hash is already stored, so keeping a version twice costs nothing;
 - it writes a small **pointer file**, `data/digits.csv.json`, with the hash, size and number of rows. In a real project the pointer goes into git and the store goes somewhere shared; the data itself does not.
 
-After the second snapshot the pointer names version 2, but both versions are in the store, and `checkout` restores version 1 by its hash: the restored table is identical to the first 1,500 rows. The `assert` checks the hash of the restored file, so a damaged copy could never be used by mistake.
+After the second snapshot the pointer names version 2, but both versions are in the store, and `checkout` restores version 1 by its hash: the restored table is identical to the first 1,500 rows. (`equals` compares the column types as well as the values, which is why the table was built with 64-bit integers, the type `read_csv` gives back; on a system whose default integer is 32 bits, `X.astype(int)` would make the comparison say False although every number matches.) The `assert` checks the hash of the restored file, so a damaged copy could never be used by mistake.
 
 The last line shows how strict a byte hash is. The same table saved with Windows line endings (`\r\n`) reads back as an identical table, but its bytes, and so its hash, differ. For versioning this strictness is a feature: any change at all is caught, and a false alarm costs a look, while a missed change costs a wrong conclusion.
 
