@@ -1,0 +1,560 @@
+---
+layout: ../../layouts/Lesson.astro
+title: 'Reading papers and keeping up'
+module: x7
+meta: About 75 minutes · how a machine-learning paper is built; reading in three passes; turning notation into code; questions to ask of a results table; seeds, error bars and test-set reuse; reproducing a claim and writing it up; where new work appears and how to keep up without drowning
+lede: 'The field moves through papers. A new method appears as a preprint, is argued over, reproduced or quietly dropped, and only later reaches textbooks and libraries. This lesson teaches the skill that turns papers from a wall of notation into something you can use: reading efficiently, judging the evidence, and checking a claim yourself. Along the way it reproduces two famous results from scratch, in your browser.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Read in passes, then check the claim
+
+<Fig name="x7-reading" wide caption="<b>Left:</b> reading a paper in three passes, after Keshav. Each pass costs more and gives more, and after each one you decide whether the paper deserves the next. Most papers you meet only need the first. <b>Right:</b> the main result of this lesson, reproduced from scratch on a small dataset. The paper claims that the test error of a minimum-norm least-squares model rises to a peak exactly when the number of features N equals the number of training points n, and falls again beyond it. With n = 250 and n = 500 training images, the peak lands at N = n each time, as claimed."/>
+
+Three ideas carry this lesson:
+
+1. **Read in passes.** Five minutes tells you what a paper claims and whether it matters to you. Only a few papers deserve the hours a full reading takes.
+2. **A paper is an argument, not a fact.** Every claim rests on particular data, baselines, seeds and choices. Ask what the evidence actually shows, and how big the effect is compared with the noise.
+3. **The best way to understand a result is to reproduce it.** Start from the smallest experiment that could show the claim, compare the shape before the numbers, and write down honestly what held and what differed.
+
+## <span class="sec-tag">The theory</span>How papers work, and how to read them
+
+### The parts of a machine-learning paper
+
+Most papers follow the same plan, and knowing it tells you where to look:
+
+- **Title and abstract**: the claim in one paragraph. Read the abstract as the authors' best case.
+- **Introduction**: the problem, why it matters, and usually a bulleted list of **contributions**. This list is the paper's promise; the rest should keep it.
+- **Related work**: what came before, and the authors' view of how they differ. Useful for finding the papers you should have read first.
+- **Method**: the idea, usually with notation, a figure and pseudocode.
+- **Experiments**: datasets, **baselines** (what they compare against), the main results table, and **ablations** (the method with one part removed, to show which parts matter).
+- **Limitations and conclusion**: what the authors admit. Read this early.
+- **Appendix**: hyperparameters, training details, extra results. For reproduction, the appendix often matters more than the method section.
+
+### Three passes
+
+S. Keshav's short guide *How to Read a Paper* (2007) suggests reading in three passes, deciding after each whether to go on:
+
+- **First pass, 5 to 10 minutes.** Title, abstract and introduction; the section headings; the conclusion; a glance at the figures and the references. At the end you should be able to say the five Cs: its **category** (a new method? an analysis? a dataset?), its **context** (which earlier work it builds on), whether it looks **correct** (do the assumptions seem valid?), its **contributions**, and its **clarity**.
+- **Second pass, up to an hour.** Read the whole paper with care, but skip proofs. Study every figure and table: what are the axes, are there error bars, what is being compared? Note the references you have not read. At the end you can explain the main idea and its evidence to someone else.
+- **Third pass, several hours.** Re-create the work in your head, or in code: derive the equations, question every assumption, think how you would have done it. This is how you find the hidden assumptions and the weaknesses, and it is the pass to make for the papers central to your own work.
+
+Most papers you meet only need the first pass. That is not laziness; it is how researchers keep up with far more papers than anyone could read.
+
+### Turning notation into code
+
+Equations are the part that stops most readers, and the remedy is to translate them. For each symbol, write down what it is and its **shape**; then write the formula as array code on a tiny example. The lessons of this course did this throughout. The feature map used later in this lesson is a good exercise:
+
+$$
+\phi(x) = \sqrt{\tfrac{2}{N}}\,\cos(W^\top x + b), \qquad W \in \mathbb{R}^{d \times N},\; W_{ij} \sim \mathcal{N}(0, \sigma^{-2}),\; b_j \sim \mathcal{U}(0, 2\pi).
+$$
+
+Here $x$ has shape `(d,)`, $W$ has shape `(d, N)`, so $W^\top x + b$ has shape `(N,)`: one number per random feature. For a whole batch `X` of shape `(n, d)`, the same thing is `np.sqrt(2 / N) * np.cos(X @ W + b)`, shape `(n, N)`. Notation varies between papers (rows or columns for examples, $\log$ meaning natural log), so check the paper's own definitions, usually in a short "notation" paragraph.
+
+### Reading the results critically
+
+A results table answers a narrower question than the abstract suggests. Before believing a claim, ask:
+
+- **Compared with what?** Were the baselines recent, and tuned with the same care and compute as the new method? A weak baseline makes any method look good.
+- **How many runs?** A single number from a single seed says little when runs differ by as much as the claimed gain. Look for means over several seeds with standard deviations or intervals, and for how the error bars were computed.
+- **Was the test set used to choose?** If many variants were tried and the best test score reported, the score is biased upwards.
+- **What does the ablation show?** If removing the "key" component barely changes the result, the gain comes from somewhere else, often extra tuning or compute.
+- **Does the evidence match the claim?** A gain on one dataset does not show a general principle. Check the scale too: does the claim hold at the sizes you care about?
+- **Could the test data have leaked into training?** Large models trained on web data may have seen a benchmark's test questions; good papers check for this contamination.
+- **How big is the effect?** A statistically significant 0.2-point gain may not matter to you; a large gain with wide error bars may not be real.
+
+### Reproducing a result
+
+The words vary between fields, but the ideas are clear. **Reproducing** a result means getting the same result from the same data and code. **Replicating** it means getting it again with new data or a new implementation. **Robustness** asks whether it survives changes the authors did not try. All three are valuable, and the last two find the most problems.
+
+A practical order:
+
+1. **Write the claim as a test.** "Method A beats B" is vague; "on dataset D, A's test error is lower than B's by at least 1 point, averaged over 5 seeds" can be checked.
+2. **Start small.** Find the smallest experiment that could show the effect, as this lesson does with a dataset of 1,797 small images instead of 10,000 large ones. Scale up only once the small version works.
+3. **Use the authors' code if there is any**, but read it: details missing from the paper live there.
+4. **Compare the shape before the numbers.** A peak in the right place matters more than its height.
+5. **Vary what the result might depend on**: seeds, data size, a hyperparameter, one ablation.
+6. **Write a report**: the claim, your setup, every difference from the paper, what held, what did not and what you did not check. Lesson X4's experiment log is the habit that makes this possible.
+
+When a result does not reproduce, the first suspect is your own code; the second is a detail the paper left out. Only then conclude that the claim is fragile, and say exactly under what conditions it failed. Many authors answer polite questions, and a careful failed reproduction is a contribution too.
+
+### Where new work appears
+
+- **Preprints.** Most machine-learning papers appear first on **arXiv**, free and without peer review, in categories such as cs.LG (machine learning), cs.CL (language), cs.CV (vision) and stat.ML. Preprints are fast, and unreviewed: some are excellent, some are wrong, and many change before publication.
+- **Conferences.** The main venues are conferences rather than journals: NeurIPS, ICML and ICLR for machine learning in general, CVPR and ICCV for vision, ACL and EMNLP for language. Their peer review is quick and imperfect. For ICLR and some others, reviews and author replies are public on OpenReview, and reading them is an education in how experts judge a paper.
+- **Journals** such as JMLR and TMLR publish longer, more carefully reviewed work.
+- **Surveys, textbooks and tutorials** distil a whole area. When starting in an area, read a recent survey before the latest preprints.
+- **Code and model releases**, technical reports and blog posts from research groups. These can be very useful and are often not reviewed at all.
+
+### Keeping up without drowning
+
+Thousands of machine-learning papers appear every month, so nobody reads them all. What works:
+
+- **Choose a few areas** that matter to your work, and follow them closely; for everything else, wait. Ideas that last are discussed, reproduced and summarised within months.
+- **Read the classics of your area.** Much "new" work refines a handful of older papers, and knowing them makes the new ones quick to read.
+- **Keep a reading log**: for each paper, one paragraph with the claim, the evidence, your doubts, and whether you could use it. Writing it is what makes you remember the paper.
+- **Read with others.** A reading group where one person presents a paper each week spreads the work, and arguing about a paper teaches more than reading it alone.
+- **Trace headlines to papers.** News and social media report the abstract's best case. Read at least the first pass before passing a claim on.
+
+A starting list, each a paper that changed what came after: backpropagation (Rumelhart, Hinton and Williams, 1986); gradient-based learning for document recognition (LeCun and others, 1998); random forests (Breiman, 2001); AlexNet (Krizhevsky, Sutskever and Hinton, 2012); dropout (Srivastava and others, 2014); Adam (Kingma and Ba, 2015); batch normalisation (Ioffe and Szegedy, 2015); residual networks (He and others, 2016); XGBoost (Chen and Guestrin, 2016); the Transformer, *Attention Is All You Need* (Vaswani and others, 2017); BERT (Devlin and others, 2019); diffusion models (Ho, Jain and Abbeel, 2020); and GPT-3 (Brown and others, 2020). With this course behind you, the first pass of each is within reach.
+
+## <span class="sec-tag">The code</span>Reproducing two classic results
+
+The cells below take two influential papers, state their claims as tests and check them from scratch. The first is Belkin, Hsu, Ma and Mandal (2019), which showed **double descent**: test error can fall, rise to a peak, and fall again as a model grows. The second is Zhang, Bengio, Hardt, Recht and Vinyals (2017), which showed that a neural network can memorise random labels. Both papers used larger datasets; here everything uses scikit-learn's small digits dataset so it runs in your browser, and the report in cell 8 records that difference. Cells 6 and 7 then turn to reading a results table: how much a number varies between runs, and what reusing a test set does.
+
+<Run title="1. The claim, as a test">
+
+```python
+import numpy as np, matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+
+# THE PAPER: Belkin, Hsu, Ma and Mandal (2019), "Reconciling modern machine-learning practice and the
+# classical bias-variance trade-off". Its claim, as a test we can run:
+#   "As the number of random Fourier features N grows, the test error of the minimum-norm least-squares
+#    fit first falls, then rises to a peak at N = n (the number of training points, where the model can
+#    first fit the training data exactly), then falls again, below the earlier minimum."
+# The paper used 10,000 MNIST digits. scikit-learn ships a small digits set (1,797 images of 8x8 pixels),
+# so this is a reproduction at a smaller scale, and the report in cell 8 will say so.
+X, y = load_digits(return_X_y=True)
+X = X / 16                                   # pixels 0..16 -> 0..1
+Y = np.eye(10)[y]                            # one-hot targets: squared loss on 10 outputs, as in the paper
+split = np.random.default_rng(0).permutation(len(X))
+n = 500
+tr, te = split[:n], split[n:]
+print(f"{len(X)} images, {X.shape[1]} pixels each | training on n = {n}, testing on {len(te)}")
+
+def random_features(N, seed, sigma=5.0):
+    """Random Fourier features: phi(x) = sqrt(2/N) cos(x.w + b), w ~ Normal(0, 1/sigma^2), b ~ Uniform(0, 2 pi)."""
+    r = np.random.default_rng(seed)
+    W = r.normal(0, 1 / sigma, (X.shape[1], N))
+    b = r.uniform(0, 2 * np.pi, N)
+    return lambda Z: np.sqrt(2 / N) * np.cos(Z @ W + b)
+
+def fit_min_norm(F, T):
+    """Least squares; when many weights fit the data exactly, the one with the smallest norm (the pseudo-inverse)."""
+    return np.linalg.lstsq(F, T, rcond=None)[0]
+
+def evaluate(N, seed=0, rows=tr, ridge=0.0):
+    phi = random_features(N, seed)
+    F, Ft = phi(X[rows]), phi(X[te])
+    if ridge == 0:
+        w = fit_min_norm(F, Y[rows])
+    else:   # ridge in its dual form: an n-by-n solve, cheap even when N is large
+        w = F.T @ np.linalg.solve(F @ F.T + ridge * np.eye(len(rows)), Y[rows])
+    P, Pt = F @ w, Ft @ w
+    return {"N": N,
+            "train loss": ((P - Y[rows]) ** 2).sum(1).mean(),
+            "test loss": ((Pt - Y[te]) ** 2).sum(1).mean(),
+            "test error": (Pt.argmax(1) != y[te]).mean(),
+            "norm": np.linalg.norm(w)}
+
+for N in [100, 2000]:
+    r = evaluate(N)
+    print(f"N = {N:>4}: train loss {r['train loss']:.3f} | test loss {r['test loss']:.3f} | "
+          f"test error {r['test error']:.1%} | weight norm {r['norm']:.0f}")
+```
+
+</Run>
+
+The first step of any reproduction is to write the claim as something a program can check. The comment at the top of the cell does that for Belkin and others (2019). Their experiment used **random Fourier features**: each image is passed through $N$ random cosine waves (the formula in the theory section), and a linear model is fitted on top. With $N$ features and $n$ training images, three regimes appear. With $N < n$ there are fewer weights than training points and the fit cannot be exact. At $N = n$ there is exactly one set of weights that fits every training point. With $N > n$ there are infinitely many, and the paper picks the one with the **smallest norm**, which is what `np.linalg.lstsq` returns.
+
+The data is scikit-learn's digits set, which ships with the library: 1,797 handwritten digits of 8×8 pixels. Following the paper, the targets are one-hot vectors and the loss is squared error, so the model predicts 10 numbers per image and the largest one is its answer. We train on $n = 500$ images and keep the other 1,297 for testing.
+
+The two fits already show the surprise. With $N = 2000$ features the model fits the training set **exactly** (training loss 0) and still has a lower test error (2.3%) than the model with 100 features (4.6%), which cannot fit the training set. Classical advice says a model that interpolates noisy training data should generalise badly. The next cell shows the whole curve.
+
+<Run title="2. The double-descent curve">
+
+```python
+import pandas as pd
+grid = [20, 50, 100, 200, 300, 400, 450, 480, 500, 520, 550, 600, 700, 800, 1000, 1500, 2000, 3000, 4000]
+curve = pd.DataFrame([evaluate(N) for N in grid]).set_index("N")
+print(curve.loc[[50, 200, 400, 480, 520, 600, 1000, 4000]].round(3).to_string())
+best_small = curve.loc[curve.index < n, "test error"].min()
+print(f"\nbest test error with N < n: {best_small:.1%} | at N = 4000: {curve.loc[4000, 'test error']:.1%}")
+print("peak of the test loss at N =", curve["test loss"].idxmax())
+
+fig, ax = plt.subplots(1, 3, figsize=(13, 3.6))
+for a, col, title in zip(ax, ["test loss", "test error", "norm"],
+                         ["test loss (squared, log scale; dashed: N = n)", "test error (share misread)", "norm of the weights (log scale)"]):
+    a.plot(curve.index, curve[col], "o-", ms=3.5)
+    a.axvline(n, color="grey", ls="--", lw=1); a.set_xscale("log"); a.set_title(title, fontsize=10)
+    a.set_xlabel("number of random features N")
+ax[0].set_yscale("log"); ax[2].set_yscale("log"); ax[1].set_ylim(0, 1)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+The cell fits the model for 19 values of $N$ from 20 to 4,000 and plots three things against $N$ on a log scale.
+
+The **test loss** first falls as features are added, then rises sharply as $N$ approaches $n = 500$, peaks there, and falls again. Beyond the peak it keeps falling, and at $N = 4000$ the test error (2.5%) is lower than the best the model reached with fewer features than training points (3.5%). This is the **double descent** curve: the classical U-shaped curve of lesson L6 on the left, a second descent on the right, and between them the **interpolation threshold**, where the model can first fit the training data exactly.
+
+The third panel shows why. At $N = n$ there is only one set of weights that fits all 500 training points, and to pass exactly through every point, including the odd ones, those weights must be enormous. A model with huge weights swings wildly between the training points, so its test predictions are poor. With more features there are many exact fits, the minimum-norm one is small and smooth, and it generalises well. The paper shows the same peak in the norm.
+
+The exact height of the peak depends on tiny numerical details and differs between computers. Its **position** is the claim, and it is at $N = 500$.
+
+<Run title="3. Is it luck? Seeds, and a second training size">
+
+```python
+# A single curve can be luck. Repeat with five different draws of the random features, and with half the
+# training data: if the claim is right, the peak moves with n.
+small_grid = [50, 100, 200, 250, 300, 400, 500, 600, 800, 1000, 2000]
+runs = []
+for size in [250, 500]:
+    for seed in range(5):
+        for N in small_grid:
+            runs.append({"n": size, "seed": seed, **evaluate(N, seed, rows=tr[:size])})
+runs = pd.DataFrame(runs)
+peaks = runs.loc[runs.groupby(["n", "seed"])["test loss"].idxmax(), ["n", "seed", "N"]]
+print("where the test loss peaks, for each draw:")
+print(peaks.pivot(index="seed", columns="n", values="N").to_string())
+summary = runs.groupby(["n", "N"])["test error"].agg(["mean", "min", "max"]).round(3)
+print("\ntest error over the 5 draws, n = 500:")
+print(summary.loc[500].T.to_string())
+
+fig, ax = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True)
+for a, size in zip(ax, [250, 500]):
+    s = summary.loc[size]
+    a.fill_between(s.index, s["min"], s["max"], alpha=0.25)
+    a.plot(s.index, s["mean"], "o-", ms=3.5)
+    a.axvline(size, color="grey", ls="--", lw=1)
+    a.set_xscale("log"); a.set_ylim(0, 1); a.set_xlabel("N"); a.set_title(f"n = {size}: mean and range of 5 draws", fontsize=10)
+ax[0].set_ylabel("test error")
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+A single curve could be a fluke of one draw of random features. The cell repeats the sweep with five different seeds, and with two training sizes, $n = 250$ and $n = 500$. If the paper is right, the peak should follow $n$, not stay at some fixed number of features.
+
+It does: in all ten runs the test loss peaks at exactly $N = n$. The band in the plot shows the range over the five draws. Away from the peak the draws differ by a few points of test error at most; near it they all go wrong together. The table gives the numbers for $n = 500$.
+
+This is what a careful reproduction adds. The paper's figure shows one dataset and one training size. Checking that the effect **moves when it should** (with $n$) is stronger evidence than matching any single number.
+
+<Run title="4. An ablation: what does the peak depend on?">
+
+```python
+# An ablation: change one thing the result might depend on. Here: add a ridge penalty instead of the
+# minimum-norm fit. Later work (Nakkiran and others) argued that well-tuned regularisation removes the peak.
+abl = []
+for lam in [0.0, 1e-3, 1e-2, 1e-1]:
+    for N in small_grid:
+        abl.append({"ridge": lam, **evaluate(N, 0, ridge=lam)})
+abl = pd.DataFrame(abl)
+table = abl.pivot(index="N", columns="ridge", values="test error")
+print("test error by ridge penalty (columns) and number of features (rows):")
+print(table.round(3).to_string())
+print("\nworst test error over N, for each penalty:", table.max().round(3).to_dict())
+
+fig, a = plt.subplots(figsize=(6.5, 3.6))
+for lam in table.columns:
+    a.plot(table.index, table[lam], "o-", ms=3.5, label="minimum norm" if lam == 0 else f"ridge {lam:g}")
+a.axvline(n, color="grey", ls="--", lw=1); a.set_xscale("log"); a.set_ylim(0, 0.9)
+a.set_xlabel("N"); a.set_ylabel("test error"); a.legend(fontsize=9); a.set_title("Regularisation removes the peak", fontsize=10)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+An **ablation** changes one ingredient to see whether the result depends on it. The suspect here is the minimum-norm fit, which uses no regularisation at all. The cell replaces it by ridge regression (lesson L3) with three penalties, using the dual form $w = \Phi^\top(\Phi\Phi^\top + \lambda I)^{-1} Y$, which needs only an $n \times n$ solve however many features there are.
+
+Even the smallest penalty, 0.001, removes the peak completely: at $N = n$ the test error falls from the large peak value to about 2%. A small penalty stops the weights from growing huge, so the model never needs to swing wildly. Later work (Nakkiran and others, 2020) showed this more generally: a well-tuned penalty can remove double descent in such models.
+
+So the claim needs its fine print. Double descent is real, and it explains why huge models that fit their training data can still generalise. But the dramatic peak belongs to unregularised fits at the threshold, and in practice regularisation, early stopping and tuning mostly hide it. Reading a famous figure without this context gives the wrong lesson.
+
+<Run title="5. A second classic: networks can memorise random labels">
+
+```python
+# A second classic: Zhang, Bengio, Hardt, Recht and Vinyals (2017), "Understanding deep learning requires
+# rethinking generalization". Claim: a neural network big enough to fit real labels can also fit labels
+# that have been shuffled at random, reaching zero training error, while its test accuracy is then chance.
+import warnings
+from sklearn.neural_network import MLPClassifier
+warnings.filterwarnings("ignore")              # it is told to run to 300 epochs; convergence warnings are expected
+shuffled = np.random.default_rng(1).permutation(y[tr])
+print(f"shuffled labels that happen to be right: {np.mean(shuffled == y[tr]):.1%}")
+nets = {}
+for name, labels in [("true labels", y[tr]), ("shuffled labels", shuffled)]:
+    net = MLPClassifier(hidden_layer_sizes=(256,), alpha=0, learning_rate_init=0.003, batch_size=50,
+                        max_iter=300, tol=0, n_iter_no_change=10**6, random_state=0).fit(X[tr], labels)
+    nets[name] = net
+    print(f"{name:>16}: training accuracy {net.score(X[tr], labels):.1%} | "
+          f"test accuracy {net.score(X[te], y[te]):.1%} | epochs to reach training loss 0.1: "
+          f"{next(i for i, l in enumerate(net.loss_curve_) if l < 0.1) + 1}")
+
+fig, a = plt.subplots(figsize=(6.5, 3.4))
+for name, net in nets.items():
+    a.plot(net.loss_curve_, label=name)
+a.set_yscale("log"); a.set_xlabel("epoch"); a.set_ylabel("training loss"); a.legend()
+a.set_title("The same network memorises random labels, only more slowly", fontsize=10)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Zhang and others (2017) asked why large neural networks generalise, and ran a simple experiment: take real images, **shuffle the labels** at random so that they carry no information, and train the same network. If good generalisation came from the network being unable to memorise, it should fail to fit these labels.
+
+It does not fail. The cell trains a network with one hidden layer of 256 units (lesson D2) on the 500 training images twice. With the true labels it reaches 100% training accuracy and 96.7% test accuracy. With shuffled labels (only 10.4% of them right, by chance) it **also** reaches 100% training accuracy; its test accuracy, 13%, is close to the 10% of guessing, as it must be. Fitting random labels just takes longer: the loss falls below 0.1 after about 12 epochs with true labels and about 137 with shuffled ones.
+
+The conclusion of the paper is what made it famous: the same network, with the same training, can either generalise or memorise, so its size alone cannot explain why it generalises. Something about real data and the training procedure decides which happens. This is the same puzzle that double descent addresses from another side, and why both papers are worth reading together.
+
+<Run title="6. Reading a results table: how much does one number vary?">
+
+```python
+# Reading a results table. A paper reports "ours: 96.6%, baseline: 96.1%". Is half a point real?
+# Here "ours" and "baseline" would be the SAME model: ridge regression on 1,000 random features, trained on
+# 300 images. Only the seed changes, and with it the train/test split and the random features, as happens
+# between any two runs of an experiment.
+from sklearn.linear_model import RidgeClassifier
+def run(seed, n_train=300, N=1000):
+    rows = np.random.default_rng(seed).permutation(len(X))
+    fit_rows, test_rows = rows[:n_train], rows[n_train:]
+    phi = random_features(N, seed)
+    clf = RidgeClassifier(alpha=1e-2).fit(phi(X[fit_rows]), y[fit_rows])
+    return clf.score(phi(X[test_rows]), y[test_rows])
+acc = np.array([run(s) for s in range(20)])
+print(f"20 runs of one model: mean {acc.mean():.1%}, sd {acc.std(ddof=1):.2%}, range {acc.min():.1%} to {acc.max():.1%}")
+gaps = np.abs(acc[:10] - acc[10:])
+print(f"pairs of identical runs whose results differ by 0.5 points or more: {np.mean(gaps >= 0.005):.0%} of 10 pairs")
+se = acc.std(ddof=1) / np.sqrt(len(acc))
+print(f"the mean of 20 runs is known to about +/- {1.96 * se:.2%} (95% interval)")
+
+fig, a = plt.subplots(figsize=(6.5, 2.8))
+a.plot(acc * 100, np.zeros_like(acc), "o", alpha=0.6, ms=8)
+a.errorbar(acc.mean() * 100, 0.6, xerr=1.96 * se * 100, fmt="s", color="tab:orange", capsize=4, label="mean of 20, with 95% interval")
+a.set_yticks([]); a.set_ylim(-0.6, 1.2); a.set_xlabel("test accuracy (%)"); a.legend(fontsize=9, loc="upper left")
+a.set_title("One model, 20 runs: the spread a single number hides", fontsize=10)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Imagine a paper reports "ours: 96.6%, baseline: 96.1%". Is the half point real? The cell runs **one** model 20 times. The only thing that changes is the seed, which controls the train/test split and the random features, exactly the kind of variation between any two runs of an experiment.
+
+The accuracy ranges over about 2.6 points, from 94.7% to 97.3%, with a standard deviation of 0.74 points. In 4 of 10 pairs of identical runs, the results differ by half a point or more. A half-point gain reported from one run each is therefore no evidence at all here.
+
+With 20 runs, the mean is known to about ±0.3 points. That is why good papers report means over several seeds with error bars, and say what the error bars mean (standard deviation of the runs, or an interval for the mean). When you read a table, look for those first. Exercise 3 shows the next step: when two methods are run on the same splits, compare them **pair by pair**, which removes much of the noise.
+
+<Run title="7. Test-set reuse: the best of many is biased">
+
+```python
+# Test-set reuse. Try 40 "ideas" (here: 40 draws of random features, all equally good by construction) on ONE
+# fixed split, pick the one with the best test score, and report that score. Then check the winner on fresh data.
+# A small setup (300 training images, 300 features, a test set of 300) makes the effect easy to see.
+dev, fresh = te[:300], te[300:]
+def score(seed, test_rows, N=300):
+    phi = random_features(N, seed)
+    clf = RidgeClassifier(alpha=1e-2).fit(phi(X[tr[:300]]), y[tr[:300]])
+    return clf.score(phi(X[test_rows]), y[test_rows])
+scores = np.array([score(s, dev) for s in range(100, 140)])
+best = scores.argmax()
+fresh_scores = np.array([score(s, fresh) for s in range(100, 140)])
+print(f"40 ideas on the same test set: mean {scores.mean():.1%}, best {scores.max():.1%}")
+print(f"on fresh data, the winner scores {fresh_scores[best]:.1%}; the 40 ideas average {fresh_scores.mean():.1%}")
+print(f"the winner's lead over the average: {scores.max() - scores.mean():+.1%} on the reused test set, "
+      f"{fresh_scores[best] - fresh_scores.mean():+.1%} on fresh data")
+
+fig, a = plt.subplots(figsize=(6.5, 3.2))
+a.hist(scores * 100, bins=12, color="tab:blue", alpha=0.7)
+a.axvline(scores.max() * 100, color="tab:orange", lw=2, label="reported: the best of 40")
+a.set_xlabel("accuracy on the reused test set (%)"); a.set_ylabel("ideas"); a.legend(fontsize=9)
+plt.tight_layout(); plt.show()
+```
+
+</Run>
+
+Benchmarks are reused: many papers, and many variants within each paper, are scored on the same test set. The cell imitates that. It tries 40 "ideas" that are in fact equally good, 40 draws of random features with everything else the same, scores each on one test set of 300 images, and reports the best, as a leaderboard would.
+
+The best scores 97.0%, 1.1 points above the average idea. On 997 fresh images the winner scores 96.2%, while the 40 ideas average 96.1%: its lead has almost vanished. Nothing about the winner was better; it was simply the luckiest on that particular test set. This is the **winner's curse**, and it is why a test set used for choosing is no longer a fair test (lesson L6's rule for validation sets, applied to a whole research field).
+
+Large shared benchmarks have held up better than this toy suggests. When Recht and others (2019) collected a fresh test set for ImageNet, every model scored lower, but the order of the models barely changed, and they traced most of the drop to small differences in the new images rather than to reuse. The risk is greatest where test sets are small and many variants are tried, which is exactly the situation of most individual projects.
+
+<Run title="8. Writing the reproduction report">
+
+```python
+# The reproduction report: the claim, what we did differently, what held and what did not. Numbers come
+# from the cells above, so rerunning the notebook rewrites the report.
+peak_ok = all(peaks[peaks.n == s].N.eq(s).all() for s in [250, 500])
+report = f"""# Reproduction: double descent with random Fourier features (Belkin et al., 2019)
+
+**Claim tested.** Test error of the minimum-norm least-squares fit peaks where the number of features N
+equals the number of training points n, and falls again for larger N, below the best error with N < n.
+
+**Setup, and differences from the paper.**
+- Data: scikit-learn digits (8x8 pixels), n = 250 and 500, not 10,000 MNIST images (28x28).
+- Model: random Fourier features with bandwidth 5 (not tuned), squared loss on one-hot targets, minimum-norm fit.
+- 5 draws of the random features for each n; one train/test split.
+
+**Results.**
+- Peak of the test loss at N = n in {"every" if peak_ok else "not every"} draw, for both n = 250 and n = 500.
+- Test error, n = 500: best with N < n {best_small:.1%}; at N = n {summary.loc[(500, 500), 'mean']:.1%} (mean of 5 draws); at N = 2000 {summary.loc[(500, 2000), 'mean']:.1%}.
+- Weight norm peaks at N = n as well, as the paper reports.
+- Ablation: with a ridge penalty of 0.01 the test error at N = n is {table.loc[500, 0.01]:.1%}; the peak is gone.
+
+**Verdict.** The qualitative claim reproduces at this scale. Not checked: other datasets, other kernels,
+the paper's neural-network and decision-tree experiments.
+"""
+print(report)
+```
+
+</Run>
+
+A reproduction is only useful if someone can read what was done. The cell writes a short report from the numbers the earlier cells computed, so rerunning the notebook rewrites it. It follows the order from the theory section: the claim as a test, the setup with **every difference from the paper**, the results, and the verdict with what was **not** checked.
+
+The differences section matters most. This reproduction used a much smaller dataset with much smaller images, one untuned bandwidth and one split. A reader can then judge for themselves how far the agreement goes. Here it is the qualitative claim, the peak at $N = n$ and the second descent, that reproduces; nothing here says whether the paper's exact numbers would.
+
+The project for this module is to do the same for a figure of your choice from a classic paper: state the claim as a test, reproduce it at the smallest scale that can show it, vary one thing, and write the report.
+## <span class="sec-tag">The code</span>Tools for keeping up, on your own computer
+
+These need an internet connection, so they are for your own computer rather than this page.
+
+**Listing new preprints.** arXiv has a free public API that returns an Atom feed. This lists the newest papers in a category, using only the standard library. Keep requests infrequent: the API asks for a pause of a few seconds between calls.
+
+```python
+import urllib.request, urllib.parse, xml.etree.ElementTree as ET
+
+def newest(category="cs.LG", n=10, words=None):
+    query = f"cat:{category}" + (f" AND abs:{words}" if words else "")
+    url = "http://export.arxiv.org/api/query?" + urllib.parse.urlencode(
+        {"search_query": query, "sortBy": "submittedDate", "sortOrder": "descending", "max_results": n})
+    feed = ET.fromstring(urllib.request.urlopen(url, timeout=30).read())
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    for entry in feed.findall("a:entry", ns):
+        title = " ".join(entry.find("a:title", ns).text.split())
+        date = entry.find("a:published", ns).text[:10]
+        link = entry.find("a:id", ns).text
+        print(f"{date}  {title}\n            {link}")
+
+newest("cs.LG", 10, words="double descent")
+```
+
+A weekly run of something like this, filtered to the few topics you follow, is a reasonable way to keep up. Reading titles is the zeroth pass; open only what passes it.
+
+**A reading log.** Keep one file per paper, or one row per paper in a spreadsheet, and fill it in during the first pass. A template:
+
+```markdown
+# <title> (<first author>, <year>)
+- Category and context: what kind of paper; which work it builds on
+- Claim, as a test: <dataset>, <metric>, <compared with>, <by how much>
+- Evidence: seeds and error bars? baselines tuned? ablations? test set reused?
+- Doubts:
+- Could I use it? For what?
+- Pass reached: 1 / 2 / 3     Reproduced: no / small-scale / yes
+```
+
+Writing the claim as a test in the log is the habit that matters: it forces you to find out what the paper actually shows.
+
+**When the authors released code**, reproduce from it in a fresh environment (lesson X4): pin the versions they used, run their smallest configuration first, and compare against their reported numbers before changing anything.
+
+## Quiz
+
+<div class="quiz" data-q="reading"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>The rest of Zhang and others' figure
+
+The paper also trained on images whose pixels were shuffled in one fixed order, and on pure noise images. Try both, alongside true and shuffled labels. Which are fitted, and which are fitted fastest?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex1: the other columns of Zhang et al.'s figure
+perm = np.random.default_rng(2).permutation(X.shape[1])          # one fixed reordering of the 64 pixels
+variants = {
+    "true labels": (X[tr], X[te], y[tr]),
+    "shuffled pixels": (X[tr][:, perm], X[te][:, perm], y[tr]),   # same shuffle for every image
+    "random pixels": (np.random.default_rng(3).random(X[tr].shape), None, y[tr]),
+    "shuffled labels": (X[tr], X[te], shuffled),
+}
+for name, (A, B, labels) in variants.items():
+    net = MLPClassifier(hidden_layer_sizes=(256,), alpha=0, learning_rate_init=0.003, batch_size=50,
+                        max_iter=300, tol=0, n_iter_no_change=10**6, random_state=0).fit(A, labels)
+    epochs = next((i + 1 for i, l in enumerate(net.loss_curve_) if l < 0.1), None)
+    test = f"{net.score(B, y[te]):.1%}" if B is not None else "  -  "
+    print(f"{name:>16}: train {net.score(A, labels):.1%} | test {test} | epochs to loss 0.1: {epochs}")
+```
+
+All four reach 100% training accuracy. With the pixels shuffled in one fixed order, the network learns as quickly as with real images and generalises just as well: a fully connected network does not know which pixels are neighbours, so a fixed reordering changes nothing for it (a convolutional network, lesson D7, would suffer). Random-pixel images are memorised faster than shuffled labels, perhaps because noise images are all far apart and easy to separate, while real images with wrong labels put similar pictures in different classes. Whether the same order holds in the paper's larger experiments is something to check in its figure, not to assume: the exact pattern depends on the model and the data.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Does the peak depend on the bandwidth?
+
+The bandwidth $\sigma = 5$ was picked without tuning. Repeat the sweep with $\sigma = 2$ and $\sigma = 10$. Does the peak stay at $N = n$?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex2: does the peak stay at N = n when the bandwidth changes?
+def evaluate_sigma(N, sigma, seed=0):
+    r = np.random.default_rng(seed)
+    W = r.normal(0, 1 / sigma, (X.shape[1], N)); b = r.uniform(0, 2 * np.pi, N)
+    phi = lambda Z: np.sqrt(2 / N) * np.cos(Z @ W + b)
+    w = np.linalg.lstsq(phi(X[tr]), Y[tr], rcond=None)[0]
+    return (phi(X[te]) @ w).argmax(1) != y[te]
+for sigma in [2, 5, 10]:
+    errs = {N: evaluate_sigma(N, sigma).mean() for N in [100, 200, 400, 500, 600, 1000, 2000]}
+    print(f"sigma {sigma:>2}: peak at N = {max(errs, key=errs.get)} | "
+          + " ".join(f"{N}: {e:.1%}" for N, e in errs.items()))
+```
+
+For all three bandwidths the peak is at $N = 500$, and the test error is low both well below and well above it. The bandwidth changes how good the model is away from the peak, but not where the peak is. That is what the theory predicts: the peak comes from the number of equations meeting the number of unknowns, not from the particular features. Changing an ingredient and finding the claim still holds is how a reproduction becomes evidence of robustness.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Compare two models properly
+
+Is ridge on 1,000 random features really better than on 300? Run both on the same 10 splits, compute the paired differences, and give a 95% interval for the gain. Compare with a test that ignores the pairing.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Ex3: is a 1,000-feature model really better than a 300-feature one? Paired runs over 10 seeds.
+from scipy import stats
+def both(seed):
+    rows = np.random.default_rng(seed).permutation(len(X))
+    fit_rows, test_rows = rows[:300], rows[300:]
+    out = []
+    for N in [300, 1000]:
+        phi = random_features(N, seed)
+        out.append(RidgeClassifier(alpha=1e-2).fit(phi(X[fit_rows]), y[fit_rows]).score(phi(X[test_rows]), y[test_rows]))
+    return out
+res = np.array([both(s) for s in range(10)])
+diff = res[:, 1] - res[:, 0]
+print(f"N = 300: {res[:, 0].mean():.1%} (sd {res[:, 0].std(ddof=1):.2%}) | N = 1000: {res[:, 1].mean():.1%} (sd {res[:, 1].std(ddof=1):.2%})")
+print(f"paired difference: mean {diff.mean():+.2%}, sd {diff.std(ddof=1):.2%}; 1000 ahead in {np.sum(diff > 0)} of 10 runs")
+lo, hi = stats.t.interval(0.95, len(diff) - 1, loc=diff.mean(), scale=diff.std(ddof=1) / np.sqrt(len(diff)))
+print(f"95% interval for the difference: {lo:+.2%} to {hi:+.2%}")
+t_unpaired = stats.ttest_ind(res[:, 1], res[:, 0]).pvalue
+print(f"p-value if the pairing is ignored: {t_unpaired:.3f} | paired: {stats.ttest_rel(res[:, 1], res[:, 0]).pvalue:.4f}")
+```
+
+The two means differ by under a point, about the size of the run-to-run spread, so the two lists of accuracies overlap. But in every one of the 10 runs the 1,000-feature model wins on the same split, and the interval for the paired difference lies clearly above zero. Pairing works because much of the noise (an easy or hard test split) affects both models alike and cancels in the difference, so the paired test gives a much smaller p-value than the unpaired one. When a paper compares methods, look for this: the same seeds and splits for every method, and differences reported with intervals.
+
+</details>
+</div>
+
+## Summary
+
+- **Read in three passes**: five to ten minutes for the claim and the five Cs, up to an hour for the argument and its figures, hours only for papers central to your work.
+- **Translate notation** into shapes and array code on a tiny example.
+- **Question the table**: the baselines, the number of runs and error bars, whether the test set was used for choosing, what the ablation shows, and how big the effect is.
+- **One number hides a spread.** Identical runs of one model differed by up to 2.6 points; with test-set reuse, the best of 40 equal ideas looked 1.1 points better and was not.
+- **Reproduce at the smallest scale that can show the claim.** Double descent reproduced on 500 digits: the peak sat at $N = n$ for every seed and both training sizes, and a small ridge penalty removed it. A network fitted shuffled labels perfectly and learned nothing.
+- **Write the report**: the claim, every difference from the paper, what held and what you did not check.
+- **Keep up selectively**: a few areas, the classics, a reading log and a reading group, and the paper behind every headline.
