@@ -195,7 +195,7 @@ print("each column sums to", J_exact.sum(axis=0).round(12))
 
 </Run>
 
-The columns sum to zero because softmax outputs always add to 1: raising one input can only move probability around, not create it. You will use this Jacobian in L5 when you differentiate the cross-entropy loss.
+The columns sum to zero because softmax outputs always add to 1: raising one input can only move probability around, not create it. You will use this Jacobian in L4 when you differentiate the cross-entropy loss.
 
 <Run title="6. Hessians: a bowl and a saddle">
 

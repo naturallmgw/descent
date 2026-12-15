@@ -87,11 +87,14 @@ $$('pre.astro-code').forEach((pre) => {
 $$('.quiz[data-q]').forEach((el) => {
   const qs = QUIZ[el.dataset.q]; if (!qs) return;
   let right = 0, answered = 0;
-  el.innerHTML = qs.map((q, i) => `<div class="qq" data-i="${i}"><p class="q"><span class="qn">Q${i + 1}</span>${esc(q[0])}</p><div class="opts">${q[1].map((o, j) => `<button type="button" data-j="${j}">${esc(o)}</button>`).join('')}</div><p class="fb" aria-live="polite"></p></div>`).join('') + '<p class="qscore" aria-live="polite"></p>';
+  // Show the options in a fixed but scrambled order, so the right answer is not always in the same place.
+  const hash = (t) => { let h = 2166136261; for (let k = 0; k < t.length; k++) h = Math.imul(h ^ t.charCodeAt(k), 16777619); return h >>> 0; };
+  const order = (q) => q[1].map((o, j) => [hash(q[0] + '|' + o), j]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  el.innerHTML = qs.map((q, i) => `<div class="qq" data-i="${i}"><p class="q"><span class="qn">Q${i + 1}</span>${esc(q[0])}</p><div class="opts">${order(q).map((j) => `<button type="button" data-j="${j}">${esc(q[1][j])}</button>`).join('')}</div><p class="fb" aria-live="polite"></p></div>`).join('') + '<p class="qscore" aria-live="polite"></p>';
   el.addEventListener('click', (e) => {
     const b = e.target.closest('.opts button'); if (!b || b.disabled) return;
     const box = b.closest('.qq'), q = qs[+box.dataset.i], j = +b.dataset.j;
-    $$('button', box).forEach((x, k) => { x.disabled = true; if (k === q[2]) x.classList.add('right'); });
+    $$('button', box).forEach((x) => { x.disabled = true; if (+x.dataset.j === q[2]) x.classList.add('right'); });
     if (j !== q[2]) b.classList.add('wrong'); else right++;
     answered++;
     $('.fb', box).innerHTML = `<b>${j === q[2] ? 'Right.' : 'Not quite.'}</b> ${esc(q[3])}`;

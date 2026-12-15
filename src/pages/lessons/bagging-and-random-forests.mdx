@@ -14,7 +14,7 @@ import Fig from '../../components/Fig.astro';
 
 <Fig name="l11-bagging" wide caption="<b>Bagging on 80 noisy points from a sine curve.</b> Left: four fully grown regression trees, each fitted to a bootstrap sample (80 points drawn with replacement). Each one chases the noise, and each in a different way. Right: the average of 200 such trees. The individual wiggles mostly cancel, and what remains follows the true curve (dashed) far better than any single tree." />
 
-Each tree has low bias, because it is deep enough to follow any shape, but high variance, because it follows the noise too. Averaging keeps the low bias and cuts the variance. You saw the bias–variance trade-off in L5; bagging is a way to lower variance without paying for it in bias.
+Each tree has low bias, because it is deep enough to follow any shape, but high variance, because it follows the noise too. Averaging keeps the low bias and cuts the variance. You saw the bias–variance trade-off in L6; bagging is a way to lower variance without paying for it in bias.
 
 ## <span class="sec-tag">The theory</span>Why averaging works, and when it stops working
 
@@ -183,7 +183,7 @@ for k in np.argsort(-perm.importances_mean):
 
 </Run>
 
-Accuracy alone says little when only 17% default: the forest's 0.848 is barely above the 0.830 you'd get by always predicting "no default". The AUC (L4) is the better summary of how well the forest ranks risky applicants above safe ones.
+Accuracy alone says little when only 17% default: the forest's 0.848 is barely above the 0.830 you'd get by always predicting "no default". The AUC (L5) is the better summary of how well the forest ranks risky applicants above safe ones.
 
 Now compare the two importance columns. Impurity importance gives the meaningless `customer_id` a sizeable share, ahead of late payments, because a column with 3,000 distinct values offers endless thresholds for deep trees to overfit the training data with. Permutation importance, measured on held-out data, gives it nothing: shuffling it doesn't hurt. Debt and income, which together set the debt-to-income ratio, matter most, then late payments. Trust permutation importance for questions about what the model relies on.
 

@@ -87,7 +87,7 @@ Python's operators and built-in functions are calls to specially named methods. 
 | `3 * x` when `int` does not know `x` | `x.__rmul__(3)` | the reflected operation |
 | `bool(x)`, `if x:` | `x.__bool__()`, else `x.__len__()` | truth |
 | `x(...)` | `x.__call__(...)` | objects that act like functions |
-| `with x:` | `x.__enter__()`, `x.__exit__(...)` | context managers (lesson P9) |
+| `with x:` | `x.__enter__()`, `x.__exit__(...)` | context managers (lesson P12) |
 
 A binary operator such as `a + b` first tries `a.__add__(b)`. If that method is missing or returns the special value `NotImplemented`, Python tries `b.__radd__(a)`, and only if both fail does it raise `TypeError`. Returning `NotImplemented` for types you do not handle, rather than raising, is what gives the other operand its chance.
 

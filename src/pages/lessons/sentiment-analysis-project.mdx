@@ -37,7 +37,7 @@ A model needs numbers, so text is first cut into **tokens**, here words and punc
 
 The **bag of words** gives every word in the vocabulary one column and counts how often the review uses it. Two refinements help:
 
-- **TF-IDF** (lesson L9) divides each count by how common the word is across all reviews, so "the" and "is" count for little and rarer, telling words count for more.
+- **TF-IDF** (lesson L7) divides each count by how common the word is across all reviews, so "the" and "is" count for little and rarer, telling words count for more.
 - **n-grams** add columns for runs of words. With pairs (bigrams), "not sturdy" becomes a column of its own, so a model can learn that it is negative even though "sturdy" alone is positive.
 
 A linear model on these columns, logistic regression or naive Bayes, learns one weight per word or pair. It trains in a fraction of a second, its weights can be read directly, and with a few thousand labels it is often within a few points of far larger models.

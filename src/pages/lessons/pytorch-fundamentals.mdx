@@ -37,7 +37,7 @@ An `nn.Module` is an object that holds parameters and defines `forward`. Modules
 
 ### 4. Datasets and data loaders
 
-A `Dataset` answers two questions: how many examples are there (`__len__`), and what is example $i$ (`__getitem__`)? A `DataLoader` wraps it, shuffles the order each epoch, and stacks examples into **mini-batches**. Training on mini-batches of 32 to 512 examples, rather than one or all, is the usual compromise: each step is cheap, the gradient is a decent estimate of the full one, and the noise between batches even helps escape poor regions (M9).
+A `Dataset` answers two questions: how many examples are there (`__len__`), and what is example $i$ (`__getitem__`)? A `DataLoader` wraps it, shuffles the order each epoch, and stacks examples into **mini-batches**. Training on mini-batches of 32 to 512 examples, rather than one or all, is the usual compromise: each step is cheap, the gradient is a decent estimate of the full one, and the noise between batches even helps escape poor regions (M6).
 
 ### 5. The training loop
 

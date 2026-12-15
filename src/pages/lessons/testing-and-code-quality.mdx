@@ -3,7 +3,7 @@ layout: ../../layouts/Lesson.astro
 title: Testing and code quality
 module: p13
 meta: About 70 minutes · Tests, types, linters, the debugger and logs · 8 runnable cells · 5-question quiz · 3 exercises
-lede: 'Code that runs is not the same as code that is right, and ML code is especially good at being quietly wrong: a softmax that turns into nan, a variance divided by the wrong count, a split that leaks test rows into training. This lesson is about catching those bugs early and cheaply: writing tests with pytest, checking types with mypy, linting with ruff, stepping through code with pdb and recording what a program did with logging. It ends with a full test suite for the statistics library from lesson P9, measured with coverage and mutation testing.'
+lede: 'Code that runs is not the same as code that is right, and ML code is especially good at being quietly wrong: a softmax that turns into nan, a variance divided by the wrong count, a split that leaks test rows into training. This lesson is about catching those bugs early and cheaply: writing tests with pytest, checking types with mypy, linting with ruff, stepping through code with pdb and recording what a program did with logging. It ends with a full test suite for the statistics library from lesson P7, measured with coverage and mutation testing.'
 next: { href: 'lessons/concurrency-and-async/', label: 'Next lesson: concurrency and async' }
 ---
 import Run from '../../components/Run.astro';
@@ -724,7 +724,7 @@ The logging part sends records from the logger `descent.train` up to its parent 
 import numpy as np   # the files below import NumPy, so load it here first
 
 write("stats_tools.py", '''
-    """Small statistics helpers: the library from lesson P9, grown up."""
+    """Small statistics helpers: the library from lesson P7, grown up."""
     import math
 
     def mean(xs):
@@ -878,7 +878,7 @@ _ = (work / "stats_tools.py").write_text(original)   # put the real file back
 
 </Run>
 
-`stats_tools.py` is the library from lesson P9, grown up: empty input raises `ValueError`, `variance` takes `ddof` (divide by n − 1 for the **sample** variance), and `quantile` interpolates between ranks. The suite has 13 test items: known values worked out by hand for [2, 4, 4, 4, 5, 5, 7, 9], where the mean is 5, the population variance 4 and the sample variance 32/7; checks that bad input raises; z-score properties; quantiles compared with `np.quantile` at six values of q; and 200 random lists compared with the standard library's `statistics` module. Comparing with a trusted second implementation like this is called a **test oracle**, and it is how libraries such as NumPy test new code. All 13 pass.
+`stats_tools.py` is the library from lesson P7, grown up: empty input raises `ValueError`, `variance` takes `ddof` (divide by n − 1 for the **sample** variance), and `quantile` interpolates between ranks. The suite has 13 test items: known values worked out by hand for [2, 4, 4, 4, 5, 5, 7, 9], where the mean is 5, the population variance 4 and the sample variance 32/7; checks that bad input raises; z-score properties; quantiles compared with `np.quantile` at six values of q; and 200 random lists compared with the standard library's `statistics` module. Comparing with a trusted second implementation like this is called a **test oracle**, and it is how libraries such as NumPy test new code. All 13 pass.
 
 `coverage` traces every line executed in `stats_tools.py` while the tests run. `test_known_values` alone runs 20 of the 36 lines, 56%: it never reaches a `raise` line, `zscores` or `quantile`. The whole suite runs all 36. The mutation test then plants six bugs, one at a time, and reruns the suite with `-x` so it stops at the first failure. Five are caught. The sixth survives, and rightly so: `int(pos)` and `math.floor(pos)` agree for every position that is zero or more, so that change is an equivalent mutant, not a gap in the tests. A surviving mutant that did change the behaviour would point to a test you still need to write.
 ## Check yourself

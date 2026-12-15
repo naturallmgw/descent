@@ -20,7 +20,7 @@ Both curves come from the same predictions. The ROC curve's horizontal axis is t
 
 ### 1. Why accuracy fails
 
-With a prevalence of 2.3%, a "model" that says *healthy* to everyone is 97.7% accurate and useless. Accuracy is dominated by the majority class. The numbers that matter come from the confusion matrix (L6):
+With a prevalence of 2.3%, a "model" that says *healthy* to everyone is 97.7% accurate and useless. Accuracy is dominated by the majority class. The numbers that matter come from the confusion matrix (L5):
 
 - **Recall** (sensitivity) $= \dfrac{TP}{TP + FN}$: the share of the sick that are flagged.
 - **Precision** (positive predictive value) $= \dfrac{TP}{TP + FP}$: the share of flags that are real.

@@ -66,7 +66,7 @@ The factors are learned, not named, but they usually line up with real qualities
 
 Two ways to fit it:
 
-- **Stochastic gradient descent** (M9) visits each rating and nudges $\mathbf p_u$ and $\mathbf q_i$ along the gradient.
+- **Stochastic gradient descent** (M6) visits each rating and nudges $\mathbf p_u$ and $\mathbf q_i$ along the gradient.
 - **Alternating least squares** (ALS) fixes $Q$, which makes the problem a separate ridge regression for each user, $\mathbf p_u = (Q_u^\top Q_u + \lambda I)^{-1} Q_u^\top \mathbf r_u$, solved exactly; then fixes $P$ and does the same for each item; and repeats. Each step can only lower the loss.
 
 <Fig name="l20-map" caption="<b>The item factors learned from ratings alone</b>, projected to two dimensions (PCA, L15), for movies with at least 30 ratings. Movies with a single genre are coloured by it. The model never saw a genre, yet sci-fi, horror, comedy and romance each gather in their own region, because people who like one sci-fi film tend to like the others." />

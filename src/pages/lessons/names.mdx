@@ -76,7 +76,7 @@ Immutability is shallow. A tuple cannot have its items replaced, but if an item 
 
 <Callout kind="core">
 
-Why must dictionary keys and set members be immutable, such as strings, numbers and tuples, and not lists? A dict finds a key by its **hash**, a number computed from its value. If the value could change after the key was stored, its hash would change too and the dict could never find it again. So mutable built-in types deliberately have no hash, and `{[1, 2]: "x"}` raises `TypeError: unhashable type: 'list'`. Lesson P5 builds on this.
+Why must dictionary keys and set members be immutable, such as strings, numbers and tuples, and not lists? A dict finds a key by its **hash**, a number computed from its value. If the value could change after the key was stored, its hash would change too and the dict could never find it again. So mutable built-in types deliberately have no hash, and `{[1, 2]: "x"}` raises `TypeError: unhashable type: 'list'`. Lesson P6 builds on this.
 
 </Callout>
 
@@ -650,7 +650,7 @@ safe[0][0].append("x")
 print("with a factory:          ", safe)
 ```
 
-With `fill=[]`, the rows are separate but every cell in the grid refers to the same one list, so appending to one cell shows up in all four. The fix is to pass a function that makes a new fill for each cell, a **factory**, such as `list` or `int`, and call it once per cell. This is the same pattern as `collections.defaultdict(list)`, which you will meet in lesson P5.
+With `fill=[]`, the rows are separate but every cell in the grid refers to the same one list, so appending to one cell shows up in all four. The fix is to pass a function that makes a new fill for each cell, a **factory**, such as `list` or `int`, and call it once per cell. This is the same pattern as `collections.defaultdict(list)`, which you will meet in lesson P6.
 
 </details>
 </div>

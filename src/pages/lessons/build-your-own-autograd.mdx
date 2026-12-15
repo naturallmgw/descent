@@ -4,7 +4,7 @@ title: Build your own autograd
 module: d20
 meta: About 75 minutes · programs as graphs, the chain rule run backwards, topological order, why gradients add, local derivative rules, finite differences and gradient checking, a tensor engine (vector-Jacobian products, the matmul and broadcasting rules, fused softmax cross-entropy), forward mode and dual numbers, how PyTorch does it · 5 runnable cells · PyTorch graphs, custom autograd functions, gradcheck, second derivatives and torch.func · 5-question quiz · 3 exercises
 lede: 'Every network in this course learned by calling backward() and trusting the numbers it left behind. This lesson opens that box. You will write an automatic differentiation engine for single numbers in about 100 lines, check it against derivatives worked out by hand and by measurement, and train a neural network with it. Then you will rebuild it for whole arrays and watch the same network train over a hundred times faster. By the end, PyTorch''s autograd holds no mysteries: it is the same idea, written in C++.'
-next: { href: '#map', label: 'Back to the course map' }
+next: { href: 'lessons/house-prices-project/', label: 'Next lesson: Project: predict house prices' }
 ---
 import Run from '../../components/Run.astro';
 import Callout from '../../components/Callout.astro';

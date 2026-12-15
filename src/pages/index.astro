@@ -39,7 +39,7 @@ const routes = [
   <div><b>3</b><span>parts</span></div>
   <div><b>{T.length}</b><span>stages, each deeper</span></div>
   <div><b>{ALL.length}</b><span>modules</span></div>
-  <div><b>{lessons.length}</b><span>full lessons so far</span></div>
+  <div><b>{lessons.length}</b><span>{lessons.length === ALL.length ? 'full lessons, one for every module' : 'full lessons so far'}</span></div>
   <div><b>0</b><span>installs to start: Python runs in your browser</span></div>
 </div>
 
@@ -71,7 +71,7 @@ const routes = [
 <section class="sec" id="map"><div class="wrap">
   <p class="eyebrow">The course map</p>
   <h2>Three parts, {T.length} stages, {ALL.length} modules</h2>
-  <p class="lead">The trail goes deeper as you go. Modules with a bright edge already have a full lesson; the rest show the theory and code they will cover. Some deeper modules name one to take first.</p>
+  <p class="lead">The trail goes deeper as you go. Every module has a full lesson: open a stage to see what each one explains and the code you will write. Some deeper modules name one to take first.</p>
   <div class="map-tools"><button type="button" id="openall">Open every stage</button><button type="button" id="closeall">Close all</button></div>
   <div class="trail">
     {PARTS.map((p) => (

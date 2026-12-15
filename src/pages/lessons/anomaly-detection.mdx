@@ -34,7 +34,7 @@ The factor 1.4826 makes the MAD estimate the standard deviation for normally dis
 
 ### 3. Density: how likely is this point?
 
-Fit a probability density $p(x)$ to the normal data and score each point by $-\log p(x)$. For a multivariate normal (M7), that score is, up to constants, the squared **Mahalanobis distance**
+Fit a probability density $p(x)$ to the normal data and score each point by $-\log p(x)$. For a multivariate normal (M8), that score is, up to constants, the squared **Mahalanobis distance**
 
 $$
 d_M(x)^2 = (x - \mu)^\top \Sigma^{-1} (x - \mu),
@@ -58,7 +58,7 @@ A **one-class SVM** (L13) learns a boundary that encloses most of the normal dat
 
 <Callout kind="core">
 
-**Choosing the threshold is a business decision.** An anomaly score ranks; it doesn't decide. A fraud team that can review 100 cases a day needs the 100 highest scores, whatever their values. Evaluate with metrics that fit rare classes: **precision at k** (of the top $k$ alerts, how many are real), recall at that budget, and **average precision** (the area under the precision–recall curve, L4). Accuracy is useless here: flagging nothing is 99% accurate when 1% are anomalies.
+**Choosing the threshold is a business decision.** An anomaly score ranks; it doesn't decide. A fraud team that can review 100 cases a day needs the 100 highest scores, whatever their values. Evaluate with metrics that fit rare classes: **precision at k** (of the top $k$ alerts, how many are real), recall at that budget, and **average precision** (the area under the precision–recall curve, L18). Accuracy is useless here: flagging nothing is 99% accurate when 1% are anomalies.
 
 </Callout>
 

@@ -43,7 +43,7 @@ $$
 \text{EI}(\lambda) = (\mu - f^*)\,\Phi(z) + \sigma\,\varphi(z), \qquad z = \frac{\mu - f^*}{\sigma},
 $$
 
-where $\Phi$ and $\varphi$ are the standard normal CDF and density (M7). EI is high where the surrogate predicts a good score (exploitation) and where it is very unsure (exploration). Evaluate there, update the surrogate, repeat.
+where $\Phi$ and $\varphi$ are the standard normal CDF and density (M8). EI is high where the surrogate predicts a good score (exploitation) and where it is very unsure (exploration). Evaluate there, update the surrogate, repeat.
 
 <Fig name="l17-bayes" wide caption="<b>Bayesian optimisation of one setting.</b> Top: the true score (dashed) is unknown; the surrogate (blue) fits the trials so far, with a band of uncertainty. Bottom: expected improvement; its peak (orange line) is the next trial. After 3 random trials it explores the unknown right-hand side; by 5 it has found the peak region and refines it; after 8 trials it has found a score of 1.37 against a true best of 1.38." />
 

@@ -4,7 +4,7 @@ title: Reinforcement learning basics
 module: l22
 meta: About 60 minutes · Learning from rewards instead of answers · 6 runnable cells · 5-question quiz · 3 exercises
 lede: 'Every model so far learned from examples with the right answer attached. Reinforcement learning has no answers, only rewards that arrive after a sequence of choices. This lesson builds the core ideas on a small grid world with a cliff: Markov decision processes, the Bellman equations, planning by value iteration when the rules are known, and Q-learning when they are not, with the trade-off between exploring and exploiting that runs through all of it.'
-next: { href: '#map', label: 'Back to the course map' }
+next: { href: 'lessons/neurons-to-networks/', label: 'Next lesson: From neurons to networks' }
 ---
 import Run from '../../components/Run.astro';
 import Callout from '../../components/Callout.astro';
@@ -65,7 +65,7 @@ $$
 Q(s, a) \leftarrow Q(s, a) + \alpha\,\big[\,r + \gamma \max_{a'} Q(s', a') - Q(s, a)\,\big].
 $$
 
-The bracket is the **temporal-difference error**: how much better or worse things turned out than predicted. $\alpha$ is a learning rate (M9). Averaged over many visits, the random outcomes of the slip are accounted for without ever writing down $P$. Q-learning is **off-policy**: it learns the value of acting greedily even while the agent behaves otherwise.
+The bracket is the **temporal-difference error**: how much better or worse things turned out than predicted. $\alpha$ is a learning rate (M6). Averaged over many visits, the random outcomes of the slip are accounted for without ever writing down $P$. Q-learning is **off-policy**: it learns the value of acting greedily even while the agent behaves otherwise.
 
 ### 5. Exploration against exploitation
 
