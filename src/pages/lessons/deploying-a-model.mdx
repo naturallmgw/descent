@@ -1,0 +1,886 @@
+---
+layout: ../../layouts/Lesson.astro
+title: 'Deploying a model'
+module: x5
+meta: About 80 minutes · saving a model with its preprocessing; what a pickle stores and why loading one can be dangerous; training-serving skew; portable formats and ONNX; a prediction service with input checks; demos and review thresholds; drift, PSI and delayed labels; smoke tests, shadow mode and rollback · 8 runnable cells · FastAPI, ONNX, Gradio and Streamlit versions · 5-question quiz · 3 exercises
+lede: 'A model in a notebook helps nobody. To be useful it has to leave the notebook: be saved, loaded on another computer, answer requests from other programs, and keep answering correctly for months while the world around it changes. This lesson takes the door-number reader of lesson X2 through that whole life: packaged with its preprocessing and a description, served behind a function that checks its input, shown in a demo, watched by a monitor while a camera update quietly breaks it, retrained, tested and released again, with a rollback that takes one line.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Deployment is a loop, not a step
+
+<Fig name="x5-deploy" wide caption="<b>Left:</b> what happens to a model after training. It is packaged with everything needed to run it, tested on the server before anyone uses it, tried on real traffic in the shadow of the old version, then served and watched. When the monitors raise an alarm, a new version goes round the loop again, and the old one stays ready to switch back to. <b>Right:</b> the failure that makes monitoring necessary, from cell 6 of this lesson. From day 15 more and more requests come from a new camera that photographs doors from further back. Accuracy on the requests a person checks falls from about 80% to about 20%, while the confidence the model reports for its own answers stays near 90% throughout."/>
+
+Three ideas carry this lesson:
+
+1. **Ship the whole recipe, not just the weights.** The preprocessing, the code it needs, the library versions and a description of the expected input travel with the model. Most deployment bugs are a mismatch between how the model was trained and how it is fed.
+2. **A model cannot tell you it is failing.** Its confidence is computed by the same network that is making the mistakes. Watch its inputs and outputs, and check a sample of answers by hand.
+3. **Make every release reversible.** Test a new version automatically before it goes live, run it beside the old one first, keep every old version, and make switching back a one-line change.
+
+## <span class="sec-tag">The theory</span>From a notebook to a service
+
+### Saving a model
+
+Training produces an object in memory. To use it anywhere else it has to be **serialised**: written to a file that can be read back into an identical object. For scikit-learn the usual way is `joblib.dump` (a faster `pickle` for large arrays); PyTorch saves a model's weights with `torch.save(model.state_dict(), ...)`, and the code that defines the network is needed to load them again.
+
+Three things should be saved together:
+
+- **The fitted pipeline**, including every preprocessing step. A model trained on standardised pixels must be fed standardised pixels; if the scaling lives in a notebook cell, the server will forget it. Lesson L7 used pipelines to avoid leakage; here they also keep training and serving identical.
+- **The code the pipeline refers to**, as a package with a version number. Custom steps are saved by name, not by content.
+- **A description**, often called a model card or metadata: name, version, the expected input, the classes, the test results, the training data's hash (lesson X4), library versions, and a hash of the model file itself.
+
+### What a pickle file is
+
+`pickle`, and `joblib` which builds on it, store an object as a small program of instructions: "import this module, find this class, create an instance, set these attributes to these arrays". Two consequences follow:
+
+- **Loading needs the same code.** If the module is missing, renamed or changed, loading fails or, worse, loads and behaves differently. Pickles are also not promised to load in a different version of scikit-learn; it warns when you try.
+- **Loading runs code.** The instructions can say "call this function with these arguments", for any function. A pickle file from an untrusted source can do anything your account can do.
+
+<Callout type="warn" title="Never load a model file you do not trust">
+`pickle.load`, `joblib.load` and `torch.load` (unless given `weights_only=True`, the default in recent PyTorch versions) can run arbitrary code while loading. Treat a downloaded model file like a downloaded program. Prefer formats that hold only numbers: `safetensors` for neural network weights, ONNX for whole models, `.npz` for arrays, and check the hash of anything you load against the one recorded when it was made.
+</Callout>
+
+### Training-serving skew
+
+**Training-serving skew** is any difference between the data the model saw in training and the data it receives in production: a feature computed by different code, an image stored in a different layout, a unit changed from metres to centimetres, a category spelled differently, a column the training data filled in that production leaves empty. None of these raises an error; the model just answers worse. Three defences:
+
+- keep preprocessing inside the saved pipeline, so the same code runs in both places;
+- validate the input against a written contract before predicting;
+- run known examples through the deployed service and compare with the answers recorded at training (a **golden test**).
+
+### Portable formats
+
+A trained model can also be exported as a description of its computation that does not need the training library at all. **ONNX** stores a graph of standard operations with the weights; ONNX Runtime runs it fast, from Python, C++, C#, Java, JavaScript in a browser or on a phone. TorchScript and `torch.export` play a similar role for PyTorch, and TensorFlow has SavedModel and TF Lite. After exporting, always compare the exported model's outputs with the original on real examples: conversion can change the preprocessing, the data types or the order of operations.
+
+### Serving predictions
+
+Three common ways to use a model:
+
+- **Batch**: run it on a whole table every night and store the answers. Simple, cheap, and enough whenever answers are not needed within seconds.
+- **Online**: a web service answers each request as it comes, usually over HTTP with JSON. FastAPI is a popular choice in Python; it checks input against declared types and writes documentation for the service automatically.
+- **On the device**: the model runs in the browser or the phone, with no server at all. This lesson's cells are an example: the browser is running Python and the model locally.
+
+A service should check its input and refuse what it cannot handle, with **HTTP status codes** that say why: 200 for success, 400 for a request that cannot be read, 422 for a request that is readable but invalid, 500 for a fault in the service itself. Every answer should say which model version gave it, and every request should be logged with enough to investigate later, but without keeping personal data longer than needed.
+
+### Demos and people in the loop
+
+A demo page (Gradio and Streamlit make one in a few lines) is how most people first meet a model, and often how its problems are first found. Many real deployments also route uncertain cases to a person: answer automatically when the model is confident, ask someone otherwise. The threshold trades the share of work sent to people against the share of wrong answers that slip through, and should be chosen on measured data. A network's probabilities are often over-confident, so lesson L18's calibration helps here.
+
+### Monitoring and drift
+
+Once live, the data drifts away from the training data. The kinds have names:
+
+- **covariate shift**: the inputs change, the rule from input to answer does not (a new camera);
+- **prior shift** or label shift: the share of each class changes (more of one digit);
+- **concept drift**: the rule itself changes (what counts as spam).
+
+Ideally you would measure accuracy every day, but true labels arrive late, if at all, and cost money. So production systems watch three things:
+
+- **inputs**: summary statistics of each feature, compared with a reference period;
+- **outputs**: the distribution of predictions and of confidence;
+- **a labelled sample**: a small share of requests checked by a person, which is the only direct measure of quality.
+
+A common measure of distribution change is the **population stability index**. Cut the reference values into bins (here ten bins holding a tenth of the reference each); if $p_i$ is the share of reference values in bin $i$ and $q_i$ the share of today's values,
+
+$$\text{PSI} = \sum_i (q_i - p_i)\,\ln\frac{q_i}{p_i}.$$
+
+It is zero for identical distributions and grows with the shift. A rule of thumb reads below 0.1 as stable, 0.1 to 0.2 as worth a look, and above 0.2 as a real change, but the noise depends on how many values are compared, so check the values on ordinary days first, as cell 6 does. Statistical tests such as Kolmogorov–Smirnov serve the same purpose. A drift alarm says "look"; whether accuracy actually fell has to be measured with labels.
+
+### Releasing a new version safely
+
+- **Versions are immutable.** Each version gets its own folder or registry entry, and is never overwritten.
+- **Smoke tests** run on the server before the switch: the right file, the right library versions, golden examples, a real request.
+- **Shadow mode** sends real requests to the new version too, without showing its answers. **Canary releases** show its answers to a small share of users first. **A/B tests** compare the two on a business measure over time.
+- **Rollback** is switching the pointer back to the old version. If that takes a retraining, it is not a rollback.
+
+## <span class="sec-tag">The code</span>The door-number reader, from notebook to production
+
+The data is the made-up Riverbend door-number photos of lesson X2 (every photo is generated by code, none shows a real house), together with scikit-learn's handwritten digits. The cells write files into the browser's own temporary file system: a `doorreader` package, a `models/door-reader/` folder with one subfolder per version, and a few test files. They disappear when the page is closed. The "service" is a Python function called directly, so it runs in the page; the version at the end puts the same function behind a real web server. Cell 1 takes a few seconds to train, cells 6 and 7 a little longer.
+
+<Run title="1. Package the reader: model, code and a description">
+
+```python
+import os, sys, json, hashlib, importlib, warnings
+import numpy as np, pandas as pd, matplotlib.pyplot as plt
+import sklearn, joblib
+from pyodide.http import open_url        # on your own computer: pd.read_csv("door-numbers.csv")
+from sklearn.datasets import load_digits
+from sklearn.model_selection import GroupShuffleSplit
+from sklearn.neural_network import MLPClassifier
+from sklearn.pipeline import make_pipeline
+from scipy import ndimage
+warnings.filterwarnings("ignore")         # short training runs warn that they have not converged
+
+# The door photos of lesson X2, cleaned the same way: no duplicates, no blank photos, one label per door
+df = pd.read_csv(open_url("../../data/door-numbers.csv"))
+photos = np.stack([np.array([int(c, 16) for c in s], float).reshape(16, 16) / 15 for s in df["pixels"]])
+ok = (~df.duplicated("pixels") & (photos.std(axis=(1, 2)) >= 0.06)).to_numpy()
+df, photos = df[ok].reset_index(drop=True), photos[ok]
+agree = df.groupby("door_id")["label"].transform("nunique") == 1
+df, photos = df[agree].reset_index(drop=True), photos[agree.to_numpy()]
+tr, te = next(GroupShuffleSplit(n_splits=1, test_size=0.35, random_state=0).split(photos, df["label"], groups=df["door_id"]))
+y = df["label"].to_numpy()
+
+# The preprocessing lives in a module of its own, so that training and serving import the same code
+os.makedirs("doorreader", exist_ok=True)
+open("doorreader/__init__.py", "w").write('''
+"""Turns door photos (16 x 16 brightness values from 0 to 1) into features for the reader."""
+import numpy as np
+from sklearn.base import BaseEstimator, TransformerMixin
+
+__version__ = "1.0"
+
+def prep(flat):
+    a = np.asarray(flat, dtype=float).reshape(-1, 16, 16)
+    a = a - a.mean(axis=(1, 2), keepdims=True)
+    a = a / (a.std(axis=(1, 2), keepdims=True) + 1e-6)
+    border = np.concatenate([a[:, 0], a[:, -1], a[:, :, 0], a[:, :, -1]], axis=1).mean(axis=1)
+    return (a * np.where(border > 0, -1, 1)[:, None, None]).reshape(len(a), -1)   # paint always positive
+
+class Prep(BaseEstimator, TransformerMixin):
+    def fit(self, X, y=None):
+        return self
+    def transform(self, X):
+        return prep(X)
+''')
+sys.path.insert(0, os.getcwd()); importlib.invalidate_caches()
+import doorreader
+
+# Train: door photos plus scans of handwritten digits enlarged to 16 x 16 and augmented, as in X2
+d = load_digits()
+scans = np.stack([ndimage.zoom(im / 16, 2, order=1) for im in d.images[:1200]]).clip(0, 1)
+rng = np.random.default_rng(0)
+def augment(img):
+    """A random, label-preserving change: turn, shift, swap paint and background, blur, noise."""
+    a = ndimage.rotate(img, rng.normal(0, 8), reshape=False, order=1, mode="nearest")
+    a = ndimage.shift(a, rng.normal(0, 0.8, 2), order=1, mode="nearest")
+    if rng.random() < 0.5:
+        a = 1 - a
+    return ndimage.gaussian_filter(a, rng.uniform(0.2, 0.7)) + rng.normal(0, 0.04, a.shape)
+aug = np.stack([augment(im) for _ in range(2) for im in scans])
+X_train = np.concatenate([photos[tr], scans, aug]).reshape(-1, 256)
+y_train = np.concatenate([y[tr], np.tile(d.target[:1200], 3)])
+X_test, y_test = photos[te].reshape(-1, 256), y[te]
+
+reader = make_pipeline(doorreader.Prep(), MLPClassifier((128,), alpha=1e-2, max_iter=300, random_state=0))
+reader.fit(X_train, y_train)
+acc = reader.score(X_test, y_test)
+print(f"door reader: trained on {len(X_train)} images, test accuracy {acc:.1%} on {len(te)} photos of unseen doors")
+
+# Save the model AND what is needed to trust it later
+def sha(path):
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+def save_model(model, folder, version, test_acc):
+    os.makedirs(folder, exist_ok=True)
+    joblib.dump(model, f"{folder}/model.joblib")
+    meta = {"name": "door-reader", "version": version,
+            "input": {"pixels": 256, "layout": "16 x 16, row by row", "range": [0.0, 1.0]},
+            "classes": [int(c) for c in model.classes_],
+            "metrics": {"test_accuracy": round(test_acc, 4), "test_photos": int(len(te))},
+            "environment": {"python": sys.version.split()[0], "numpy": np.__version__,
+                            "scikit-learn": sklearn.__version__, "doorreader": doorreader.__version__},
+            "model_sha256": sha(f"{folder}/model.joblib")}
+    json.dump(meta, open(f"{folder}/meta.json", "w"), indent=1)
+    return meta
+
+meta = save_model(reader, "models/door-reader/1.0", "1.0", acc)
+for k in ["name", "version", "input", "classes", "metrics", "environment"]:
+    print(f"  {k:12s} {json.dumps(meta[k])}")
+
+loaded = joblib.load("models/door-reader/1.0/model.joblib")
+same = np.array_equal(loaded.predict_proba(X_test), reader.predict_proba(X_test))
+print("loaded back from disk; every probability identical:", same)
+print("files:", sorted(os.listdir("models/door-reader/1.0")), "| the pipeline's steps:", [s for s, _ in loaded.steps])
+```
+
+</Run>
+
+The first block rebuilds the door-number reader of lesson X2 in a few lines: the same photos, cleaned the same way (duplicates, blank photos and doors with disagreeing labels removed), split by door, and trained on the door photos together with scikit-learn's handwritten digits, enlarged to 16 × 16 and augmented. It reads 84.1% of the 164 test photos, from doors it never saw. Lesson X2 compared several ways of training it; this lesson is about what happens after training.
+
+Three decisions make the model deployable:
+
+- **The preprocessing is part of the model.** `doorreader` is a small package written to disk, holding `prep` and a `Prep` class that wraps it as a scikit-learn step (`fit` does nothing, `transform` calls `prep`). `make_pipeline(doorreader.Prep(), MLPClassifier(...))` joins it to the network, so whoever loads the model gets the preprocessing with it, and the server is fed raw photos, exactly as the training code was.
+- **The preprocessing lives in an importable module**, not in the notebook. The server will import the same `doorreader`, at the same version. Cell 2 shows why that matters.
+- **The model travels with a description.** `save_model` writes `model.joblib` (the fitted pipeline, saved with `joblib`, scikit-learn's usual way) and `meta.json`: the model's name and version, what input it expects, the classes, the test accuracy, the versions of Python and of every library it was trained with, and a SHA-256 hash of the model file, so the server can check that the file it loaded is the one that was tested (lesson X4 used the same idea for data).
+
+Loading the file back gives every probability identical to the original. That is the minimum check after saving: a model that does not survive the round trip cannot be deployed.
+
+<Run title="2. What a saved model really contains">
+
+```python
+import pickle, shutil
+
+# 1. A pickle stores the NAME of each class it needs, not its code
+raw = open("models/door-reader/1.0/model.joblib", "rb").read()
+print("the file mentions 'doorreader':", b"doorreader" in raw, "| contains the text of prep():", b"def prep" in raw)
+
+shutil.move("doorreader", "doorreader-hidden")           # a server where the module was not installed
+for name in [m for m in sys.modules if m.startswith("doorreader")]:
+    del sys.modules[name]
+try:
+    joblib.load("models/door-reader/1.0/model.joblib")
+except ModuleNotFoundError as e:
+    print("loading on a server without the module:", type(e).__name__, "-", e)
+shutil.move("doorreader-hidden", "doorreader"); importlib.invalidate_caches()
+import doorreader
+reader = joblib.load("models/door-reader/1.0/model.joblib")
+
+# 2. Loading a pickle runs code chosen by whoever made the file
+class Surprise:
+    def __reduce__(self):                     # tells pickle how to rebuild the object: "call print(...)"
+        return (print, ("  this line was printed by pickle.loads, not by any code you wrote",))
+untrusted = pickle.dumps(Surprise())
+print("\nloading a file from someone else:")
+pickle.loads(untrusted)
+
+# 3. Training-serving skew: the server must feed the model exactly what training fed it
+def accuracy_if_served(X):
+    return f"{np.mean(reader.predict(X) == y_test):.1%}"
+
+print(f"\n{'what the server sends':46s} accuracy")
+print(f"{'pixels 0 to 1, row by row (as trained)':46s} {accuracy_if_served(X_test)}")
+print(f"{'pixels 0 to 15, the raw hex values':46s} {accuracy_if_served(X_test * 15)}")
+print(f"{'pixels column by column (image transposed)':46s} {accuracy_if_served(photos[te].transpose(0, 2, 1).reshape(-1, 256))}")
+print(f"{'skips prep: raw pixels straight into the net':46s} {np.mean(reader[-1].predict(X_test) == y_test):.1%}")
+```
+
+</Run>
+
+Three facts about pickle files, which `joblib` and `pickle` both write, that catch out almost everyone deploying a first model:
+
+**A pickle stores names, not code.** The model file contains the text `doorreader` but not the source of `prep`. When loaded, it says "import `doorreader` and find `Prep` there". Hiding the module, as a server without it would be, makes loading fail with `ModuleNotFoundError`. The same happens with a function defined in a notebook: it is saved as "`__main__.prep`" and cannot be found anywhere else. Ship the code the model needs as an installable package, with a version number, and record that version, as `meta.json` does. If the code changes between training and serving, the model may load without complaint and compute something different.
+
+**Loading a pickle runs code.** `Surprise.__reduce__` tells pickle how to rebuild the object, and pickle obeys: "call `print` with this text". A file made by someone else could just as easily say "call `os.system`". Never load a pickle from a source you do not trust: not from an email, not from an unknown website, not from a model hub without checking who made it. Safer formats exist for exactly this reason: plain arrays (next cell), ONNX, and for neural networks `safetensors`.
+
+**The server must send what training saw.** This is called **training-serving skew**, and it is the most common way a deployed model fails quietly. The table feeds the same test photos four ways:
+
+- As trained: 84.1%.
+- The raw hex values, 0 to 15, instead of 0 to 1: still 84.1%. `prep` rescales each photo to mean 0 and standard deviation 1, so the overall scale cannot matter. Because the preprocessing travels inside the model, it protects against this mistake.
+- Pixels column by column, as happens when one library stores images as (width, height) and another as (height, width): 7.9%, worse than guessing. Nothing raises an error; every photo is simply read sideways.
+- Raw pixels passed to the network directly, skipping `prep`, as a server written separately from the training code might do: 22.0%.
+
+None of these mistakes raises an error. Only a check of the output against known answers finds them, which is why cell 8 does exactly that before a version goes live.
+
+<Run title="3. A portable model file: the idea behind ONNX">
+
+```python
+# A portable model file: the weights as plain arrays, plus a forward pass written with NumPy alone.
+# This is the idea behind ONNX: the trained model becomes data that any runtime can execute.
+net = reader[-1]
+np.savez("models/door-reader/1.0/weights.npz",
+         W1=net.coefs_[0], b1=net.intercepts_[0], W2=net.coefs_[1], b2=net.intercepts_[1])
+
+def portable_predict(pixels, weights_file="models/door-reader/1.0/weights.npz"):
+    """Needs only NumPy: no scikit-learn, no pickle, no doorreader."""
+    w = np.load(weights_file)
+    a = np.asarray(pixels, dtype=float).reshape(-1, 16, 16)                  # the same steps as prep()
+    a = (a - a.mean(axis=(1, 2), keepdims=True)) / (a.std(axis=(1, 2), keepdims=True) + 1e-6)
+    border = np.concatenate([a[:, 0], a[:, -1], a[:, :, 0], a[:, :, -1]], axis=1).mean(axis=1)
+    x = (a * np.where(border > 0, -1, 1)[:, None, None]).reshape(len(a), -1)
+    h = np.maximum(0, x @ w["W1"] + w["b1"])                                 # hidden layer: ReLU
+    z = h @ w["W2"] + w["b2"]
+    z = np.exp(z - z.max(axis=1, keepdims=True))                             # softmax
+    return z / z.sum(axis=1, keepdims=True)
+
+p_sklearn, p_portable = reader.predict_proba(X_test), portable_predict(X_test)
+print("weights:", {k: v.shape for k, v in np.load("models/door-reader/1.0/weights.npz").items()})
+print("same digit for every test photo:", np.array_equal(p_sklearn.argmax(1), p_portable.argmax(1)))
+print(f"largest difference in any probability: {np.abs(p_sklearn - p_portable).max():.0e}")
+np.save("models/objects.npy", np.array([Surprise()], dtype=object), allow_pickle=True)
+try:                                     # .npz and .npy files hold numbers; np.load will not unpickle by default
+    np.load("models/objects.npy")
+except ValueError as e:
+    print("np.load on a file holding Python objects:", e)
+os.remove("models/objects.npy")
+```
+
+</Run>
+
+Inference needs far less than training. A trained network is a handful of arrays and a short list of operations, so it can be saved as data and run by anything that can multiply matrices.
+
+`np.savez` writes the four weight arrays of the network to `weights.npz`: the 256 × 128 matrix and 128 biases of the hidden layer, and the 128 × 10 matrix and 10 biases of the output layer. `portable_predict` recomputes the answer with NumPy alone: the same steps as `prep`, then `x @ W1 + b1`, ReLU (`np.maximum(0, ...)`), `h @ W2 + b2`, and softmax, which is how `MLPClassifier` turns its ten outputs into probabilities. Subtracting the largest value before `np.exp` keeps the exponentials from overflowing and does not change the result.
+
+Every test photo gets the same digit, and the probabilities differ only in the last digits of floating-point arithmetic, around 10<sup>-15</sup>: the two programs add the same numbers in slightly different orders.
+
+This is what **ONNX** (Open Neural Network Exchange) does in general. A converter turns a trained model, from scikit-learn, PyTorch, TensorFlow and others, into a graph of standard operations (MatMul, Add, Relu, Softmax...) with the weights attached, stored as data. A runtime such as ONNX Runtime then executes the graph quickly on a server, in a phone app, or in a browser, without the training library or Python at all. The version at the end of the lesson converts the door reader with `skl2onnx`. Custom preprocessing such as `prep` needs care: either express it in ONNX operations too, or keep it in the code that calls the model.
+
+The last two lines show the safety side. `.npy` and `.npz` files hold numbers, and `np.load` refuses to unpickle Python objects unless told `allow_pickle=True`. A file that is only arrays cannot run code when loaded.
+
+<Run title="4. A prediction service">
+
+```python
+import time
+from datetime import datetime, timezone
+
+REVIEW_BELOW = 0.9          # answers less sure than this go to a person
+log = []                    # in production: a database or log file that monitoring reads
+
+def handle(body, model=reader, version="1.0"):
+    """One request to the reader: JSON text in, (status code, JSON text) out. FastAPI does this part for you."""
+    try:
+        req = json.loads(body)
+    except json.JSONDecodeError:
+        return 400, json.dumps({"error": "the body is not valid JSON"})
+    px = req.get("pixels") if isinstance(req, dict) else None
+    if not isinstance(px, list) or len(px) != 256:
+        return 422, json.dumps({"error": "'pixels' must be a list of 256 numbers (16 x 16, row by row)"})
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in px):
+        return 422, json.dumps({"error": "every pixel must be a number"})
+    if min(px) < 0 or max(px) > 1:
+        return 422, json.dumps({"error": f"pixels must be brightness from 0 to 1; got {min(px)} to {max(px)}"})
+    t = time.perf_counter()
+    prob = model.predict_proba(np.array([px]))[0]
+    top = np.argsort(prob)[::-1][:3]
+    answer = {"digit": int(top[0]), "confidence": round(float(prob[top[0]]), 3),
+              "runner_up": int(top[1]), "needs_review": bool(prob[top[0]] < REVIEW_BELOW), "model": version}
+    log.append({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "model": version,
+                "brightness": float(np.mean(px)), "contrast": float(np.std(px)),
+                "sharpness": float(np.abs(np.diff(np.reshape(px, (16, 16)), axis=1)).mean() / (np.std(px) + 1e-6)),
+                "digit": answer["digit"], "confidence": answer["confidence"], "ms": 1000 * (time.perf_counter() - t)})
+    return 200, json.dumps(answer)
+
+good = json.dumps({"pixels": X_test[0].round(3).tolist()})
+for label, body in [("a door photo", good),
+                    ("not JSON", "pixels=0,0,1"),
+                    ("too few pixels", json.dumps({"pixels": [0.5] * 64})),
+                    ("hex values 0 to 15", json.dumps({"pixels": (X_test[0] * 15).round().tolist()})),
+                    ("a word among the numbers", json.dumps({"pixels": ["dark"] + [0.5] * 255}))]:
+    status, reply = handle(body)
+    print(f"{label:25s} -> {status} {reply}")
+print(f"\ntrue digit of the door photo: {y_test[0]} | requests logged: {len(log)} (only the ones that reached the model)")
+```
+
+</Run>
+
+A deployed model is usually a **web service**: a program that listens for HTTP requests, and answers each one with a prediction. `handle` is the heart of such a service, written as a plain function so it runs here; the version at the end puts exactly this logic behind FastAPI, which adds the HTTP part.
+
+A request is JSON text, `{"pixels": [256 numbers]}`. Before the model sees it, `handle` checks it, and refuses with a clear message:
+
+- **400 Bad Request** if the body is not JSON at all;
+- **422 Unprocessable Content** if it is JSON but not a valid request: the wrong number of pixels, something that is not a number, or values outside 0 to 1.
+
+Cell 2 showed the model coping with 0 to 15, so why refuse it? Because the service promises a contract, written in `meta.json`, and input that breaks the contract is a sign that the caller misunderstood something. The next misunderstanding might be one the model cannot absorb, such as the transposed photo. Failing loudly at the door is better than answering wrongly in silence. FastAPI does this checking automatically from a declared type; here it is written out.
+
+A good answer carries more than the digit: the confidence, the runner-up, whether a person should check it (`needs_review` when the confidence is below `REVIEW_BELOW`, 0.9 here, a choice the next cell examines), and which model version answered. The version matters for debugging: when someone complains about an answer next month, the log says which model gave it.
+
+`log` records every request that reached the model: time, model version, a few cheap summaries of the input (brightness, contrast, and a sharpness measure: the average difference between neighbouring pixels relative to the contrast), the answer and how long the model took. It does not store the photo itself: logs are kept for a long time, and inputs can be personal. Cell 6 builds the monitoring on these summaries.
+
+<Run title="5. A demo, and what the review rule does">
+
+```python
+# What a demo shows: one photo in, the reader's answer out. Here 12 test photos go through handle().
+show = [0, 5, 9, 14, 23, 31, 40, 52, 66, 81, 97, 130]
+fig, axes = plt.subplots(2, 6, figsize=(10, 4))
+for ax, i in zip(axes.ravel(), show):
+    status, reply = handle(json.dumps({"pixels": X_test[i].round(4).tolist()}))
+    r = json.loads(reply)
+    ax.imshow(photos[te][i], cmap="gray", vmin=0, vmax=1)
+    mark = "  check!" if r["needs_review"] else ""
+    ax.set_title(f"reads {r['digit']} ({r['confidence']:.0%}){mark}", fontsize=9,
+                 color="tab:orange" if r["needs_review"] else ("tab:green" if r["digit"] == y_test[i] else "tab:red"))
+    ax.set_xlabel(f"true {y_test[i]}", fontsize=8); ax.set_xticks([]); ax.set_yticks([])
+fig.suptitle("the door reader as a demo: green right, red wrong, orange sent to a person", fontsize=10)
+fig.tight_layout(); plt.show()
+
+# Across all 164 test photos: what the review rule does
+conf = reader.predict_proba(X_test).max(axis=1)
+right = reader.predict(X_test) == y_test
+sure = conf >= REVIEW_BELOW
+print(f"answered automatically: {sure.mean():.0%} of photos, and {right[sure].mean():.1%} of those are right")
+print(f"sent to a person:       {(~sure).mean():.0%} of photos, of which the reader had {right[~sure].mean():.0%} right")
+print(f"wrong answers that went out without review: {(~right & sure).sum()} of {(~right).sum()}")
+```
+
+</Run>
+
+A **demo** is the quickest way to let people try a model: one photo in, the answer out. This cell draws what a demo page would show for twelve test photos, each passed through `handle` exactly as a request would be. The version at the end makes it a real web page with Gradio or Streamlit in about ten lines.
+
+Most answers are right and confident. The orange ones fall below the review threshold and would go to a person; the red one is a confident mistake that would go out unchecked.
+
+Across all 164 test photos, the rule "send anything below 90% confidence to a person" sends 21% of photos for review and answers 79% automatically, with 91.5% of those right, against 84.1% if every answer went out. But 11 of the 26 wrong answers are still confident enough to pass. A network trained with cross-entropy is often **over-confident**: its 95% does not mean right 95% of the time (lesson L18 covers calibration). Choose the threshold from measurements like these, not from the number that sounds safe, and expect some wrong answers to get through whatever you pick.
+
+<Run title="6. Watching it in production: drift">
+
+```python
+def far_away(img, r):
+    """The app update's wide-angle camera: the same door, photographed from further back."""
+    z = ndimage.zoom(img, r.uniform(0.6, 0.75), order=1)
+    out = np.full_like(img, np.median(np.r_[img[0], img[-1]]))          # fill with the door's colour
+    o0, o1 = (16 - z.shape[0]) // 2, (16 - z.shape[1]) // 2
+    out[o0:o0 + z.shape[0], o1:o1 + z.shape[1]] = z
+    return out
+
+def traffic(day, n, r):
+    """A day of requests: photos of the test doors, each taken a little differently."""
+    share_far = 0.0 if day < 15 else min(0.8, 0.15 * (day - 14))       # phones update over a few days
+    idx = r.integers(0, len(te), n)
+    imgs = []
+    for i in idx:
+        im = ndimage.shift(photos[te][i], r.normal(0, 0.5, 2), order=1, mode="nearest")
+        if r.random() < share_far:
+            im = far_away(im, r)
+        imgs.append((im + r.normal(0, 0.03, im.shape)).clip(0, 1))
+    return np.stack(imgs).reshape(n, 256), y_test[idx]
+
+r = np.random.default_rng(15)
+log.clear(); truth = []
+for day in range(1, 29):
+    imgs, labels = traffic(day, 200, r)
+    for px, lab in zip(imgs, labels):
+        handle(json.dumps({"pixels": px.round(4).tolist()}))
+        log[-1]["day"] = day
+        truth.append(lab)
+logs = pd.DataFrame(log).assign(true=truth)
+logs["audited"] = r.random(len(logs)) < 0.1             # a person checks 1 request in 10; the label arrives 3 days later
+
+def psi(ref, now, bins=10):
+    """Population stability index: how far a distribution has moved from a reference one."""
+    edges = np.unique(np.quantile(ref, np.linspace(0, 1, bins + 1)))
+    edges[0], edges[-1] = -np.inf, np.inf
+    p = np.histogram(ref, edges)[0] / len(ref) + 1e-4
+    q = np.histogram(now, edges)[0] / len(now) + 1e-4
+    return float(np.sum((q - p) * np.log(q / p)))
+
+ref = logs[logs.day <= 7]                                 # the first week is the reference
+ref_digits = ref.digit.value_counts(normalize=True).reindex(range(10), fill_value=0) + 1e-4
+rows = []
+for day, g in logs.groupby("day"):
+    now_digits = g.digit.value_counts(normalize=True).reindex(range(10), fill_value=0) + 1e-4
+    a = g[g.audited]
+    rows.append({"day": day, "requests": len(g), "mean confidence": g.confidence.mean(),
+                 "sent to review": (g.confidence < REVIEW_BELOW).mean(),
+                 "PSI contrast": psi(ref.contrast, g.contrast), "PSI sharpness": psi(ref.sharpness, g.sharpness),
+                 "PSI digits read": float(np.sum((now_digits - ref_digits) * np.log(now_digits / ref_digits))),
+                 "audited accuracy": (a.digit == a.true).mean(), "audited": len(a)})
+daily = pd.DataFrame(rows).set_index("day")
+print(daily.loc[[1, 7, 14, 15, 16, 17, 18, 21, 28]].round(3).to_string())
+quiet = daily.loc[8:14, ["PSI contrast", "PSI sharpness", "PSI digits read"]].max()
+print("\nlargest PSI on the ordinary days 8 to 14:", quiet.round(3).to_dict())
+
+ALERT = 0.2                                               # a common rule of thumb: PSI above 0.2 is a real shift
+for col in ["PSI contrast", "PSI sharpness", "PSI digits read"]:
+    hit = daily.index[daily[col] > ALERT]
+    print(f"{col:16s} first above {ALERT}: day {hit[0] if len(hit) else '-'}")
+drop = daily.index[(daily.index > 7) & (daily["mean confidence"] < daily.loc[:7, "mean confidence"].mean() - 0.05)]
+print(f"{'mean confidence':16s} first 5 points below week 1: day {drop[0] if len(drop) else '-'}")
+print(f"audited accuracy, week 1: {daily.loc[:7, 'audited accuracy'].mean():.1%}, "
+      f"week 4: {daily.loc[22:, 'audited accuracy'].mean():.1%} (known 3 days after each day)")
+
+fig, axes = plt.subplots(1, 3, figsize=(12, 3.3), sharex=True)
+axes[0].plot(daily.index, daily["mean confidence"], "o-", ms=3, label="mean confidence")
+axes[0].plot(daily.index, daily["audited accuracy"], "o-", ms=3, label="accuracy (audited)")
+axes[0].set(title="what the model says vs. what is true", ylim=(0, 1)); axes[0].legend(fontsize=8, frameon=False)
+for col in ["PSI contrast", "PSI sharpness"]:
+    axes[1].plot(daily.index, daily[col], "o-", ms=3, label=col[4:])
+axes[1].set(title="inputs: shift from week 1 (PSI)"); axes[1].legend(fontsize=8, frameon=False)
+axes[2].plot(daily.index, daily["PSI digits read"], "o-", ms=3, color="tab:purple")
+axes[2].set(title="outputs: digits read (PSI)")
+for ax in axes:
+    ax.axvline(14.5, color="grey", ls=":"); ax.set_xlabel("day")
+for ax in axes[1:]:
+    ax.axhline(ALERT, color="tab:red", ls="--", lw=1)
+fig.tight_layout(); plt.show()
+```
+
+</Run>
+
+After launch, the world changes and the model does not. This cell simulates four weeks of traffic, 200 requests a day, all photos of the test doors taken with small variations. On day 15 the town's app is updated with a wide-angle camera: the same doors, photographed from further back, so each digit fills only 60 to 75% of the frame (`far_away`). Phones update over a few days, so the share of such photos grows from 15% on day 15 to 80% by day 20.
+
+Nobody tells the model. What could a monitoring system see?
+
+- **The model's own confidence: nothing.** Mean confidence stays around 0.9 every day (the blue line in the first panel), and the share sent to review rises only a little. The network reads the small digits wrongly and confidently. This is the most important lesson of the cell: a model does not know when it is out of its depth, so its confidence is not a monitor.
+- **The truth: a collapse, but late.** In this simulation a person checks one request in ten, and the correct label arrives three days later. Audited accuracy falls from about 82% in the first week to about 22% in the fourth. Labels are the only direct measure of quality, but they are slow, scarce and costly.
+- **The inputs: an early warning.** The **population stability index** (PSI) compares a feature's distribution today with a reference period, here the first week. `psi` cuts the reference into ten bins with equal counts, measures the share of today's values in each, and sums $(q - p)\ln(q/p)$ over the bins, where $p$ is the reference share and $q$ today's. Identical distributions give 0. On the ordinary days 8 to 14 it stays below about 0.1; a common rule of thumb treats 0.2 as a real shift. The far-away photos have less contrast (more door, less paint) and look sharper relative to their contrast, so the PSI of sharpness crosses 0.2 on day 15, the first day of the update, and contrast on day 16.
+- **The outputs: a second warning.** The mix of digits the reader reports changes too: the small, faint digits are misread mostly as 1, so the reader starts answering 1 far more often than it did in the first week. Its PSI crosses 0.2 on day 17. Output monitoring needs no labels and works even when you cannot summarise the inputs well.
+
+A PSI alarm is not proof that accuracy fell: inputs can shift in ways the model handles well (cell 2's rescaled photos would have raised the brightness alarm and done no harm). It says "look now". The response is to pull a sample of recent requests, label them, and measure, which is what the audit does continuously in the background.
+
+Drift comes in kinds with names. Here the inputs changed while the rule from photo to digit stayed the same: **covariate shift**. The share of each class can change (**prior shift**, say a new district with mostly high numbers), or the rule itself can change (**concept drift**, as when a word's meaning changes for a sentiment model). Input and output monitoring catch the first two; only labels catch the third.
+
+<Run title="7. Fix it: retrain for the new photos, and compare fairly">
+
+```python
+# The fix: teach the reader what far-away photos look like, by adding them to the augmentation
+r = np.random.default_rng(7)
+def augment_far(img):
+    a = augment(img)                                   # the old changes: turn, shift, swap, blur, noise
+    return far_away(a, r) if r.random() < 0.5 else a   # and now, half the time, a step back
+
+aug2 = np.stack([augment_far(im) for _ in range(2) for im in scans])
+door2 = np.stack([augment_far(im) for _ in range(2) for im in photos[tr]])
+X_train2 = np.concatenate([photos[tr], door2, scans, aug2]).reshape(-1, 256)
+y_train2 = np.concatenate([np.tile(y[tr], 3), np.tile(d.target[:1200], 3)])
+reader2 = make_pipeline(doorreader.Prep(), MLPClassifier((128,), alpha=1e-2, max_iter=300, random_state=0))
+reader2.fit(X_train2, y_train2)
+
+# Judge both versions on the test doors, as taken and as the new camera sees them
+r_far = np.random.default_rng(99)
+X_test_far = np.stack([far_away(im, r_far) for im in photos[te]]).reshape(-1, 256)
+print(f"{'':22s} {'as taken':>9s} {'far away':>9s}")
+for name, m in [("version 1.0", reader), ("version 1.1", reader2)]:
+    print(f"{name:22s} {m.score(X_test, y_test):9.1%} {m.score(X_test_far, y_test):9.1%}")
+
+# Did the new version break anything that used to work? Count photos each version alone gets right.
+old_right, new_right = reader.predict(X_test) == y_test, reader2.predict(X_test) == y_test
+print(f"\nphotos as taken: right before and now wrong {np.sum(old_right & ~new_right)}, "
+      f"wrong before and now right {np.sum(~old_right & new_right)}")
+meta2 = save_model(reader2, "models/door-reader/1.1", "1.1", reader2.score(X_test, y_test))
+print("saved:", sorted(os.listdir("models/door-reader")))
+```
+
+</Run>
+
+The fix teaches the reader what the new photos look like. `augment_far` applies the old augmentation and then, half the time, `far_away`: a random step back. Version 1.1 is trained on the door training photos, two such augmented copies of each, and the scans with their augmented copies, with the same network settings as before.
+
+It is judged on the test doors, which neither version trained on, in both conditions:
+
+- photos as taken: 84.1% for 1.0, 86.0% for 1.1;
+- the same photos far away: 17.7% for 1.0, 76.8% for 1.1.
+
+Notice that the new photos were made by augmentation, not taken from the production log. The audited requests of cell 6 show the test doors, and training on them would leak the test set into the model. In a real project you would set aside labelled production data as a new test set, and train on other new data or on augmentation like this.
+
+A better average can still hide new mistakes, and for users who were happy with 1.0 a new mistake is a regression. So the cell counts photos that change: 4 that 1.0 read correctly and 1.1 now misreads, and 7 the other way. Look at the 4 before releasing: if they share a pattern, it is a new problem. With 164 test photos one photo is 0.6 points, so the difference "as taken" is within noise; the gain "far away" is not.
+
+`save_model` writes version 1.1 next to 1.0. Old versions stay, so going back is always possible.
+
+<Run title="8. Release safely: smoke test, shadow, promote, roll back">
+
+```python
+# Before a version takes real traffic: golden examples, recorded when the model was trained
+golden_idx = np.arange(0, len(te), 8)                                  # 21 test photos
+for v, m in [("1.0", reader), ("1.1", reader2)]:
+    np.savez(f"models/door-reader/{v}/golden.npz", X=X_test[golden_idx], proba=m.predict_proba(X_test[golden_idx]))
+
+def smoke_test(folder):
+    """What a deploy pipeline runs on the server, before any user sees the new version."""
+    meta = json.load(open(f"{folder}/meta.json"))
+    problems = []
+    if sha(f"{folder}/model.joblib") != meta["model_sha256"]:
+        problems.append("model file differs from the one that was tested")
+    for lib, now in [("scikit-learn", sklearn.__version__), ("numpy", np.__version__), ("doorreader", doorreader.__version__)]:
+        if meta["environment"][lib] != now:
+            problems.append(f"{lib} {now} here, {meta['environment'][lib]} at training")
+    model = joblib.load(f"{folder}/model.joblib")
+    g = np.load(f"{folder}/golden.npz")
+    if not np.allclose(model.predict_proba(g["X"]), g["proba"], atol=1e-6):
+        problems.append("golden examples give different answers")
+    status, _ = handle(json.dumps({"pixels": g["X"][0].round(4).tolist()}), model, meta["version"])
+    if status != 200:
+        problems.append(f"a valid request got status {status}")
+    return model, problems
+
+for v in ["1.0", "1.1"]:
+    _, problems = smoke_test(f"models/door-reader/{v}")
+    print(f"smoke test {v}: {'pass' if not problems else problems}")
+
+shutil.copytree("models/door-reader/1.1", "models/door-reader/1.1-broken")
+joblib.dump(reader2[-1], "models/door-reader/1.1-broken/model.joblib")   # saved without its prep step
+print("smoke test 1.1-broken:", smoke_test("models/door-reader/1.1-broken")[1])
+shutil.rmtree("models/door-reader/1.1-broken")
+
+# Shadow mode: 1.1 answers every request of days 29 to 31 too, but its answers are only logged
+r = np.random.default_rng(29)
+shadow = []
+for day in range(29, 32):
+    imgs, labels = traffic(day, 200, r)
+    p_live, p_shadow = reader.predict(imgs), reader2.predict(imgs)
+    audited = r.random(len(imgs)) < 0.1
+    shadow.append({"day": day, "agree": np.mean(p_live == p_shadow),
+                   "live 1.0 (audited)": np.mean(p_live[audited] == labels[audited]),
+                   "shadow 1.1 (audited)": np.mean(p_shadow[audited] == labels[audited]), "audited": audited.sum()})
+print("\n" + pd.DataFrame(shadow).set_index("day").round(3).to_string())
+
+# Promotion and rollback are one small file: which version is live
+def set_live(version):
+    open("models/door-reader/LIVE", "w").write(version)
+    model, problems = smoke_test(f"models/door-reader/{version}")
+    assert not problems, problems
+    return model, version
+
+k = np.flatnonzero((reader.predict(X_test_far) != y_test) & (reader2.predict(X_test_far) == y_test))[0]
+request = json.dumps({"pixels": X_test_far[k].round(4).tolist()})          # a far-away photo of a test door
+live_model, live_version = set_live("1.1")
+print(f"\nlive is {live_version}:  ", handle(request, live_model, live_version)[1])
+live_model, live_version = set_live("1.0")                                # rollback, if 1.1 misbehaves
+print(f"rolled back to {live_version}:", handle(request, live_model, live_version)[1])
+print(f"true digit: {y_test[k]} | LIVE file says: {open('models/door-reader/LIVE').read()}")
+```
+
+</Run>
+
+A new version reaches users in steps, each able to stop it.
+
+**Golden examples and a smoke test.** When a version is trained, 21 test photos and the probabilities it gives them are saved next to it. `smoke_test` is what a deployment pipeline runs on the server, before any user sees the version: the model file has the hash recorded at training, the library versions match, the golden photos give the recorded probabilities, and a real request through `handle` succeeds. Versions 1.0 and 1.1 pass. `1.1-broken` is the classic packaging mistake: the network was saved without its `Prep` step. It loads without error, and two checks catch it: the file is not the one that was tested, and the golden photos get different answers. The comparison allows differences up to 10<sup>-6</sup>, because a different processor may change the last digits (lesson X4); the broken version is wrong by far more.
+
+**Shadow mode.** For three days, every request goes to both versions. Users get 1.0's answer; 1.1's is only logged. This tests the new version on real traffic, at no risk to anyone. The two agree on only about a third of requests, because most photos are now far away, and the audited ones show 1.1 right about 70 to 80% of the time against 1.0's 28 to 47%. A **canary release** is the next step for riskier changes: send a small share of real traffic to the new version, watch its monitors, then widen.
+
+**Promotion and rollback.** Which version is live is one small file, `LIVE`. `set_live` writes it and runs the smoke test before the switch counts. The same far-away photo of a 2 is read as 2 by 1.1 and as 9 by 1.0 (which at least flags it for review). If 1.1 misbehaves in ways the tests missed, rolling back is writing "1.0" into the file: no retraining, no rebuild, seconds instead of days. Keep every released version until you are sure you will never need it.
+## <span class="sec-tag">The code</span>The same service with real tools, on your own computer
+
+The cells built each piece by hand so you can see what it does. In a project, well-tested tools do the same jobs. The snippets below are for your own computer; each tool needs installing first (`pip install fastapi uvicorn httpx skl2onnx onnxruntime gradio streamlit pillow`), and they expect the `models/door-reader/` folder and the `doorreader` package that the cells wrote, so copy those across or recreate them. Their outputs depend on your setup, so none are shown.
+
+**A web service with FastAPI.** The input contract of cell 4 becomes a class: FastAPI reads the JSON, checks it against the class and refuses a bad request with status 422 and a list of what was wrong, before your function runs. It also writes interactive documentation for the service at `/docs`. `serve.py`:
+
+```python
+import hashlib, json
+from pathlib import Path
+import joblib, numpy as np
+from fastapi import FastAPI
+from pydantic import BaseModel, Field, field_validator
+
+ROOT = Path("models/door-reader")
+VERSION = (ROOT / "LIVE").read_text().strip()             # which version is live: one small file, as in cell 8
+meta = json.loads((ROOT / VERSION / "meta.json").read_text())
+if hashlib.sha256((ROOT / VERSION / "model.joblib").read_bytes()).hexdigest() != meta["model_sha256"]:
+    raise SystemExit("model file differs from the one that was tested")
+model = joblib.load(ROOT / VERSION / "model.joblib")      # needs the doorreader package, same version as in meta.json
+REVIEW_BELOW = 0.9
+
+class Photo(BaseModel):
+    pixels: list[float] = Field(min_length=256, max_length=256,
+                                description="16 x 16 brightness values from 0 to 1, row by row")
+
+    @field_validator("pixels")
+    @classmethod
+    def brightness(cls, v):
+        if min(v) < 0 or max(v) > 1:
+            raise ValueError(f"pixels must be brightness from 0 to 1; got {min(v)} to {max(v)}")
+        return v
+
+class Answer(BaseModel):
+    digit: int
+    confidence: float
+    runner_up: int
+    needs_review: bool
+    model: str
+
+app = FastAPI(title="Door number reader")
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "model": VERSION}
+
+@app.post("/predict", response_model=Answer)
+def predict(photo: Photo):
+    prob = model.predict_proba(np.array([photo.pixels]))[0]
+    top = np.argsort(prob)[::-1]
+    return Answer(digit=int(model.classes_[top[0]]), confidence=round(float(prob[top[0]]), 3),
+                  runner_up=int(model.classes_[top[1]]), needs_review=bool(prob[top[0]] < REVIEW_BELOW),
+                  model=VERSION)
+```
+
+Start it with `uvicorn serve:app --port 8000`, and call it from any program that speaks HTTP. The test client calls it without starting a server, which is how the smoke test of cell 8 is written in a real project:
+
+```python
+from fastapi.testclient import TestClient
+from serve import app
+
+client = TestClient(app)
+print(client.get("/health").json())
+print(client.post("/predict", json={"pixels": [0.5] * 256}).json())
+print(client.post("/predict", json={"pixels": [7] * 256}).status_code)     # 422: out of range
+```
+
+Unlike `handle`, FastAPI answers 422 for unreadable JSON too. Log each request as cell 4 does, to a database or to structured log lines that a monitoring job reads.
+
+**A container.** A Docker image freezes the operating system, Python, the exact libraries, the code and the model together, so the server runs exactly what was tested. Write `requirements.lock` with `pip freeze` in the environment the model was trained in, so the versions match `meta.json`. `Dockerfile`:
+
+```dockerfile
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.lock .
+RUN pip install --no-cache-dir -r requirements.lock
+COPY doorreader/ doorreader/
+COPY models/ models/
+COPY serve.py .
+EXPOSE 8000
+CMD ["uvicorn", "serve:app", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+`docker build -t door-reader:1.0 .` builds it and `docker run -p 8000:8000 door-reader:1.0` runs it. Cloud services take the same image.
+
+**ONNX.** `skl2onnx` converts the network; the custom `Prep` step has no ONNX version, so here it stays in Python in front of the model. ONNX Runtime then runs the network without scikit-learn. Compare the two before trusting the export: ONNX works in 32-bit floats, so the probabilities agree to about five decimal places, not exactly.
+
+```python
+import numpy as np, onnxruntime as ort, doorreader
+from skl2onnx import convert_sklearn
+from skl2onnx.common.data_types import FloatTensorType
+
+net = reader[-1]                                           # the MLPClassifier, without Prep
+onx = convert_sklearn(net, initial_types=[("x", FloatTensorType([None, 256]))],
+                      options={id(net): {"zipmap": False}})       # probabilities as a plain array
+open("door-reader.onnx", "wb").write(onx.SerializeToString())
+
+sess = ort.InferenceSession("door-reader.onnx")
+labels, prob = sess.run(None, {"x": doorreader.prep(X_test).astype(np.float32)})
+print("same digits:", np.array_equal(labels, reader.predict(X_test)))
+print("probabilities agree to 1e-5:", np.allclose(prob, reader.predict_proba(X_test), atol=1e-5))
+```
+
+For PyTorch networks, `torch.onnx.export(model, example_input, "model.onnx")` does the same. To save only the weights in a file that cannot run code, use safetensors: `from safetensors.torch import save_file, load_file`, then `save_file(model.state_dict(), "model.safetensors")` and `model.load_state_dict(load_file("model.safetensors"))`.
+
+**A demo with Gradio.** One function and a description of its input and output make a web page where anyone can upload a photo. `demo.py`, run with `python demo.py`:
+
+```python
+import joblib, numpy as np, gradio as gr
+from PIL import Image
+
+model = joblib.load("models/door-reader/1.0/model.joblib")
+
+def read_door(image):
+    im = Image.fromarray(image).convert("L").resize((16, 16), Image.BILINEAR)    # grey, 16 x 16
+    prob = model.predict_proba([np.asarray(im, float).ravel() / 255])[0]
+    return {str(c): float(p) for c, p in zip(model.classes_, prob)}
+
+gr.Interface(fn=read_door, inputs=gr.Image(), outputs=gr.Label(num_top_classes=3),
+             title="Door number reader", description="A photo of one painted digit, cropped close.").launch()
+```
+
+**The same demo with Streamlit.** Streamlit runs a script from top to bottom every time something on the page changes; `@st.cache_resource` keeps the model loaded between runs. `app.py`, run with `streamlit run app.py`:
+
+```python
+import joblib, numpy as np, streamlit as st
+from PIL import Image
+
+@st.cache_resource
+def load():
+    return joblib.load("models/door-reader/1.0/model.joblib")
+
+st.title("Door number reader")
+upload = st.file_uploader("A photo of one painted digit", type=["png", "jpg", "jpeg"])
+if upload:
+    im = Image.open(upload).convert("L").resize((16, 16), Image.BILINEAR)
+    prob = load().predict_proba([np.asarray(im, float).ravel() / 255])[0]
+    st.image(upload, width=160)
+    st.metric("reads", int(np.argmax(prob)), f"{prob.max():.0%} sure")
+    if prob.max() < 0.9:
+        st.warning("Not sure about this one: please check it.")
+```
+
+Two things to keep from the cells when you build these: the demo must prepare photos the same way the model was trained (here 16 × 16, grey, brightness 0 to 1, cropped close to one digit; a whole door photo will be read badly), and loading a model file in either app runs code from it, so load only your own.
+
+**Monitoring.** A scheduled job, once a day, reads the day's request log, computes the PSI of each input summary and of the digits read against a reference week as in cell 6, compares audited answers with their labels as they arrive, and sends an alert when a value crosses its threshold. Libraries such as Evidently and NannyML compute these reports, and tools such as Grafana draw them; the measurements are the ones you built here.
+
+## Quiz
+
+<div class="quiz" data-q="deploying"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>How much traffic does a drift alarm need?
+
+Cell 6 used 200 requests a day. Generate ordinary days with no drift at all (day 10 of `traffic`) with 50, 200 and 1,000 requests, twenty days each, and compute the PSI of sharpness against the first week. Is 0.2 a sensible alarm level for each volume?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# How noisy is the PSI of an ordinary day? Days with no drift, at three traffic volumes
+def sharpness(px):
+    a = px.reshape(-1, 16, 16)
+    return np.abs(np.diff(a, axis=2)).mean(axis=(1, 2)) / (a.std(axis=(1, 2)) + 1e-6)
+
+r_ex = np.random.default_rng(1)
+print(f"{'requests a day':>15s} {'typical PSI':>12s} {'worst of 20 days':>17s}")
+for n in [50, 200, 1000]:
+    vals = []
+    for _ in range(20):
+        imgs, _ = traffic(10, n, r_ex)            # day 10: before the camera update, so no drift at all
+        vals.append(psi(ref.sharpness, sharpness(imgs)))
+    print(f"{n:15d} {np.median(vals):12.3f} {max(vals):17.3f}")
+```
+
+`sharpness` repeats the formula `handle` logs, for many photos at once. Nothing changes between these days except chance, so every PSI here is noise. With 1,000 requests a day it stays far below 0.1, and 0.2 would never fire by accident. With 200 it is usually around 0.05 and rarely near 0.1: an alarm at 0.2 is safe, as cell 6 found. With 50 requests the typical day already approaches 0.2 and the worst one is far above it. Each of the ten bins expects only five values, and a bin that happens to be empty adds a large term on its own. For low traffic, compute PSI over a week of requests instead of a day, use fewer bins, or set the threshold from the values on ordinary days, as done here, rather than from the rule of thumb.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Choose the review threshold
+
+For thresholds from 0.5 to 0.99, how much of the work goes to a person, and how many of the reader's 26 mistakes on the test photos still go out without review? Find the lowest threshold that lets at most five mistakes through.
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Choosing the review threshold: how much work goes to people, and how many mistakes slip through
+conf = reader.predict_proba(X_test).max(axis=1)
+right = reader.predict(X_test) == y_test
+rows = []
+for t in [0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99]:
+    sure = conf >= t
+    rows.append({"threshold": t, "sent to a person": f"{(~sure).mean():.0%}",
+                 "automatic answers right": f"{right[sure].mean():.1%}",
+                 "wrong answers that slip through": int((~right & sure).sum())})
+print(pd.DataFrame(rows).to_string(index=False))
+
+# The smallest share of work for people that lets at most 5 of the 26 mistakes through
+ok = [t for t in np.arange(0.50, 1.00, 0.01) if (~right & (conf >= t)).sum() <= 5]
+t = ok[0]
+print(f"\nlowest threshold with at most 5 mistakes through: {t:.2f}, "
+      f"sending {(conf < t).mean():.0%} of photos to a person")
+```
+
+The table is the trade-off a product owner decides on. Every step up sends more photos to people and lets fewer mistakes through, but slowly: even at 0.99 a few mistakes still pass, because the network is very sure of some wrong answers. Letting at most five mistakes through needs a threshold of about 0.96, which sends nearly a third of the photos to people. Two cautions. The threshold was chosen on the test photos, so the test no longer measures it fairly; in a project, choose it on a separate validation set (or by cross-validation, lesson L6) and confirm it once on the test set. And 26 mistakes is a small number, so the counts would move by a few on another set of doors.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Flag inputs unlike the training photos
+
+Add a guard to the service: mark a request as unusual, and send it to review, when its sharpness falls outside the range of 98% of the door training photos. How many of the confident mistakes on far-away photos does it catch?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# A guard for inputs unlike anything in training: flag them, even when the model is confident
+door_train = photos[tr].reshape(-1, 256)
+lo, hi = np.quantile(sharpness(door_train), [0.01, 0.99])
+
+def handle_guarded(body):
+    status, reply = handle(body)
+    if status != 200:
+        return status, reply
+    answer = json.loads(reply)
+    s = float(sharpness(np.array(json.loads(body)["pixels"]))[0])
+    answer["unusual_input"] = not (lo <= s <= hi)
+    answer["needs_review"] = answer["needs_review"] or answer["unusual_input"]
+    return status, json.dumps(answer)
+
+r_ex = np.random.default_rng(3)
+for name, imgs in [("test photos as taken", photos[te]),
+                   ("the same photos far away", np.stack([far_away(im, r_ex) for im in photos[te]]))]:
+    replies = [json.loads(handle_guarded(json.dumps({"pixels": im.ravel().round(4).tolist()}))[1]) for im in imgs]
+    unusual = np.array([a["unusual_input"] for a in replies])
+    wrong = np.array([a["digit"] for a in replies]) != y_test
+    confident_wrong = wrong & np.array([a["confidence"] >= REVIEW_BELOW for a in replies])
+    print(f"{name:26s} flagged unusual {unusual.mean():5.0%} | confident and wrong {confident_wrong.sum():3d}, "
+          f"of which flagged {(confident_wrong & unusual).sum()}")
+```
+
+`handle_guarded` wraps `handle` and adds the flag, so the original contract is unchanged for callers who ignore the new field. On ordinary test photos it flags a few percent, about what the 1% and 99% limits allow for. On the far-away photos it flags only around one in ten, and catches only a handful of the dozens of confident mistakes. The far-away photos are sharper on average, which is why the daily PSI of sharpness saw the change on day 15, but each one on its own still falls inside the range of ordinary photos. That is the general lesson: a shift that is plain in the distribution of 200 photos can be invisible in any single one. A per-request guard catches inputs that are wildly wrong (a blank image, the wrong size, the transposed photos of cell 2); distribution monitoring and audited labels catch the slow, subtle changes. Real services use both.
+
+</details>
+</div>
+
+## Summary
+
+- **Save the whole pipeline**, preprocessing included, with the code it needs as a versioned package and a `meta.json` describing the input, the classes, the results, the library versions and a hash of the model file.
+- **A pickle stores names and instructions, not code.** It fails without the same modules, and loading one runs code: never load a model file you do not trust. Formats that hold only numbers (`.npz`, safetensors, ONNX) cannot.
+- **Training-serving skew fails silently.** Sending the photo transposed dropped accuracy from 84.1% to 7.9%, skipping the preprocessing to 22.0%, with no error at all. Keep preprocessing in the model, validate the input, and test known examples on the server.
+- **A service checks its input** against a written contract, answers with the model version, refuses bad requests with clear status codes, and logs what monitoring needs.
+- **Confidence can route work to people**, but a network is often sure of its mistakes: at a 0.9 threshold, 11 of 26 wrong answers still went out. Choose the threshold from measurements.
+- **A model cannot tell you it is failing.** When the camera changed, its confidence stayed near 90% while accuracy fell to about 22%. Monitor input and output distributions (PSI caught the change on the first and third day) and a labelled sample.
+- **Fix drift with data like the new inputs**, then compare versions on the same test photos, both as they were and as they are now, and look at what the new version breaks as well as what it fixes.
+- **Release in steps that can be undone**: smoke tests before the switch, shadow mode on real traffic, every version kept, and a rollback that changes one file.
