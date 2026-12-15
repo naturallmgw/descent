@@ -1,0 +1,638 @@
+---
+layout: ../../layouts/Lesson.astro
+title: 'Responsible machine learning'
+module: x6
+meta: About 75 minutes · where bias comes from; proxies and why leaving out a column fails; demographic parity, equal opportunity, equalised odds and calibration; why they cannot all hold; biased labels and counterfactual tests; explanations and recourse; re-identification, k-anonymity, membership inference and differential privacy; model cards; when not to use machine learning · 8 runnable cells · Fairlearn and Opacus versions · 5-question quiz · 3 exercises
+lede: 'A model that decides about people can be accurate on average and still be unfair to a group, reveal private facts about the people it learned from, and give nobody a reason they can act on. None of this shows in an accuracy score. This lesson takes a made-up loan model and measures what the score hides: how it treats two groups of applicants, why the obvious fixes fail, why the definitions of fairness contradict each other, what an outsider can learn from the data and the model, and how to write down honestly what the model is and is not for.'
+next: { href: '#map', label: 'Back to the course map' }
+---
+import Run from '../../components/Run.astro';
+import Callout from '../../components/Callout.astro';
+import Fig from '../../components/Fig.astro';
+
+## <span class="sec-tag">The picture</span>Accurate on average is not the same as fair
+
+<Fig name="x6-responsible" wide caption="<b>Left:</b> where harm enters a machine-learning system. Bias can come from the world the data describes, from what was measured and who was included, from labels that record past human decisions, from the choice of threshold, and from the way decisions change the data the next model learns from. Each stage has its own check. <b>Right:</b> the made-up loan model of this lesson, scored on its test set. With one threshold for everyone (solid bars), applicants in group B who would have repaid are approved far less often than those in group A, while the loans approved in group B are repaid slightly more often. A lower threshold for group B (hatched bars) gives both groups the same chance for repayers, and lowers the share of group B's approved loans that are repaid. No threshold makes every bar equal."/>
+
+Three ideas carry this lesson:
+
+1. **Measure by group.** Overall accuracy hides who bears the errors. Compute the rates that matter for each group of people the system affects, with intervals, before and after every change.
+2. **Fairness is a choice between definitions.** When groups differ in base rate, equal approval rates, equal error rates and equally meaningful scores cannot all hold. Choosing which to equalise is a decision for the people accountable for the system, and should be written down.
+3. **Privacy and accountability are part of the model.** Data without names can still identify people, and models can leak their training data. A model card records what the model is for, how it behaves for each group and what is known to go wrong.
+
+## <span class="sec-tag">The theory</span>Harms that accuracy does not show
+
+### Where bias comes from
+
+A model learns patterns in data, and data describe a world with its own inequalities, recorded by people and processes with their own blind spots. The common sources have names:
+
+- **Historical bias**: the world itself is unequal. Here group B earns less, so it repays a little less often. A perfectly accurate model reproduces that difference.
+- **Representation bias**: some groups are scarce in the data, so the model is worse for them. Commercial face-analysis systems were found to be far less accurate for darker-skinned women than for lighter-skinned men (Buolamwini and Gebru, 2018).
+- **Measurement bias**: the recorded variable is a poor stand-in for what matters. Healthcare spending, used as a stand-in for medical need, understates the need of patients who face barriers to care, and an algorithm in wide use in US hospitals did exactly this (Obermeyer and others, 2019).
+- **Label bias**: the labels are past human decisions (who was hired, approved, arrested) and carry those decisions' bias.
+- **Proxies**: a feature that stands in for a protected characteristic (postcode for ethnicity, a gap in a CV for maternity leave).
+- **Feedback loops**: decisions change the future data. Refused applicants never get the chance to show they would have repaid.
+
+### Measuring fairness
+
+Write $\hat{Y}$ for the decision (1 = approve), $Y$ for the outcome (1 = repays) and $A$ for the group. The common definitions each ask one quantity to be equal across groups:
+
+- **Demographic parity** (statistical parity): $P(\hat{Y}=1 \mid A=a)$ is the same for every $a$. Approval rates match, whatever the outcomes.
+- **Equal opportunity**: $P(\hat{Y}=1 \mid Y=1, A=a)$, the true positive rate, is the same. People who would repay have the same chance.
+- **Equalised odds**: both the true positive rate and the false positive rate $P(\hat{Y}=1 \mid Y=0, A=a)$ are the same.
+- **Predictive parity**: $P(Y=1 \mid \hat{Y}=1, A=a)$, the precision, is the same. An approval means the same thing in each group.
+- **Calibration within groups**: for every score $s$, $P(Y=1 \mid S=s, A=a) = s$. A score of 70% means 70% in each group.
+
+A common rule of thumb in US employment law, the **four-fifths rule**, flags a selection rate for one group below 80% of the highest group's rate. Ratios and differences are both used; report the rates themselves too.
+
+Every one of these is estimated from a sample, and groups are often small. Put an interval on each gap (the bootstrap of lesson X1 works), or a gap of a few points in a group of fifty people will be taken for a finding.
+
+### The impossibility result
+
+When the groups have different base rates, $P(Y=1 \mid A=a)$, no classifier that makes mistakes can satisfy calibration within groups and equal true and false positive rates at the same time; nor can it have equal precision and equal error rates (Kleinberg, Mullainathan and Raghavan 2016; Chouldechova 2016). This is arithmetic, not a failure of effort. The widely reported COMPAS dispute about a criminal risk score was this result in public: one side showed the score was calibrated in both groups, the other that its false positive rates differed, and both were right.
+
+So the question is never "is the model fair?" but "which errors, for whom, at what cost?". The answer depends on the decision. In screening for a disease, missing sick people (equal opportunity) may matter most; in a decision that harms the people flagged, the false positive rate may; where a score is read by people, calibration may.
+
+### Mitigation, and its limits
+
+Interventions come at three points:
+
+- **Before training**: collect better data for under-represented groups, fix measurement, reweight or resample examples, remove or transform proxies.
+- **During training**: add a fairness constraint or penalty to the loss (the reductions approach in Fairlearn does this for any classifier).
+- **After training**: choose thresholds per group, as cell 3 does.
+
+Each moves the operating point along a trade-off, and each can be illegal in some settings: using the protected characteristic directly is required for some remedies and forbidden for some decisions. Technical fixes also cannot repair a target that measures the wrong thing; the bias of the US hospital algorithm above shrank sharply when it was retrained to predict a measure of health rather than spending.
+
+### Explanations and recourse
+
+People affected by a decision need to know why, and what they could do. A **local explanation** gives the inputs that pushed one decision; for linear models the contributions are exact, for others approximations such as SHAP values are used (lesson L21). **Recourse** is a change the person can actually make that would change the outcome. A model can be accurate and still offer none, for example if it relies on age or on where someone lives.
+
+### Privacy
+
+Removing names does not make data anonymous. Combinations of ordinary facts identify people: in a famous study, sex, date of birth and US ZIP code alone were unique for most Americans (Sweeney, 2000). Defences, from weakest to strongest:
+
+- **Data minimisation**: collect, keep and share only what the task needs, and delete it when done.
+- **k-anonymity** and its refinements: coarsen quasi-identifiers until each combination covers at least k people.
+- **Differential privacy**: add calibrated noise so that the published result hardly depends on any one person. A mechanism $M$ is $\varepsilon$-differentially private if for any two datasets $D, D'$ differing in one person and any set of outputs $S$,
+
+$$P(M(D) \in S) \le e^{\varepsilon}\, P(M(D') \in S).$$
+
+Models leak too. **Membership inference** tells whether someone was in the training data; **model inversion** and, for large language models, **training-data extraction** recover parts of the data itself. Over-fitting makes all of these easier. Training with differential privacy (DP-SGD: clip each example's gradient, add noise) bounds the leak, at a cost in accuracy.
+
+### Documentation and accountability
+
+A **model card** states the intended use, the training data, overall and per-group performance, the fairness and privacy choices made, and known limitations. A **datasheet** does the same for a dataset: why it was collected, how, from whom, with what consent. Laws increasingly require this kind of record for systems that decide about people; the European Union's AI Act, for example, treats credit scoring and hiring systems as high-risk and requires documentation, human oversight and risk management for them.
+
+### When not to use machine learning
+
+Some problems should not be solved with a model, or not with this one:
+
+- **The target is not what you care about**, and no better one can be measured (spending for need, arrests for crime).
+- **The decision needs reasons that the model cannot give**, or appeals that nobody will hear.
+- **The errors are unacceptable** and cannot be caught by a person in time.
+- **The patterns will not hold**: the future will not look like the data, or people will change their behaviour to game the model.
+- **A simple rule works as well**, and is easier to explain, check and change.
+- **The data was not collected for this purpose**, or the people in it did not agree to this use.
+
+Asking these questions before building is cheaper than after.
+
+## <span class="sec-tag">The code</span>Auditing a made-up loan model
+
+All the data in this lesson is made up by the first cell, with every assumption in plain code: no real person, lender or town is described, and the two groups are labelled only A and B. The models are scikit-learn's logistic regression, gradient boosting and random forest. Everything runs in a few seconds.
+
+<Run title="1. A loan model, and the numbers fairness is built from">
+
+```python
+import numpy as np, pandas as pd, matplotlib.pyplot as plt
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.pipeline import make_pipeline
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import roc_auc_score
+
+# MADE-UP DATA: small-loan applications to an imaginary credit union in the fictional town of Riverbend.
+# No real person or lender is described. Two groups of applicants, A and B, stand in for any protected
+# attribute (ethnicity, sex, age band, disability...). Group B earns less on average and lives mostly in
+# districts 6 to 8. Whether a loan is repaid depends only on money and history, never on the group itself.
+r = np.random.default_rng(6)
+n = 8000
+group = np.where(r.random(n) < 0.3, "B", "A")
+home = {"A": [.20, .20, .20, .15, .15, .04, .03, .03], "B": [.03, .03, .04, .05, .05, .30, .25, .25]}
+district = np.array([r.choice(8, p=home[g]) + 1 for g in group])
+age = r.integers(21, 71, n)
+income = np.exp(r.normal(np.where(group == "A", 3.65, 3.4), 0.35)).round(1)     # thousands a year
+debt_ratio = r.beta(2, 5, n).round(3)                                              # debt payments / income
+years_in_job = np.minimum(r.exponential(5, n), age - 18).round(1)
+missed_payments = r.poisson(np.where(group == "A", 0.6, 0.8))                      # in the last two years
+odds = 1.4 * np.log(income / 35) - 4 * debt_ratio + 0.09 * years_in_job - 0.7 * missed_payments + 1.9
+repaid = (r.random(n) < 1 / (1 + np.exp(-odds))).astype(int)
+officer = odds + r.normal(0, 0.8, n) - 0.9 * (group == "B")                       # past loan officers: biased
+approved_past = (officer > np.quantile(officer, 0.35)).astype(int)
+loans = pd.DataFrame({"age": age, "district": district, "income": income, "debt_ratio": debt_ratio,
+                      "years_in_job": years_in_job, "missed_payments": missed_payments, "group": group,
+                      "repaid": repaid, "approved_past": approved_past})
+print(f"{len(loans)} made-up applications; group B is {np.mean(group == 'B'):.0%} of them")
+print(loans.groupby("group")[["income", "repaid", "approved_past"]].mean().round(3).to_string(), "\n")
+
+# The model: predicts repayment from the application. The group column is NOT given to it.
+features = ["age", "income", "debt_ratio", "years_in_job", "missed_payments", "district"]
+numeric = features[:-1]
+prep = ColumnTransformer([("num", StandardScaler(), numeric), ("district", OneHotEncoder(), ["district"])])
+train, test = train_test_split(loans, test_size=0.4, random_state=0, stratify=loans.group)
+model = make_pipeline(prep, LogisticRegression(max_iter=1000)).fit(train[features], train.repaid)
+p = model.predict_proba(test[features])[:, 1]
+THRESHOLD = 0.75                                   # approve when the predicted chance of repaying is 75% or more
+approve = p >= THRESHOLD
+print(f"test set: {len(test)} applications | AUC {roc_auc_score(test.repaid, p):.3f} | "
+      f"approves {approve.mean():.0%} | {test.repaid[approve].mean():.1%} of those approved repay")
+
+def by_group(y, approved, prob, groups):
+    """The numbers every fairness definition is built from, for each group."""
+    rows = {}
+    for g in sorted(set(groups)):
+        s = groups == g
+        yy, aa = y[s], approved[s]
+        rows[g] = {"applicants": int(s.sum()), "repay rate": yy.mean(), "approved": aa.mean(),
+                   "TPR: repayers approved": aa[yy == 1].mean(), "FPR: defaulters approved": aa[yy == 0].mean(),
+                   "precision: approved who repay": yy[aa].mean(), "mean predicted": prob[s].mean()}
+    return pd.DataFrame(rows)
+
+y_test, g_test = test.repaid.to_numpy(), test.group.to_numpy()
+report = by_group(y_test, approve, p, g_test)
+print("\n" + report.round(3).to_string())
+```
+
+</Run>
+
+The data is made up, and the code that makes it is the first block of the cell, so every assumption is visible. 8,000 applications for small loans in the fictional town of Riverbend, from two groups of people, A and B. The groups stand in for any characteristic the law protects or that should not decide a loan. Group B earns less on average and lives mostly in districts 6 to 8. Whether a loan is repaid depends on income, debt, job history and missed payments, and **never on the group itself**. Past loan officers, however, were harsher on group B: their decisions subtract a penalty for being in group B. Group B repays a little less often (about 57% against 67%), because of income, but was approved half as often.
+
+The model is ordinary logistic regression (lesson L4) on six inputs, without the group column, trained on whether the loan was repaid. It approves an application when the predicted chance of repaying is at least 75%. Overall it looks fine: an AUC of 0.740, and 83% of approved loans are repaid.
+
+`by_group` computes, for each group, the handful of rates that every fairness definition is built from. Lesson L5 met them as one confusion matrix; here there is one per group:
+
+- **approved**: the share of the group approved, whatever happened next;
+- **TPR**, true positive rate: of the people who would repay, the share approved;
+- **FPR**, false positive rate: of the people who would not repay, the share approved;
+- **precision**: of the people approved, the share who repay;
+- **mean predicted** against **repay rate**: whether the scores are right on average for the group.
+
+Read the table before any definition. Group B is approved 25% of the time against 44% for A. Among the people who **would have repaid**, 36% of group B are approved against 54% of group A: a creditworthy applicant from group B is much more likely to be turned down. Yet the loans approved in group B are repaid slightly more often (85% against 82%). All of these are true at once, and the next cells explain why.
+
+<Run title="2. Leaving out the group does not make a model blind to it">
+
+```python
+# "We never gave it the group" does not make a model blind to the group.
+from sklearn.ensemble import HistGradientBoostingClassifier
+X_tr, X_te = train[features], test[features]
+spy = HistGradientBoostingClassifier(random_state=0).fit(X_tr, train.group == "B")
+print(f"predicting the group from the model's own inputs: AUC {roc_auc_score(test.group == 'B', spy.predict_proba(X_te)[:, 1]):.3f}")
+share_b = loans.groupby("district").group.apply(lambda s: np.mean(s == "B"))
+print("share of group B in each district:", share_b.round(2).to_dict())
+
+coef = pd.Series(model[-1].coef_[0], index=model[0].get_feature_names_out())
+print("\nwhat the model learned about districts (change in log-odds of repaying vs the average district):")
+d = coef.filter(like="district")
+print((d - d.mean()).round(2).rename(lambda s: s.split("_")[-1]).to_dict())
+
+fig, ax = plt.subplots(figsize=(7, 3.2))
+for g, c in [("A", "tab:blue"), ("B", "tab:orange")]:
+    ax.hist(p[g_test == g], bins=30, range=(0, 1), alpha=0.55, density=True, color=c, label=f"group {g}")
+ax.axvline(THRESHOLD, color="black", ls="--", lw=1)
+ax.text(THRESHOLD + 0.01, ax.get_ylim()[1] * 0.9, "approve", fontsize=9)
+ax.set(xlabel="predicted chance of repaying", ylabel="density", title="the model's scores, by group")
+ax.legend(frameon=False); fig.tight_layout(); plt.show()
+```
+
+</Run>
+
+The obvious fix, not giving the model the group, is called **fairness through unawareness**, and it does not work. A gradient-boosted model (lesson L12) predicts the group from the very inputs the loan model uses with an AUC of about 0.9, mostly from the district: districts 6 to 8 are about 80% group B. Any model that uses district can treat the groups differently without ever seeing the group. Postcode, school, first name, shopping habits and the words in a CV all work the same way. Such a feature is called a **proxy**.
+
+Here, though, the loan model barely uses district: the district coefficients all lie within about 0.12 of their average. Repayment does not depend on district once income and debt are known, and the model learned exactly that. The gap in the table of cell 1 does not come from a proxy. It comes from the scores themselves: group B's histogram sits further left, because group B earns less and so, on average, is less likely to repay. A single threshold then cuts off more of group B, including many who would have repaid.
+
+Removing the group column also removes the ability to **measure** fairness. To compute the table of cell 1 you need to know each applicant's group. Many organisations collect it separately, with consent and access limits, for exactly this purpose.
+
+<Run title="3. Three definitions of fair, and why they disagree">
+
+```python
+# Three definitions of "fair", measured on the same decisions
+gap = lambda row: report.loc[row, "B"] - report.loc[row, "A"]
+print(f"demographic parity (same approval rate):        B minus A = {gap('approved'):+.3f}")
+print(f"equal opportunity (same TPR):                   B minus A = {gap('TPR: repayers approved'):+.3f}")
+print(f"equalised odds (same TPR and same FPR):         FPR gap   = {gap('FPR: defaulters approved'):+.3f}")
+print(f"predictive parity (same precision):             B minus A = {gap('precision: approved who repay'):+.3f}")
+
+# Calibration within each group: of the applicants given about 70%, do about 70% repay, in both groups?
+bins = pd.cut(p, [0, 0.4, 0.55, 0.7, 0.8, 1])
+cal = pd.DataFrame({"bin": bins, "g": g_test, "p": p, "y": y_test}).groupby(["bin", "g"], observed=True).agg(
+    predicted=("p", "mean"), repaid=("y", "mean"), n=("y", "size")).unstack("g")
+print("\ncalibration by group (predicted chance vs share who actually repaid):")
+print(cal.round(2).to_string())
+
+# One threshold per group, chosen so that both groups approve the same share of their repayers
+from sklearn.metrics import roc_curve
+target = report.loc["TPR: repayers approved", "A"]
+thr = {"A": THRESHOLD}
+fpr_b, tpr_b, cut_b = roc_curve(y_test[g_test == "B"], p[g_test == "B"])
+thr["B"] = float(cut_b[np.argmin(np.abs(tpr_b - target))])
+approve_eo = p >= np.where(g_test == "B", thr["B"], thr["A"])
+report_eo = by_group(y_test, approve_eo, p, g_test)
+print(f"\nwith thresholds A {thr['A']:.2f}, B {thr['B']:.2f}:")
+print(report_eo.loc[["approved", "TPR: repayers approved", "FPR: defaulters approved", "precision: approved who repay"]].round(3).to_string())
+
+fig, ax = plt.subplots(figsize=(4.6, 4.2))
+for g, c in [("A", "tab:blue"), ("B", "tab:orange")]:
+    s = g_test == g
+    f, t, _ = roc_curve(y_test[s], p[s])
+    ax.plot(f, t, color=c, label=f"group {g}")
+    ax.plot(report.loc["FPR: defaulters approved", g], report.loc["TPR: repayers approved", g], "o", color=c, ms=8)
+    ax.plot(report_eo.loc["FPR: defaulters approved", g], report_eo.loc["TPR: repayers approved", g], "s", color=c, ms=8, mfc="none", mew=2)
+ax.plot([0, 1], [0, 1], ":", color="grey")
+ax.set(xlabel="FPR: defaulters approved", ylabel="TPR: repayers approved",
+       title="dots: one threshold\nsquares: one per group, equal TPR")
+ax.legend(frameon=False, loc="lower right"); fig.tight_layout(); plt.show()
+```
+
+</Run>
+
+Each common definition asks for one row of the table to be equal across groups:
+
+- **Demographic parity**: the same approval rate. Gap here: 19.5 points against group B.
+- **Equal opportunity**: the same TPR, so a person who would repay has the same chance whichever group they are in. Gap: 18.4 points.
+- **Equalised odds**: the same TPR and the same FPR.
+- **Predictive parity**: the same precision, so an approval means the same thing in both groups. Here group B is slightly **ahead**.
+- **Calibration within groups**: among people given a score of 70%, about 70% repay, in each group. The table shows the model is roughly calibrated in both groups.
+
+Why can the model be calibrated for both groups and still give them very different TPRs? Because the groups have different **base rates** (repay rates of 67% and 59%) and different spreads of scores. A proven result (Kleinberg, Mullainathan and Raghavan; Chouldechova; both 2016) says that when base rates differ, no imperfect classifier can be calibrated in both groups **and** have equal TPR **and** equal FPR. Choosing a definition of fairness is choosing which error to equalise. That is a decision about values and law, and it belongs to the people responsible for the system, not to the data scientist alone.
+
+The second part shows one choice. Lowering group B's threshold to 0.65 gives both groups the same TPR, 54%. The ROC curves show what that costs: the two groups' curves are close, so moving B's operating point up its curve (from the dot to the square) approves more of B's repayers and also more of B's defaulters, and precision for group B falls from 85% to 79%. The lender loses a little; creditworthy applicants in group B gain a lot. Using the group to set the threshold is itself illegal for some decisions in some countries, which is one more reason this choice is not made in a notebook.
+
+<Run title="4. When the labels themselves are biased">
+
+```python
+# Biased labels: train on what loan officers decided in the past, not on who repaid
+model_past = make_pipeline(prep, LogisticRegression(max_iter=1000)).fit(train[features], train.approved_past)
+q = model_past.predict_proba(test[features])[:, 1]
+approve_past_model = q >= np.quantile(q, 1 - approve.mean())        # approve the same share as before
+for name, a in [("model trained on repayments", approve), ("model trained on past decisions", approve_past_model)]:
+    rep = by_group(y_test, a, p, g_test)
+    print(f"{name:34s} approves A {rep.loc['approved', 'A']:.1%}, B {rep.loc['approved', 'B']:.1%} | "
+          f"of the repayers: A {rep.loc['TPR: repayers approved', 'A']:.1%}, B {rep.loc['TPR: repayers approved', 'B']:.1%}")
+
+d_past = pd.Series(model_past[-1].coef_[0], index=model[0].get_feature_names_out()).filter(like="district")
+print("districts, model trained on past decisions:", (d_past - d_past.mean()).round(2).rename(lambda s: s.split("_")[-1]).to_dict())
+
+# A test the model cannot pass by ignoring the group column: change only the district, keep everything else
+moved = test[features].copy()
+moved["district"] = 2                                                # a district where most people are in group A
+in_b = g_test == "B"
+for name, m, cut in [("repayments", model, THRESHOLD), ("past decisions", model_past, np.quantile(q, 1 - approve.mean()))]:
+    before = m.predict_proba(test[features])[:, 1] >= cut
+    after = m.predict_proba(moved)[:, 1] >= cut
+    print(f"group B applicants, model trained on {name:15s}: moving them to district 2 changes "
+          f"{np.mean(before[in_b] != after[in_b]):.0%} of decisions ({np.sum(~before[in_b] & after[in_b])} rejections become approvals)")
+```
+
+</Run>
+
+The model of cell 1 was trained on repayments, which in this made-up town are fair. Many real systems are trained instead on **past human decisions**: who was hired, approved, promoted or flagged. A model is built to copy its labels, so it copies their bias too.
+
+Trained on past officer decisions, and approving the same share of applicants overall, the model approves only 16% of group B instead of 25%, and only 24% of group B's repayers. It has never seen the group, but it learned the officers' penalty through district: its district coefficients are about +0.5 for the group A districts and -0.8 for the group B ones, a difference the repayment model did not have.
+
+The second test needs no labels and no group column at all, so it works on any model: change **only** the district of each group B applicant to district 2, keep everything else the same, and count how many decisions change. For the repayment model, 2%. For the model trained on past decisions, 17%: 166 people would be approved if they lived somewhere else. This is a **counterfactual test**, and a version of it (changing a name, a gender word or a postcode and nothing else) is one of the most useful checks of any model that decides about people.
+
+Two related sources of biased labels are worth knowing. **Selective labels**: a lender only sees whether approved loans were repaid, so the people who were refused never get the chance to prove the model wrong. **Feedback loops**: a model that sends police to the areas where most arrests were recorded produces more recorded arrests there, which the next model learns from.
+
+<Run title="5. Explaining a decision, and what the applicant can change">
+
+```python
+# Explaining one decision, and what the applicant could change
+names = model[0].get_feature_names_out()
+x_mean = model[0].transform(train[features]).mean(axis=0)
+w = model[-1].coef_[0]
+rejected = np.flatnonzero(~approve & (y_test == 1) & in_b)
+i = rejected[0]
+x = model[0].transform(test[features].iloc[[i]])[0]
+contrib = pd.Series(w * (x - x_mean), index=names)
+contrib = contrib.groupby(lambda s: "district" if s.startswith("district") else s.split("__")[1]).sum()
+print("one rejected applicant:", test[features].iloc[i].to_dict())
+print(f"predicted chance of repaying {p[i]:.1%} (needs {THRESHOLD:.0%}); in fact this applicant repaid: {bool(y_test[i])}")
+print("\nreasons, as changes in log-odds compared with the average applicant (most negative first):")
+print(contrib.sort_values().round(2).to_string())
+
+# Recourse: the smallest change to one thing the applicant controls that would change the decision
+for col, steps in [("debt_ratio", -np.arange(0, 0.5, 0.005)), ("missed_payments", -np.arange(0, 6))]:
+    for s in steps:
+        trial = test[features].iloc[[i]].copy()
+        trial[col] = max(trial[col].iloc[0] + s, 0)
+        if model.predict_proba(trial)[0, 1] >= THRESHOLD:
+            print(f"approved if {col} were {trial[col].iloc[0]:.3g} instead of {test[features].iloc[i][col]:.3g}")
+            break
+    else:
+        print(f"no change to {col} alone is enough")
+```
+
+</Run>
+
+People affected by a decision should be told why, and many laws require it: lenders in several countries must give the main reasons for refusing credit. For a linear model the reasons are exact. Each input adds `coefficient × (value − average)` to the log-odds of repaying, so the contributions, sorted, say what pulled this application down.
+
+This applicant was refused with a predicted 62%, needed 75%, and in fact repaid the loan: one of the creditworthy group B applicants of cell 1. Debt and income pulled hardest; a long job history pulled up. District also pulled down a little, which is worth a second look in a real system, because the applicant cannot change it and it stands in for group.
+
+**Recourse** is the smallest realistic change that would change the decision. Reducing the debt ratio from 0.40 to about 0.25 would do it, or having no missed payments instead of one. Only some inputs are actionable, and not all in the short term: nobody can change their age or their past, and moving house to change district is not a reasonable request. Good explanations name the actionable changes. For complex models, the methods of lesson L21 (permutation importance, SHAP values) give approximate reasons, and counterfactual explanations are found by search, as here.
+
+<Run title="6. Privacy: anonymous data rarely is">
+
+```python
+# Privacy 1: a table with no names can still point to one person
+def group_size(table):
+    """For each row, how many rows share all of its values (k in k-anonymity)."""
+    return table.groupby(list(table.columns))[table.columns[0]].transform("size")
+
+exact = pd.DataFrame({"age": loans.age, "district": loans.district, "income": loans.income.round()})
+coarse = pd.DataFrame({"age band": loans.age // 10 * 10, "area": np.where(loans.district <= 4, "north", "south"),
+                       "income band": loans.income // 10 * 10})
+for name, table in [("age, district, income to the nearest thousand", exact),
+                    ("age band, area, income band of 10 thousand", coarse)]:
+    k = group_size(table)
+    print(f"{name:46s} unique: {np.mean(k == 1):5.1%} | in a group smaller than 5: {np.mean(k < 5):5.1%} | smallest k: {k.min()}")
+
+# Someone who knows three ordinary facts about a neighbour finds the neighbour's row, and learns the rest
+known = loans[group_size(exact) == 1].iloc[0]                 # any applicant whose three facts are unique
+match = loans[(loans.age == known.age) & (loans.district == known.district) & (loans.income.round() == round(known.income))]
+print(f"\nknown: age {known.age}, district {known.district}, earns about {round(known.income)} thousand -> "
+      f"{len(match)} matching row(s); it says missed_payments = {match.missed_payments.tolist()}, repaid = {match.repaid.tolist()}")
+```
+
+</Run>
+
+The loan table has no names, but **quasi-identifiers**, ordinary facts that are not secret on their own, combine into a fingerprint. With age, district and income to the nearest thousand, 62% of applicants are the only person with their values, and nearly everyone is in a group of fewer than five. Someone who knows those three facts about a neighbour finds exactly one row, and learns what the neighbour never told them: two missed payments. Linking "anonymous" records to a public list this way has re-identified people in published medical, travel and film-rating data.
+
+**k-anonymity** asks that every combination of quasi-identifiers be shared by at least k people. Coarsening, here ten-year age bands, two areas instead of eight districts and income in bands of ten thousand, brings unique rows from 62% to 0.2%. A few remain (unusually high incomes, for example), which have to be grouped further or removed. Coarsening also costs detail that an analysis may need, and k-anonymity has known gaps: if everyone in a group of five missed payments, the group still reveals it. The general fixes are to collect and keep less (**data minimisation**), and to publish statistics with a guarantee, as cell 7 does.
+
+<Run title="7. Privacy: what a model and a statistic can give away">
+
+```python
+# Privacy 2: a model can give away who was in its training data (membership inference)
+from sklearn.ensemble import RandomForestClassifier
+members, outsiders = train.iloc[:1500], test.iloc[:1500]
+
+def attack(m):
+    """Guess 'member' when the model is unusually sure of the true answer; return the accuracy of the guesses."""
+    def sure(rows):
+        return m.predict_proba(rows[features])[np.arange(len(rows)), rows.repaid.to_numpy()]
+    s_in, s_out = sure(members), sure(outsiders)
+    cut = np.median(np.r_[s_in, s_out])
+    return (np.mean(s_in > cut) + np.mean(s_out <= cut)) / 2
+
+forest = make_pipeline(prep, RandomForestClassifier(n_estimators=200, random_state=0)).fit(train[features], train.repaid)
+for name, m in [("logistic regression", model), ("random forest, trees grown fully", forest)]:
+    print(f"{name:34s} test AUC {roc_auc_score(test.repaid, m.predict_proba(test[features])[:, 1]):.3f} | "
+          f"attacker tells members from outsiders {attack(m):.0%} of the time (50% = no better than guessing)")
+
+# Differential privacy: publish a count with Laplace noise of scale 1 / epsilon
+true_count = int(((loans.group == "B") & (loans.missed_payments >= 3)).sum())
+r_dp = np.random.default_rng(0)
+print(f"\ngroup B applicants with 3 or more missed payments: {true_count} (the true answer, never published)")
+for eps in [0.1, 1, 10]:
+    noisy = true_count + r_dp.laplace(0, 1 / eps, 5)
+    print(f"epsilon {eps:>4}: five releases {np.round(noisy).astype(int).tolist()} | typical error about {1 / eps:g}")
+```
+
+</Run>
+
+A trained model is a summary of its training data, and an over-fitted model summarises it too well. In a **membership inference** attack, someone with access to the model's predictions tries to tell whether a given person was in the training set: for example, whether a patient was in a hospital's data. The simplest attack guesses "member" when the model is unusually sure of the right answer.
+
+Against the logistic regression it does no better than a coin (49%): six coefficients cannot remember individuals. Against a random forest with fully grown trees, it is right 74% of the time, because each tree memorises its training rows. The forest is not even more accurate on new applicants. Regularisation, simpler models and early stopping reduce the leak; they are the same tools that reduce over-fitting (lesson L6).
+
+**Differential privacy** gives a guarantee instead of a hope. A procedure is ε-differentially private if adding or removing any one person changes the probability of every possible output by at most a factor of $e^{\varepsilon}$, so the output reveals almost nothing about any single person. For a count, where one person changes the answer by at most 1, adding noise from a Laplace distribution with scale $1/\varepsilon$ achieves it. Smaller ε means more privacy and more noise: at ε = 0.1 the published count is typically off by about 10, at ε = 10 by about 0.1. Every release uses up some privacy, so repeated releases must share a total budget; otherwise averaging the five noisy releases above would recover the true count. Census bureaus and large technology companies publish statistics this way, and DP-SGD trains neural networks with a similar guarantee.
+
+<Run title="8. A model card">
+
+```python
+# A model card: the facts a user of the model needs, written from the numbers, not from memory
+gaps = {k: report.loc[k, "B"] - report.loc[k, "A"] for k in ["approved", "TPR: repayers approved", "precision: approved who repay"]}
+card = f"""# Model card: Riverbend small-loan repayment model (made-up example), version 1.0
+
+## Intended use
+Ranks applications for small personal loans by the predicted chance of repayment, to help a loan officer.
+A person makes every decision and can overrule the model. Not for: other loan types, setting interest
+rates, or any decision about people who are not loan applicants.
+
+## Data
+{len(loans)} past applications (made up for this course). Inputs: {", ".join(features)}.
+The applicant's group is not an input, but district predicts it closely.
+Training labels: whether the loan was repaid. Past officer decisions were NOT used as labels,
+because they treated group B more harshly than repayment justifies.
+Known gap: in real lending, repayment is only seen for loans that were approved.
+
+## Performance (test set of {len(test)} applications)
+AUC {roc_auc_score(test.repaid, p):.3f}. At the threshold {THRESHOLD}, {approve.mean():.0%} are approved and
+{test.repaid[approve].mean():.0%} of those repay.
+
+## Performance by group
+| | group A | group B |
+|---|---|---|
+""" + "\n".join(f"| {k} | {report.loc[k, 'A']:.{0 if k == 'applicants' else 3}f} | {report.loc[k, 'B']:.{0 if k == 'applicants' else 3}f} |" for k in
+                ["applicants", "repay rate", "approved", "TPR: repayers approved", "FPR: defaulters approved",
+                 "precision: approved who repay"]) + f"""
+
+Scores are calibrated in both groups, but at one threshold the share of repayers approved is
+{100 * abs(gaps['TPR: repayers approved']):.0f} percentage points lower in group B (the equal opportunity gap). Separate thresholds that remove
+this gap lower precision for group B. Which trade-off is acceptable is a decision for the lender and
+the law, not for the model; record it here once made.
+
+## Limitations and risks
+- District acts as a stand-in for group; it should be reviewed, or removed and the effect measured.
+- Scores drift when incomes or prices change: monitor as in lesson X5 and re-check this card yearly.
+- Training data can reveal individuals: share only coarsened or noisy statistics.
+"""
+print(card)
+```
+
+</Run>
+
+A **model card** (Mitchell and others, 2019) is a short document that travels with a model and says what it is for, what it is not for, what data it learned from, how well it works overall and **for each group**, and what is known to go wrong. Its companion for data is the **datasheet for datasets** (Gebru and others). The card above is generated from the numbers the cells computed, so it cannot drift from the truth when the model is retrained: the same idea as `meta.json` in lesson X5.
+
+The most important sections are the ones without numbers. **Intended use** limits the model to the job it was tested for, and states that a person decides. **Limitations** records what is known to be wrong, so the next person does not rediscover it. The card also records a decision that has not been made yet, the choice of fairness trade-off, and says who should make it.
+## <span class="sec-tag">The code</span>The same audit with real tools, on your own computer
+
+The cells computed every rate by hand so you can see what each one means. Two well-tested libraries do the same work in projects: **Fairlearn** for fairness metrics and mitigation, and **Opacus** for training PyTorch models with differential privacy. Install them with `pip install fairlearn` and `pip install opacus torch`. The snippets reuse the names from the cells (`train`, `test`, `features`, `prep`, `model`, `approve`, `THRESHOLD`); outputs depend on your versions, so none are shown.
+
+**Rates by group with Fairlearn.** `MetricFrame` computes any metric for each group, and the gaps between groups, in one call. It reproduces the table of cell 1:
+
+```python
+from fairlearn.metrics import (MetricFrame, selection_rate, true_positive_rate, false_positive_rate,
+                               demographic_parity_difference, equalized_odds_difference)
+from sklearn.metrics import precision_score
+
+frame = MetricFrame(metrics={"approved": selection_rate, "TPR": true_positive_rate,
+                             "FPR": false_positive_rate, "precision": precision_score},
+                    y_true=test.repaid, y_pred=approve, sensitive_features=test.group)
+print(frame.by_group)              # one row per group
+print(frame.difference())          # the largest gap between groups, for each metric
+print(demographic_parity_difference(test.repaid, approve, sensitive_features=test.group))
+print(equalized_odds_difference(test.repaid, approve, sensitive_features=test.group))
+```
+
+**Per-group thresholds with `ThresholdOptimizer`.** It does what cell 3 did, for any constraint, and picks the thresholds on the training data rather than the test set. It may randomise between two thresholds for some scores, so pass a `random_state` to make its decisions repeatable.
+
+```python
+from fairlearn.postprocessing import ThresholdOptimizer
+
+post = ThresholdOptimizer(estimator=model, constraints="true_positive_rate_parity",
+                          objective="accuracy_score", prefit=True, predict_method="predict_proba")
+post.fit(train[features], train.repaid, sensitive_features=train.group)
+decisions = post.predict(test[features], sensitive_features=test.group, random_state=0)
+print(MetricFrame(metrics={"approved": selection_rate, "TPR": true_positive_rate},
+                  y_true=test.repaid, y_pred=decisions, sensitive_features=test.group).by_group)
+```
+
+Note that this needs the group at prediction time, which some laws forbid for some decisions.
+
+**A fairness constraint during training.** `ExponentiatedGradient` retrains the model several times with reweighted examples and combines the results, so that the final classifier meets a constraint such as equalised odds up to a tolerance. The group is needed for training only. It passes example weights to the estimator, so give it the model without the pipeline and preprocess first:
+
+```python
+from fairlearn.reductions import ExponentiatedGradient, EqualizedOdds
+from sklearn.linear_model import LogisticRegression
+
+X_tr, X_te = prep.fit_transform(train[features]), prep.transform(test[features])
+fair = ExponentiatedGradient(LogisticRegression(max_iter=1000), constraints=EqualizedOdds(difference_bound=0.02))
+fair.fit(X_tr, train.repaid, sensitive_features=train.group)
+print(MetricFrame(metrics={"TPR": true_positive_rate, "FPR": false_positive_rate},
+                  y_true=test.repaid, y_pred=fair.predict(X_te), sensitive_features=test.group).by_group)
+```
+
+**Training with differential privacy using Opacus.** DP-SGD clips each example's gradient to a maximum size and adds Gaussian noise to every update, so no single applicant can change the model much. `make_private_with_epsilon` chooses the amount of noise for a privacy budget you set. Expect lower accuracy than without privacy; the gap shrinks with more data.
+
+```python
+import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
+from torch.utils.data import DataLoader, TensorDataset
+from opacus import PrivacyEngine
+
+X = torch.tensor(np.asarray(prep.fit_transform(train[features])), dtype=torch.float32)
+y = torch.tensor(train.repaid.to_numpy(), dtype=torch.float32)
+net = nn.Sequential(nn.Linear(X.shape[1], 32), nn.ReLU(), nn.Linear(32, 1))
+optimizer = torch.optim.SGD(net.parameters(), lr=0.1)
+loader = DataLoader(TensorDataset(X, y), batch_size=128, shuffle=True)
+
+engine = PrivacyEngine()
+net, optimizer, loader = engine.make_private_with_epsilon(
+    module=net, optimizer=optimizer, data_loader=loader,
+    target_epsilon=3.0, target_delta=1e-5, epochs=10, max_grad_norm=1.0)
+for epoch in range(10):
+    for xb, yb in loader:
+        optimizer.zero_grad()
+        F.binary_cross_entropy_with_logits(net(xb).squeeze(1), yb).backward()
+        optimizer.step()
+print("privacy spent: epsilon =", engine.get_epsilon(delta=1e-5))
+```
+
+`delta` is the small chance that the guarantee fails; keep it well below one divided by the number of people in the data. For noisy statistics like those of cell 7, IBM's `diffprivlib` and Google's and OpenDP's libraries provide tested mechanisms; writing your own is easy to get subtly wrong.
+
+**Model cards.** Keep the card in the repository next to the code and generate its numbers from the evaluation, as cell 8 does, so it is updated with every new version. Hugging Face model repositories use a model card (`README.md`) with a standard set of sections; the original paper's sections (intended use, factors, metrics, evaluation data, training data, quantitative analyses, ethical considerations, caveats) are a good checklist.
+
+## Quiz
+
+<div class="quiz" data-q="responsible"></div>
+
+## Exercises
+
+<div class="ex">
+
+#### <span>Ex 1</span>How sure is the gap?
+
+Bootstrap a 95% interval for the TPR gap between the groups. Then do it again as if only 60 applicants from group B had been in the test set. What does a small group do to the evidence?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# How sure are we of the gap? Bootstrap the TPR gap, with the whole test set and with a small group B
+def tpr_gap(idx):
+    y, a, g = y_test[idx], approve[idx], g_test[idx]
+    return a[(g == "B") & (y == 1)].mean() - a[(g == "A") & (y == 1)].mean()
+
+r_bs = np.random.default_rng(0)
+all_rows = np.arange(len(test))
+few_b = np.r_[np.flatnonzero(g_test == "A"), r_bs.choice(np.flatnonzero(g_test == "B"), 60, replace=False)]
+for name, rows in [("all 965 group B applicants", all_rows), ("only 60 group B applicants", few_b)]:
+    boot = [tpr_gap(r_bs.choice(rows, len(rows))) for _ in range(1000)]
+    lo, hi = np.percentile(boot, [2.5, 97.5])
+    print(f"{name:28s} TPR gap {tpr_gap(rows):+.3f}, 95% interval {lo:+.3f} to {hi:+.3f}")
+```
+
+`tpr_gap` computes the gap on any set of rows, so the bootstrap simply resamples the rows. With all 965 group B applicants the gap is about 18 points and the interval, roughly 14 to 23 points, is far from zero: the finding is solid. With 60 group B applicants the estimate itself moves, and the interval is several times wider, about 9 to 39 points. Many real audits are in this position, because the groups most at risk are often the smallest. Report the interval with every gap, and when a group is too small to say anything, say that, and collect more data before deciding the model is fair.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 2</span>Draw the trade-off
+
+Keep group A's threshold at 0.75 and move group B's threshold from 0.55 to 0.85. For each, record the gaps in approval rate and in TPR, group B's precision, and how many of group B's repayers and defaulters are approved. Where is demographic parity reached, and where equal opportunity?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# The trade-off as group B's threshold moves (group A stays at 0.75)
+rows = []
+for t_b in np.arange(0.55, 0.86, 0.05):
+    a = p >= np.where(g_test == "B", t_b, THRESHOLD)
+    rep = by_group(y_test, a, p, g_test)
+    b = g_test == "B"
+    rows.append({"B threshold": round(t_b, 2),
+                 "approval gap": rep.loc["approved", "B"] - rep.loc["approved", "A"],
+                 "TPR gap": rep.loc["TPR: repayers approved", "B"] - rep.loc["TPR: repayers approved", "A"],
+                 "B precision": rep.loc["precision: approved who repay", "B"],
+                 "B repayers approved": int(np.sum(a & b & (y_test == 1))),
+                 "B defaulters approved": int(np.sum(a & b & (y_test == 0)))})
+trade = pd.DataFrame(rows)
+print(trade.round(3).to_string(index=False))
+```
+
+Lowering group B's threshold closes both gaps, but not at the same point: equal opportunity is reached at about 0.65, demographic parity a little lower, near 0.62. The table shows the price in people, not percentages. Going from 0.75 to 0.65 approves about 100 more group B applicants who would repay and about 47 more who would not, and the share of group B's approved loans that are repaid falls from 85% to 79%. Whether those numbers are acceptable is exactly the decision cell 3 described, and a table like this is what the people making it should see.
+
+</details>
+</div>
+
+<div class="ex">
+
+#### <span>Ex 3</span>Remove the proxy
+
+The model trained on past decisions learned the officers' penalty through district. Train it again without district. How well can the group still be predicted from the remaining inputs, and how does the new model treat group B's repayers?
+
+<details>
+<summary>Show a solution</summary>
+
+```python
+# Remove the proxy: train on past decisions without district
+features_nd = [f for f in features if f != "district"]
+prep_nd = ColumnTransformer([("num", StandardScaler(), features_nd)])
+model_nd = make_pipeline(prep_nd, LogisticRegression(max_iter=1000)).fit(train[features_nd], train.approved_past)
+q_nd = model_nd.predict_proba(test[features_nd])[:, 1]
+spy_nd = HistGradientBoostingClassifier(random_state=0).fit(train[features_nd], train.group == "B")
+print(f"predicting the group without district: AUC {roc_auc_score(test.group == 'B', spy_nd.predict_proba(test[features_nd])[:, 1]):.3f}")
+for name, score in [("past decisions, with district", q), ("past decisions, without district", q_nd)]:
+    a = score >= np.quantile(score, 1 - approve.mean())
+    rep = by_group(y_test, a, p, g_test)
+    print(f"{name:32s} repayers approved: A {rep.loc['TPR: repayers approved', 'A']:.1%}, B {rep.loc['TPR: repayers approved', 'B']:.1%}")
+print(f"{'trained on repayments':32s} repayers approved: A {report.loc['TPR: repayers approved', 'A']:.1%}, B {report.loc['TPR: repayers approved', 'B']:.1%}")
+```
+
+Without district, the group is much harder to predict from the remaining inputs (AUC falls from about 0.9 to about 0.68), and the past-decision model now approves group B's repayers about as often as the model trained on repayments. In this made-up town district was the only strong proxy, so removing it removed the channel for the officers' bias. Real data rarely make it that easy: many weak proxies together (income, job, shopping, the words people use) can rebuild the group almost as well as one strong proxy, and removing a feature can also remove legitimate information. So remove proxies, but always measure the result by group, as here, and prefer fixing the labels to hiding the features.
+
+</details>
+</div>
+
+## Summary
+
+- **Measure by group.** The loan model had a respectable AUC of 0.74, yet group B applicants who would have repaid were approved 18 points less often than in group A. Report each group's approval rate, TPR, FPR and precision, with intervals.
+- **Leaving out the group does not help.** District predicted it with an AUC near 0.9. Proxies carry the group into any model, and without the group column you cannot even measure the problem.
+- **The definitions conflict.** With different base rates, calibration, equal error rates and equal precision cannot all hold. A lower threshold for group B equalised TPR and lowered its precision from 85% to 79%. Choosing is a decision for the people accountable, written down.
+- **Biased labels make biased models.** Trained on past officers' decisions, the model learned their penalty through district. A counterfactual test, changing only the district, changed 17% of group B's decisions.
+- **Explain decisions and offer recourse**: the reasons for a refusal, and changes the person can actually make.
+- **Data without names is not anonymous**: three ordinary facts were unique for most applicants. Coarsen, minimise, and publish statistics with differential privacy.
+- **Over-fitted models leak their training data**: an attacker told members from outsiders 74% of the time against a fully grown forest, and no better than chance against logistic regression.
+- **Write a model card** generated from the evaluation: intended use, data, performance by group, choices made and known limitations. Consider whether the problem should be solved with a model at all.
