@@ -111,3 +111,17 @@ if ($('[data-w="gd"]')) import('./gd.js').then((m) => m.default($('[data-w="gd"]
 if ($('[data-w="nn"]')) import('./nn.js').then((m) => m.default($('[data-w="nn"]')));
 $$('[data-w="mat"]').forEach((w) => import('./mat.js').then((m) => m.default(w)));
 if ($('[data-w="bp"]')) import('./bp.js').then((m) => m.default($('[data-w="bp"]')));
+
+// YouTube: load the player only when the reader presses play
+$$('.video[data-yt]').forEach((v) => {
+  const btn = $('.yt-face', v); if (!btn) return;
+  btn.addEventListener('click', () => {
+    const f = document.createElement('iframe');
+    f.src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(v.dataset.yt) + '?autoplay=1&rel=0';
+    f.referrerPolicy = 'strict-origin-when-cross-origin';
+    f.title = btn.getAttribute('aria-label').replace(/^Play the video: /, '');
+    f.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+    f.allowFullscreen = true;
+    btn.replaceWith(f);
+  });
+});

@@ -3,12 +3,15 @@
 // whose frontmatter sets: title, module, meta, lede, and optionally next.
 import 'katex/dist/katex.min.css';
 import Base from './Base.astro';
+import Video from '../components/Video.astro';
+import { LESSON_VIDEOS } from '../data/videos.js';
 import { T, PARTS, LEVELS, label, byId } from '../data/curriculum.js';
 const { frontmatter: f } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const mod = byId[f.module];
 const track = T.find((t) => t.id === mod.track);
 const part = PARTS.find((p) => p.tracks.includes(track.id));
+const vid = LESSON_VIDEOS[f.module] || {};
 ---
 <Base title={`${f.title} · Descent`} description={f.lede}>
   <article class={`lesson tr-${track.id}`} style={`--tc:var(--c-${track.id})`}>
@@ -24,7 +27,22 @@ const part = PARTS.find((p) => p.tracks.includes(track.id));
       </div>
     </div>
     <div class="wrap lbody">
+      {vid.video && (
+        <section class="watch" aria-label="Video for this lesson">
+          <div class="watch-v"><Video id={vid.video} note={vid.note} /></div>
+          <div class="watch-t">
+            <p class="kicker">Watch alongside</p>
+            <p>A video from another teacher on the same idea. Watch it before you read, or come back to it if a part of the lesson does not click.</p>
+          </div>
+        </section>
+      )}
       <div class="prose"><slot /></div>
+      {vid.more && vid.more.length > 0 && (
+        <section class="more">
+          <h2>More to watch</h2>
+          <div class="more-g">{vid.more.map((id) => <Video id={id} small />)}</div>
+        </section>
+      )}
       <div class="lfoot">
         <button class="done" type="button" data-m={f.module} aria-pressed="false">Mark this module done</button>
         {f.next && <a class="btn pri" href={`${base}${f.next.href}`}>{f.next.label} <span aria-hidden="true">→</span></a>}

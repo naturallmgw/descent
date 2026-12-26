@@ -349,3 +349,26 @@ pre:hover .copy, pre .copy:focus { opacity: 1; }
 .mat-ro dd { margin: 0; font: 700 18px var(--f-m); }
 .mat-note { font-size: 14.5px; color: var(--ink2); margin: 12px 0 0; }
 @media (max-width: 720px) { .mat-wrap { grid-template-columns: 1fr; } }
+
+/* Videos by other teachers */
+.watch { max-width: 780px; margin: 0 auto 40px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 22px; align-items: center; }
+.watch .kicker { font: 700 12px var(--f-m); letter-spacing: .1em; text-transform: uppercase; color: var(--tc, var(--acc2)); margin: 0 0 6px; }
+.watch-t p:last-child { margin: 0; color: var(--ink2); }
+@media (max-width: 720px) { .watch { grid-template-columns: 1fr; } }
+.video { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
+.yt-face { position: relative; display: block; width: 100%; aspect-ratio: 16/9; padding: 0; border: 0; background: #000; cursor: pointer; overflow: hidden; }
+.yt-face img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s, opacity .3s; opacity: .92; }
+.yt-face:hover img { transform: scale(1.03); opacity: 1; }
+.yt-face:focus-visible { outline: 3px solid var(--acc); outline-offset: -3px; }
+.yt-play { position: absolute; left: 50%; top: 50%; width: 68px; height: 48px; transform: translate(-50%, -50%); }
+.yt-play svg { width: 100%; height: 100%; } .yt-play path { fill: #212121; fill-opacity: .85; } .yt-play .tri { fill: #fff; fill-opacity: 1; }
+.yt-face:hover .yt-play path:first-child { fill: #f00; fill-opacity: 1; }
+.video iframe { display: block; width: 100%; aspect-ratio: 16/9; border: 0; }
+.video figcaption { padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.yt-t a { color: var(--ink) !important; font-weight: 700; text-decoration: none; } .yt-t a:hover { text-decoration: underline; }
+.yt-by { color: var(--ink3); font-size: 13px; } .yt-by a { color: var(--ink3) !important; }
+.yt-note { color: var(--ink2); font-size: 13.5px; margin-top: 4px; }
+.more { max-width: 780px; margin: 48px auto 0; }
+.more h2 { font-size: 22px; margin: 0 0 14px; }
+.more-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.video.small figcaption { font-size: 13px; }
